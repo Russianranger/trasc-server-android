@@ -40,6 +40,7 @@ import client_spellbook
 import client_compatibility
 import client_launch_compatibility
 import custom_deployment
+import gameplay_rules
 import quest_sync
 import update_checklist
 import content_baseline
@@ -985,8 +986,9 @@ class Engine(ManagedContent):
         self.ensure_db()
         # Protect player data before the engine applies upstream schema migrations.
         self.backup_database({})
-        ferry_service.boot(self)
         self.write_config()
+        gameplay_rules.migrate(self)
+        ferry_service.boot(self)
         self.mysql("INSERT INTO launcher (name,dynamics) VALUES ('trasc',%d) ON DUPLICATE KEY UPDATE dynamics=VALUES(dynamics);" % int(self.config['workers']))
         try:
             runtime = self.work / 'server'

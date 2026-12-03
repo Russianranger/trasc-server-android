@@ -1,0 +1,32 @@
+{
+  "source": "fb67a187d2297cae1f3c4d6d0ab9b215a88838d7",
+  "upstream": "bdf5c71675e8f73d3a2a8d64052825b52269ba28",
+  "inputs": {
+    "zone/main.cpp": "18bf5a3bc460f53526822e547bc9c09fd04a354ba069d2fe193eabe0bb457b84",
+    "zone/client.h": "2a129641082d48517a8afb866eae20bb9a75022bedd1f7164b4b8ff842614e9e",
+    "zone/client.cpp": "8499596c48b8f34c5ab00ab0128822ceef7e24cd982d7576f17e381352fd7e4d",
+    "zone/zone.h": "0d85496feb58e29c7cc17ccf28b61ea904257d305f7dd139d7dfea5d13e19d7a",
+    "zone/zone.cpp": "8efc257da182ae570ded8245125df7d5e396bdfa2d01f8f10933d751fa6b4fa5",
+    "common/dbcore.h": "d43d2ab8e50da4724738a146f34f9800bf3d4a20b55ec092913714a3e2890b2b",
+    "common/dbcore.cpp": "0bafdca8a59d35ffce3b6b6a674e012a041816bbd1c8f926bfc830989ada46f5",
+    "common/shareddb.h": "3314393604778b95baeaa85e3f4ac02206a796f9b5029fe9ddf5888925e8b37e",
+    "common/shareddb.cpp": "219fe6f2b4f47878ea9a6fae0a0a54b34896b3b74239be174530ae2c0c524b84",
+    "zone/bot_command.cpp": "8bc57efe8dd7bc74800ed4bcfbfca8f1ffdb07f7fcd4af17b8affd2e2598f04e",
+    "zone/bot.cpp": "f95cf89c370c4253c9da98e6e15bd47b3acc3ef83483fb7591b571b052cd2fed",
+    "zone/client_bot.cpp": "2460d9fd7d9fcaf0ff577cff2917ddc8890296bca259e730b0203a2e6c3682e6",
+    "zone/bot_database.cpp": "53758d0c92d56bf6fa45fa71bebad922df5f82a995d2f9aea19370bb38adb8d3",
+    "common/repositories/base/base_bot_data_repository.h": "be775a8da15f3e788671ef05806d74092886741fab1a46aefe8555f630ba1f8b"
+  },
+  "outputs": {
+    "zone/main.cpp": "4b2336edb3ba6ea197e0cfb9f8d3a0300304426e5bfe8c4649f42a8c3ca0fa95",
+    "zone/client.h": "7c63cfbcb981caa057a80b656a5c0c727d58225854ead24eb289731df616f3b9",
+    "zone/client.cpp": "65c8a20f4f9c6621dd9fab4f8f0a0ff8c573cca91019d6892b1d4d69067da2bf",
+    "zone/zone.h": "abc012a6f14ba482f0415d147874344e46cd9f1d29082c77131528d441d5d3b1",
+    "zone/zone.cpp": "1bc6bdcfac49442754e538d37ae5c6fd49b5b4a5591e31f893f18fb9f0067294",
+    "common/dbcore.h": "bb23a3ee287da7129c0666b2ba403950b16437f4b03133a89d80d1a14e0256be",
+    "common/dbcore.cpp": "e9fa87643284c25d223e1ba09ef417d841c1a6bc6bb1e71abf78f4ca08610159",
+    "common/shareddb.h": "0824dabddf5b5ddd3eaeca49da66ad5ca487af1bbad70b9041489cb5c768ca57",
+    "common/shareddb.cpp": "aec24c41758dcb8be450320a2ded58b962f86b27d24698dd56e47928cf59093e"
+  },
+  "status": "source transformations qualified; native integration pending"
+}

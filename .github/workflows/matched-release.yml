@@ -1,0 +1,82 @@
+name: Qualify matched Triptych update
+on:
+  push:
+    branches: [codex/matched-upstream-2026-12]
+permissions:
+  contents: read
+concurrency:
+  group: matched-upstream-2026-12
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Russianranger/Triptych-Triumvirate
+          ref: fb67a187d2297cae1f3c4d6d0ab9b215a88838d7
+          path: native/source
+      - name: Obtain the published ARM64 runtime and immutable upgrade fixture
+        run: |
+          mkdir -p native/work native/evidence
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-manifest.json -o native/runtime-manifest.json
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-arm64.tar.gz -o native/runtime.tar.gz
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('native'); m=json.loads((p/'runtime-manifest.json').read_text())
+          assert m['format']==1 and m['architecture']=='arm64'
+          assert hashlib.file_digest((p/'runtime.tar.gz').open('rb'),'sha256').hexdigest()==m['sha256']
+          PY
+          docker import native/runtime.tar.gz trasc-matched-runtime:1
+          mkdir -p native/source/Release-NMS-Server/database
+          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o native/source/Release-NMS-Server/database/release-peq.zip
+          echo '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e  native/source/Release-NMS-Server/database/release-peq.zip' | sha256sum --check
+      - name: Compile all eight servers and exercise native bots and migrations
+        run: |
+          set -o pipefail
+          docker run --rm --network none \
+            -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
+            -v "$PWD/native/source:/source:ro" -v "$PWD/native/work:/work" \
+            -v "$PWD/native/evidence:/evidence" trasc-matched-runtime:1 \
+            python3 /tests/verify_modern_bot_bridge.py --source /source/Release-NMS-Server \
+            --profile custom --work /work --database-zip /source/Release-NMS-Server/database/release-peq.zip \
+            --output /evidence/native-bots.json --jobs 4 2>&1 | tee native/evidence/qualification.log
+      - name: Package qualified ARM64 binaries and their exact patched sources
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" native/work native/evidence
+          python3 scripts/package-matched-server.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matched-native-evidence
+          path: native/evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matched-server
+          path: dist/server/
+          if-no-files-found: error
+  client:
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Russianranger/Triptych-Triumvirate
+          ref: fb67a187d2297cae1f3c4d6d0ab9b215a88838d7
+          path: dll-upstream
+          sparse-checkout: Release-NMS-Client
+      - name: Prepare the original Microsoft compiler
+        shell: pwsh
+        run: ./tools/pack-client-sdk.ps1 -Output "$env:RUNNER_TEMP\trasc-sdk.zip"
+      - name: Compile and qualify the matched x86 client DLL
+        shell: pwsh
+        run: python tests/integration_client_dll.py dll-upstream "$env:RUNNER_TEMP\trasc-sdk.zip" dist/client
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matched-client
+          path: dist/client/
+          if-no-files-found: error

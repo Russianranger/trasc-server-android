@@ -12,7 +12,7 @@ import secrets
 
 RECIPE = 'trasc-modern-offline-bots-v1'
 REVISIONS = {'traditional': '4aceae18b94ffaafc08e2b17bc41cd72c77f795d',
-             'custom': '8f6ca0795f424a7b4eab750ff38fc6473d48375c'}
+             'custom': 'fb67a187d2297cae1f3c4d6d0ab9b215a88838d7'}
 GUARDS = {
     'traditional': {
         'zone/main.cpp': '18b67065843c48c70f73648dc21acf052cb195cea6adfd1d422e274bd04a2ddf',
@@ -31,17 +31,17 @@ GUARDS = {
         'common/repositories/base/base_bot_data_repository.h': '52e38e93ea2d3b04df1cc5322170a44c4b599ce68190158faab9b20b4a3d5163',
     },
     'custom': {
-        'zone/main.cpp': '6b7421f4a45a5ca8ba7f1e70d953faa94eb6be6e9a51298c10363756fabec08f',
-        'zone/client.h': 'bd235638c43704d4daa6b0ea70cc3c21da696f8b24c04131b8de23cd49c25e7d',
-        'zone/client.cpp': '67a264ae55979b83790a99659f5649343da098e684c0917ba6a2c24ee7d7efee',
-        'zone/zone.h': 'd888e3db36711aeec49a2ec6a51a1d8fb16b7d47481016af01427df71d9e35f5',
-        'zone/zone.cpp': '0e0229380c73da51f73bfd4e76d012a29a2eb349ed9c2c91a4063bfbe17f0010',
-        'common/dbcore.h': '65d8e32249315315a3cd42ed72a0b2896bb3a5a28e76ab9bafd61694d809d63e',
-        'common/dbcore.cpp': 'f6b80871b0dcae480bf02eeeb0395474c64e211d16157ae25ed1de49a4df6726',
+        'zone/main.cpp': '18bf5a3bc460f53526822e547bc9c09fd04a354ba069d2fe193eabe0bb457b84',
+        'zone/client.h': '2a129641082d48517a8afb866eae20bb9a75022bedd1f7164b4b8ff842614e9e',
+        'zone/client.cpp': '8499596c48b8f34c5ab00ab0128822ceef7e24cd982d7576f17e381352fd7e4d',
+        'zone/zone.h': '0d85496feb58e29c7cc17ccf28b61ea904257d305f7dd139d7dfea5d13e19d7a',
+        'zone/zone.cpp': '8efc257da182ae570ded8245125df7d5e396bdfa2d01f8f10933d751fa6b4fa5',
+        'common/dbcore.h': 'd43d2ab8e50da4724738a146f34f9800bf3d4a20b55ec092913714a3e2890b2b',
+        'common/dbcore.cpp': '0bafdca8a59d35ffce3b6b6a674e012a041816bbd1c8f926bfc830989ada46f5',
         'common/shareddb.h': '3314393604778b95baeaa85e3f4ac02206a796f9b5029fe9ddf5888925e8b37e',
-        'common/shareddb.cpp': '2942034c3a798ca09f90e2e5e5c6c1b2f85c3d8afa44bc357483c815c7382980',
+        'common/shareddb.cpp': '219fe6f2b4f47878ea9a6fae0a0a54b34896b3b74239be174530ae2c0c524b84',
         'zone/bot_command.cpp': '8bc57efe8dd7bc74800ed4bcfbfca8f1ffdb07f7fcd4af17b8affd2e2598f04e',
-        'zone/bot.cpp': '0e344bbc0a50ae37e42102d0420bb1611265a1668d7411831e4ec4ada25ac049',
+        'zone/bot.cpp': 'f95cf89c370c4253c9da98e6e15bd47b3acc3ef83483fb7591b571b052cd2fed',
         'zone/client_bot.cpp': '2460d9fd7d9fcaf0ff577cff2917ddc8890296bca259e730b0203a2e6c3682e6',
         'zone/bot_database.cpp': '53758d0c92d56bf6fa45fa71bebad922df5f82a995d2f9aea19370bb38adb8d3',
         'common/repositories/base/base_bot_data_repository.h': 'be775a8da15f3e788671ef05806d74092886741fab1a46aefe8555f630ba1f8b',
@@ -65,15 +65,15 @@ PATCHED_GUARDS = {
         'common/shareddb.cpp': 'c267bbb78095e48aeae728c03bfedac99fb19e2316c65db0feb2b76c909c216c',
     },
     'custom': {
-        'zone/main.cpp': 'c959bd48e5517224600b75a4732a5f1b6f603c514bc72bf11759e82241b3b8ea',
-        'zone/client.h': 'eaaa2b79675cc0156a2bf0bb9e170c3b6f532463cd7895324c24e529004ed338',
-        'zone/client.cpp': '36625aa5965134b1b1f4118f0044565d155ae314a7dbd21fdf7cba2a8c009c94',
-        'zone/zone.h': 'f77dcc9ad5a267e06e07d770f49068c3169b6dc61327ceed7893a0a6aaf7b123',
-        'zone/zone.cpp': '67a04a3eaec1cdfa73a463ad2022407a7cf0e8c1dd6822ca5137fcedf99fc3bf',
-        'common/dbcore.h': '4030587c5bc68444b59ce48099653cddd66c389be0ecb32e4f56ddd1265d67b1',
-        'common/dbcore.cpp': 'c7b7de66515fa0337234d8d20b255b8a31855e82d0d3fc0c8d557d18e51be61c',
+        'zone/main.cpp': '4b2336edb3ba6ea197e0cfb9f8d3a0300304426e5bfe8c4649f42a8c3ca0fa95',
+        'zone/client.h': '7c63cfbcb981caa057a80b656a5c0c727d58225854ead24eb289731df616f3b9',
+        'zone/client.cpp': '65c8a20f4f9c6621dd9fab4f8f0a0ff8c573cca91019d6892b1d4d69067da2bf',
+        'zone/zone.h': 'abc012a6f14ba482f0415d147874344e46cd9f1d29082c77131528d441d5d3b1',
+        'zone/zone.cpp': '1bc6bdcfac49442754e538d37ae5c6fd49b5b4a5591e31f893f18fb9f0067294',
+        'common/dbcore.h': 'bb23a3ee287da7129c0666b2ba403950b16437f4b03133a89d80d1a14e0256be',
+        'common/dbcore.cpp': 'e9fa87643284c25d223e1ba09ef417d841c1a6bc6bb1e71abf78f4ca08610159',
         'common/shareddb.h': '0824dabddf5b5ddd3eaeca49da66ad5ca487af1bbad70b9041489cb5c768ca57',
-        'common/shareddb.cpp': '114b71e8e4248ca1ca7f9cb4e7783442cb83e20c352a3ae238efb134eb536a5f',
+        'common/shareddb.cpp': 'aec24c41758dcb8be450320a2ded58b962f86b27d24698dd56e47928cf59093e',
     },
 }
 

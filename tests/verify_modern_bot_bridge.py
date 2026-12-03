@@ -25,6 +25,7 @@ from engine import Engine, atomic_json
 import bots
 import modern_bot_bridge as bridge
 import server_ferry
+import gameplay_rules
 import traditional_build
 import traditional_runtime
 
@@ -216,15 +217,17 @@ def build(args, evidence):
     command(['cmake', '-S', source, '-B', objects, '-G', 'Ninja',
              '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
              '-DEQEMU_BUILD_PCH=ON', '-DEQEMU_BUILD_SERVER=ON',
-             '-DEQEMU_BUILD_LOGIN=OFF', '-DEQEMU_BUILD_CLIENT_FILES=OFF',
+             '-DEQEMU_BUILD_LOGIN=' + ('ON' if args.profile == 'custom' else 'OFF'),
+             '-DEQEMU_BUILD_CLIENT_FILES=' + ('ON' if args.profile == 'custom' else 'OFF'),
              '-DEQEMU_BUILD_PERL=ON', '-DEQEMU_BUILD_LUA=ON',
              '-DEQEMU_BUILD_TESTS=OFF', '-DEQEMU_ADD_PROFILER=OFF', *flags],
             args.work, evidence / 'configure.log', 600)
+    targets = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files') if args.profile == 'custom' else ('zone', 'shared_memory', 'world')
     command(['cmake', '--build', objects, '--parallel', args.jobs,
-             '--target', 'zone', 'shared_memory', 'world'], args.work,
+             '--target', *targets], args.work,
             evidence / 'native-build.log', 2 * 3600)
     binaries = {}
-    for name in ('zone', 'shared_memory', 'world'):
+    for name in targets:
         matches = [path for path in objects.rglob(name)
                    if path.is_file() and 'CMakeFiles' not in path.parts]
         require(len(matches) == 1, 'Cannot find exactly one compiled ' + name)
@@ -256,8 +259,20 @@ def seed(engine, source, evidence):
     # table layouts or downloading today's bootstrap SQL from another branch.
     migration_log = evidence / 'native-migrations.log'
     migration_environment = dict(os.environ, FORCE_INTERACTIVE='1')
-    command([engine.work / 'server/bin/world', 'database:updates', '--skip-backup'],
-            engine.work / 'server', migration_log, 1800, migration_environment)
+    if engine.profile == 'custom':
+        # Exercise the production journal against real upstream migrations.
+        for name, value in [('Custom:StarvationDeath', 'false'), ('Custom:AbsolutePetLimit', '9'),
+                            ('Custom:NPCWeaponModelProcs', 'false'), ('Custom:BazaarExileUnauthedClients', 'false')]:
+            rule(engine, name, value, default)
+        before = gameplay_rules._rows(engine)
+        gameplay_rules.migrate(engine)
+        after = {(r[0], r[1]): r[2] for r in gameplay_rules._rows(engine)}
+        require(all(after.get((r[0], r[1])) == r[2] for r in before), 'Saved gameplay rules changed')
+        shutil.copy2(engine.work / 'logs/operation.log', migration_log)
+        atomic_json(evidence / 'preserved-gameplay-rules.json', {'preserved': len(before)})
+    else:
+        command([engine.work / 'server/bin/world', 'database:updates', '--skip-backup'],
+                engine.work / 'server', migration_log, 1800, migration_environment)
     text = ANSI.sub('', migration_log.read_text(errors='replace'))
     require('Required database update failed' not in text, 'Native bot migrations failed')
     version_text = (source / 'common/version.h').read_text()
@@ -487,8 +502,8 @@ def qualify(args):
             version_text = (source / 'common/version.h').read_text()
             native_versions = [int(re.search(r'#define ' + name + r'\s+(\d+)', version_text)[1])
                                for name in ('CURRENT_BINARY_DATABASE_VERSION', 'CUSTOM_BINARY_DATABASE_VERSION')]
-            require(versions == [native_versions[0], 0, native_versions[1]],
-                    'Pinned Custom seed must contain actual matching native schema versions and unmigrated bots')
+            require(versions[0] <= native_versions[0] and versions[1] == 0 and versions[2] < native_versions[1],
+                    'Custom upgrade fixture must exercise real migrations from the older seed')
             require(rows(engine, "SHOW COLUMNS FROM inventory LIKE 'item_unique_id';"),
                     'Pinned Custom seed is missing its native inventory schema')
             empty_player_tables = {table: int(scalar(engine, 'SELECT COUNT(*) FROM ' + table + ';'))
@@ -515,6 +530,10 @@ def qualify(args):
                     shutil.copy2(asset, destination / asset.name)
         default, zone_id, item_id, hook, version = seed(engine, source, evidence)
         report['checks']['native_migrations'] = {'bots_version': version, 'fixture_transactional_engines': ['character_data', 'data_buckets']}
+        if args.profile == 'custom':
+            actual = list(map(int, rows(engine, 'SELECT version,bots_version,custom_version FROM db_version;')[0]))
+            require(actual == [native_versions[0], version, native_versions[1]], 'Native migrations did not reach the compiled versions')
+            report['checks']['native_migrations']['versions'] = actual
         if args.profile == 'traditional':
             report['checks']['native_schema_repair'] = json.loads(
                 (evidence / 'traditional-native-schema-repair.json').read_text())

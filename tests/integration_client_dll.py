@@ -50,6 +50,10 @@ with tempfile.TemporaryDirectory() as temp:
         manifest=json.loads((work/result['build']['source_manifest']).read_text())
         assert manifest['sha256']==result['build']['source_identity']['sha256']
         assert manifest['inputs']['eqgame_dll/eqgame_dll.vcxproj']['sha256']==result['build']['project_sha256']
+        if len(sys.argv) > 3:
+            destination = Path(sys.argv[3]).resolve()
+            shutil.copytree(work/'builds/client-dll-staged', destination, dirs_exist_ok=True)
+            shutil.copy2(work/result['build']['source_manifest'], destination/'source-manifest.json')
         print('Qualified Triptych client source commit: '+source_commit)
         print('PASS: actual Triptych source compiled with the original Microsoft v142 toolset as an x86 PE32 DLL; installed client untouched')
     except Exception:
