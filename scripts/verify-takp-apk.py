@@ -241,6 +241,10 @@ def verify(apk, signing_report, root):
                       signing_report.read_text())
     if not match or match.group(1) != expected_certificate:
         raise ValueError('APK signing certificate changed; this is not a compatible update')
+    verify_payload(apk, root)
+
+
+def verify_payload(apk, root):
     with zipfile.ZipFile(apk) as archive:
         verify_window_inspector(archive, root)
         verify_focus(archive, root)
@@ -378,7 +382,7 @@ def verify(apk, signing_report, root):
                 raise ValueError('TAKP helper license is missing or changed: ' + name)
         if 'assets/takp-client/eqw.pdb' in archive.namelist():
             raise ValueError('The debug symbol file must not inflate the runtime APK')
-    print('PASS: preserved certificate, exact TAKP helpers, published ARM64 scoped focus/input/observer proof and Bots modules')
+    print('PASS: exact TAKP helpers, published ARM64 scoped focus/input/observer proof and Bots modules')
 
 
 if __name__ == '__main__':

@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 key_path="${TRASC_PREVIEW_KEYSTORE:?Set the explicit preview keystore path}"
+if [ ! -f "$key_path" ] && [ -n "${TRASC_PREVIEW_KEYSTORE_BASE64:-}" ]; then
+    # Recover the existing identity from an encrypted repository secret. Never
+    # print the key or place its encoded bytes in process arguments.
+    python3 - <<'PYKEY'
+import base64,os
+from pathlib import Path
+path=Path(os.environ['TRASC_PREVIEW_KEYSTORE'])
+path.parent.mkdir(parents=True,exist_ok=True)
+data=base64.b64decode(os.environ['TRASC_PREVIEW_KEYSTORE_BASE64'],validate=True)
+fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+with os.fdopen(fd,'wb') as stream:
+    stream.write(data)
+PYKEY
+fi
 if [ ! -f "$key_path" ]; then
     if [ -f docs/preview-signing.sha256 ]; then
         echo 'Preview signing key was not restored. Stop publication; recover the key instead of generating an incompatible update.' >&2

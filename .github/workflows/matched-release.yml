@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       TRASC_PREVIEW_KEYSTORE: ${{ github.workspace }}/runtime-work/signing/preview.keystore
+      TRASC_PREVIEW_KEYSTORE_BASE64: ${{ secrets.TRASC_PREVIEW_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -57,6 +58,21 @@ jobs:
           mkdir -p native/source/Release-NMS-Server/database
           curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o native/source/Release-NMS-Server/database/release-peq.zip
           echo '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e  native/source/Release-NMS-Server/database/release-peq.zip' | sha256sum --check
+      - name: Wait for the first same-source compiler cache to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYCACHE'
+          import json,subprocess,time
+          deadline=time.monotonic()+1800
+          while True:
+              jobs=json.loads(subprocess.check_output(['gh','api','repos/Russianranger/trasc-server-android/actions/runs/47216928775/jobs']))['jobs']
+              native=next(j for j in jobs if j['name']=='native')
+              if native['status']=='completed':
+                  break
+              assert time.monotonic()<deadline, 'Initial compiler cache did not finish'
+              time.sleep(15)
+          PYCACHE
       - uses: actions/cache/restore@v4
         id: native-cache
         with:

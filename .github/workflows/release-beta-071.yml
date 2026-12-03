@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 30
     env:
       TRASC_PREVIEW_KEYSTORE: ${{ github.workspace }}/runtime-work/signing/preview.keystore
+      TRASC_PREVIEW_KEYSTORE_BASE64: ${{ secrets.TRASC_PREVIEW_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -70,23 +71,50 @@ jobs:
         with:
           path: runtime-work/signing/preview.keystore
           key: trasc-preview-signing-v2
-      - name: Require the existing signing identity
+      - name: Check the existing signing identity
+        id: signing
+        continue-on-error: true
         run: bash scripts/prepare-preview-signing.sh
       - name: Reuse the verified 0.6.42 native payload
         run: |
           mkdir -p runtime-work/improved-ui-baseline dist
           curl --fail --location --retry 3 -o runtime-work/improved-ui-baseline/base.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.6.42/trasc-server-android-0.6.42.apk
           python3 scripts/reuse-launcher-native.py extract --apk runtime-work/improved-ui-baseline/base.apk --receipt dist/native-reuse.json --expected-sha 44d6f91f23a1b86aa1ea4ba72dbdcee7100f83d4aaf32e61f1ff084390478551 --baseline-version 0.6.42 --include-camera
+      - name: Resolve the successful native qualification for this exact launcher commit
+        id: native
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYNATIVE'
+          import json,os,subprocess,time
+          repo=os.environ['GITHUB_REPOSITORY']; sha=os.environ['GITHUB_SHA']
+          def api(path):
+              return json.loads(subprocess.check_output(['gh','api','repos/'+repo+'/'+path]))
+          deadline=time.monotonic()+900
+          while True:
+              runs=api('actions/workflows/matched-release.yml/runs?head_sha='+sha)['workflow_runs']
+              matches=[r for r in runs if r['head_sha']==sha]
+              if matches:
+                  run=matches[0]; jobs=api('actions/runs/'+str(run['id'])+'/jobs')['jobs']
+                  native=next((j for j in jobs if j['name']=='native'),None)
+                  if native and native['status']=='completed':
+                      assert native['conclusion']=='success', 'Native migration/bot qualification failed'
+                      with open(os.environ['GITHUB_OUTPUT'],'a') as output:
+                          output.write('run_id='+str(run['id'])+'\n')
+                      break
+              assert time.monotonic()<deadline, 'Native qualification did not finish'
+              time.sleep(15)
+          PYNATIVE
       - uses: actions/download-artifact@v4
         with:
           name: matched-server
-          run-id: 47213218467
+          run-id: ${{ steps.native.outputs.run_id }}
           github-token: ${{ github.token }}
           path: qualified-server
       - uses: actions/download-artifact@v4
         with:
           name: matched-client
-          run-id: 47213218467
+          run-id: 47216928775
           github-token: ${{ github.token }}
           path: qualified-client
       - uses: actions/checkout@v4
@@ -98,17 +126,44 @@ jobs:
         run: |
           git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d 7e7ba5527de70a679f1c0e7b95ba45e069ff80a4
           python3 scripts/compose-matched-release.py
-      - name: Compile and lint Beta 0.7.1 APK
+      - name: Compile and lint the signed APK
+        if: steps.signing.outcome == 'success'
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Compile and lint an unsigned candidate while original signing is unavailable
+        if: steps.signing.outcome != 'success'
+        run: gradle --no-daemon :app:assembleRelease :app:lintRelease
       - name: Verify signing, native preservation and packaged beta assets
+        if: steps.signing.outcome == 'success'
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > dist/apk-signing.txt
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/debug/app-debug.apk --receipt dist/native-reuse.json
           python3 scripts/verify-takp-apk.py --apk app/build/outputs/apk/debug/app-debug.apk --signing-report dist/apk-signing.txt
           python3 scripts/package-beta-071.py
+      - name: Verify and retain the unsigned candidate without publishing
+        if: steps.signing.outcome != 'success'
+        env:
+          TRASC_UNSIGNED_CANDIDATE: '1'
+        run: |
+          python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
+          python3 - <<'PYPAYLOAD'
+          import importlib.util
+          from pathlib import Path
+          spec=importlib.util.spec_from_file_location('verify_takp','scripts/verify-takp-apk.py')
+          module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+          module.verify_payload(Path('app/build/outputs/apk/release/app-release-unsigned.apk'),Path('.'))
+          Path('dist/apk-signing.txt').write_text('UNSIGNED CANDIDATE: original signing key unavailable; not installable.\n')
+          PYPAYLOAD
+          python3 scripts/package-beta-071.py
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outcome == 'success'
         with:
           name: beta-071-release
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outcome != 'success'
+        with:
+          name: beta-071-unsigned-candidate
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4

@@ -18,11 +18,21 @@ gradle = Path('app/build.gradle').read_text()
 assert re.search(r"versionName\s+'0\.7\.1-beta'", gradle)
 assert re.search(r'versionCode\s+93\b', gradle)
 assert "VERSION = '0.7.1-beta'" in Path('backend/engine.py').read_text()
-cert = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]+)', Path('dist/apk-signing.txt').read_text()).group(1)
-assert cert == Path('docs/preview-signing.sha256').read_text().strip()
-
-apk = Path('dist/trasc-server-android-beta-0.7.1.apk')
-shutil.copyfile('app/build/outputs/apk/debug/app-debug.apk', apk)
+unsigned = os.environ.get('TRASC_UNSIGNED_CANDIDATE') == '1'
+cert = None
+if not unsigned:
+    cert = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]+)', Path('dist/apk-signing.txt').read_text()).group(1)
+    assert cert == Path('docs/preview-signing.sha256').read_text().strip()
+else:
+    assert Path('dist/apk-signing.txt').read_text() == 'UNSIGNED CANDIDATE: original signing key unavailable; not installable.\n'
+apk = Path('dist/trasc-server-android-beta-0.7.1' + ('-UNSIGNED' if unsigned else '') + '.apk')
+shutil.copyfile('app/build/outputs/apk/release/app-release-unsigned.apk' if unsigned else 'app/build/outputs/apk/debug/app-debug.apk', apk)
+if unsigned:
+    # Never mistake a newly signed debug APK for the original app identity.
+    assert subprocess.run([os.environ['ANDROID_HOME']+'/build-tools/35.0.0/apksigner', 'verify', str(apk)],
+                          capture_output=True).returncode != 0
+    with zipfile.ZipFile(apk) as archive:
+        assert not any(n.upper().endswith(('.RSA', '.DSA', '.EC', '.SF')) and n.startswith('META-INF/') for n in archive.namelist())
 with zipfile.ZipFile(apk) as archive:
     # Check every shipped UI file, and every top-level Python backend module.
     for root, prefix, pattern in ((Path('app/src/main/assets/ui'), 'assets/ui/', '*'),
@@ -51,7 +61,7 @@ with tarfile.open(source_archive, 'w:gz') as archive:
     archive.add(bundle, arcname='launcher-source')
 manifest = {'commit': head, 'sha256': sha(apk), 'file': apk.name, 'bytes': apk.stat().st_size,
             'version': '0.7.1-beta', 'version_code': 93, 'application_id': 'io.github.russianranger.trasc.preview',
-            'signing_certificate_sha256': cert, 'build_run': int(os.environ['GITHUB_RUN_ID']),
+            'signing_certificate_sha256': cert, 'unsigned_candidate': unsigned, 'build_run': int(os.environ['GITHUB_RUN_ID']),
             'native_payload_reused_from': '0.6.42', 'native_reuse_manifest_sha256': sha(Path('dist/native-reuse.json')),
             'source_archive_sha256': sha(source_archive), 'prerelease': True}
 manifest['matched_release'] = json.loads(Path('dist/matched-release.json').read_text())

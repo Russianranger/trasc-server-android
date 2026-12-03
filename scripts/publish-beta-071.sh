@@ -12,6 +12,8 @@ p=pathlib.Path('dist')
 m=json.loads((p/'release-build.json').read_text())
 assert m['commit']==os.environ['GITHUB_SHA']==json.loads((p/'main.json').read_text())['object']['sha']
 assert m['version']=='0.7.1-beta' and m['version_code']==93 and m['prerelease']
+assert m.get('signing_certificate_sha256')==pathlib.Path('docs/preview-signing.sha256').read_text().strip()
+assert m['file']=='trasc-server-android-beta-0.7.1.apk' and not m.get('unsigned_candidate')
 for name,expected in json.loads((p/'expected-assets.json').read_text()).items():
     f=p/name
     assert f.stat().st_size==expected['size']

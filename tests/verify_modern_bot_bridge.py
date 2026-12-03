@@ -269,12 +269,37 @@ def seed(engine, source, evidence):
     migration_log = evidence / 'native-migrations.log'
     migration_environment = dict(os.environ, FORCE_INTERACTIVE='1')
     if engine.profile == 'custom':
+        # Give the old schema a real saved roster before upgrading it. These
+        # fixture identities are separate from the later offline-create owner.
+        saved_owner = OWNER_ID + 5
+        saved_item = int(scalar(engine, 'SELECT MIN(id) FROM items WHERE itemclass=0;'))
+        engine.mysql("INSERT INTO account(id,name,status) VALUES(" + str(saved_owner) + ",'trascsaved',0);"
+                     "INSERT INTO character_data(id,account_id,name,level,`class`,race,gender,zone_id,cur_hp,mana) VALUES("
+                     + str(saved_owner) + ',' + str(saved_owner) + ",'Trascsaved',35,1,1,0,1,100,100);"
+                     "INSERT INTO bot_data(bot_id,owner_id,name,race,`class`,level,follow_distance) VALUES(700000,"
+                     + str(saved_owner) + ",'Trascprior',1,1,35,150);"
+                     "INSERT INTO bot_stances(bot_id,stance_id) VALUES(700000,2);"
+                     "INSERT INTO bot_inventories(bot_id,slot_id,item_id,inst_charges,inst_custom_data) VALUES(700000,2,"
+                     + str(saved_item) + ",3,'retained:fixture');"
+                     "INSERT INTO bot_inspect_messages(bot_id,inspect_message) VALUES(700000,'Saved before upgrade');")
+        saved_queries = [
+            'SELECT id,account_id,name,level,`class`,race FROM character_data WHERE id=' + str(saved_owner),
+            'SELECT bot_id,owner_id,name,race,`class`,level FROM bot_data WHERE bot_id=700000',
+            'SELECT bot_id,slot_id,item_id,inst_charges,inst_custom_data FROM bot_inventories WHERE bot_id=700000',
+            'SELECT bot_id,inspect_message FROM bot_inspect_messages WHERE bot_id=700000',
+        ]
+        saved_rows = [rows(engine, query + ';') for query in saved_queries]
         # Exercise the production journal against real upstream migrations.
         for name, value in [('Custom:StarvationDeath', 'false'), ('Custom:AbsolutePetLimit', '9'),
                             ('Custom:NPCWeaponModelProcs', 'false'), ('Custom:BazaarExileUnauthedClients', 'false')]:
             rule(engine, name, value, default)
         before = gameplay_rules._rows(engine)
         gameplay_rules.migrate(engine)
+        require([rows(engine, query + ';') for query in saved_queries] == saved_rows,
+                'The existing character, bot roster, equipment or inspect text changed during migration')
+        atomic_json(evidence / 'preserved-existing-bots.json',
+                    {'owner_id': saved_owner, 'bot_id': 700000, 'item_id': saved_item,
+                     'character_roster_equipment_inspect_preserved': True})
         after = {(r[0], r[1]): r[2] for r in gameplay_rules._rows(engine)}
         require(all(after.get((r[0], r[1])) == r[2] for r in before), 'Saved gameplay rules changed')
         shutil.copy2(engine.work / 'logs/operation.log', migration_log)
@@ -389,7 +414,7 @@ def snapshot(engine):
     for table in sorted(tables):
         query = 'SELECT * FROM ' + bots.ident(table)
         if table == 'character_data':
-            query += ' WHERE id IN (' + str(OWNER_ID) + ',' + str(OWNER_ID + 1) + ')'
+            query += ' WHERE id IN (' + str(OWNER_ID) + ',' + str(OWNER_ID + 1) + ',' + str(OWNER_ID + 5) + ')'
         # Sorting complete CLI rows makes this independent of physical order.
         data = '\n'.join(sorted(engine.mysql(query + ';', timeout=120).splitlines()[1:])).encode()
         result[table] = hashlib.sha256(data).hexdigest()
@@ -543,6 +568,8 @@ def qualify(args):
             actual = list(map(int, rows(engine, 'SELECT version,bots_version,custom_version FROM db_version;')[0]))
             require(actual == [native_versions[0], version, native_versions[1]], 'Native migrations did not reach the compiled versions')
             report['checks']['native_migrations']['versions'] = actual
+            report['checks']['existing_bot_upgrade_preserved'] = json.loads((evidence/'preserved-existing-bots.json').read_text())
+            report['checks']['saved_gameplay_rules_preserved'] = json.loads((evidence/'preserved-gameplay-rules.json').read_text())
         if args.profile == 'traditional':
             report['checks']['native_schema_repair'] = json.loads(
                 (evidence / 'traditional-native-schema-repair.json').read_text())
@@ -592,7 +619,7 @@ def qualify(args):
         report['checks']['real_owner_inventory_and_sharedbank_preserved'] = {'item': item_id, 'original_guid': 0}
         ids = [bot['id'] for bot in value['bots']]
         saved = rows(engine, 'SELECT bot_id,owner_id,level,hp,mana,face,hair_color,hair_style,eye_color_1,eye_color_2 '
-                     'FROM bot_data ORDER BY bot_id;')
+                     'FROM bot_data WHERE owner_id=' + str(OWNER_ID) + ' ORDER BY bot_id;')
         require(len(saved) == 2 and all(int(row[1]) == OWNER_ID and int(row[2]) == 35 and int(row[3]) > 0
                     for row in saved), 'Normal Bot::Save owner, levels, or health were not persisted')
         require(int(scalar(engine, 'SELECT mana FROM bot_data WHERE bot_id=' + str(ids[1]) + ';')) > 0,
