@@ -11,7 +11,7 @@ concurrency:
 jobs:
   regression:
     if: github.ref == 'refs/heads/codex/matched-upstream-2026-12' && (contains(github.event.head_commit.message, '[beta-071]') || contains(github.event.head_commit.message, '[matched-check]'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +49,7 @@ jobs:
   test-apk:
     if: github.ref == 'refs/heads/codex/matched-upstream-2026-12' && contains(github.event.head_commit.message, '[beta-071]')
     needs: regression
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       TRASC_PREVIEW_KEYSTORE: ${{ github.workspace }}/runtime-work/signing/preview.keystore
@@ -80,13 +80,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: matched-server
-          run-id: 47211179633
+          run-id: 47213218467
           github-token: ${{ github.token }}
           path: qualified-server
       - uses: actions/download-artifact@v4
         with:
           name: matched-client
-          run-id: 47211903677
+          run-id: 47213218467
           github-token: ${{ github.token }}
           path: qualified-client
       - uses: actions/checkout@v4
@@ -119,7 +119,7 @@ jobs:
           if-no-files-found: ignore
   publish:
     if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[beta-071]')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write

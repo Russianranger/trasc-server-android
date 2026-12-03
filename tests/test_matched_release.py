@@ -158,6 +158,22 @@ class MatchedReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'symbolic'):
             matched.preview(self.engine, {})
 
+    def test_new_upstream_quest_cannot_overwrite_a_local_script_with_same_name(self):
+        target = self.work/'server/quests/global/new.lua'
+        target.write_bytes(b'local authored quest')
+        preview = matched.preview(self.engine, {})
+        self.assertIn('server/quests/global/new.lua', preview['conflicts'])
+
+    def test_tampered_pending_binary_is_rejected_before_migration_retry(self):
+        preview = matched.preview(self.engine, {})
+        with patch.object(matched.gameplay_rules, 'migrate', side_effect=RuntimeError('SQL failed')):
+            with self.assertRaises(RuntimeError):
+                self.apply(preview)
+        (self.work/'server/bin/world').write_bytes(b'changed during interruption')
+        with self.assertRaisesRegex(ValueError, 'verification failed'):
+            self.apply(matched.preview(self.engine, {}))
+        self.assertNotIn('migrate', self.events)
+
 
 if __name__ == '__main__':
     unittest.main()

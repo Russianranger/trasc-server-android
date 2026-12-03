@@ -79,6 +79,13 @@ def _targets(engine, root):
 
 def _target(engine, directory, relative, group):
     target = client_addons.target_path(directory, relative) if group == 'client' else directory/dep.name(relative)
+    if group in ('patches', 'opcodes'):
+        try:
+            parts = target.relative_to(engine.work/'server').parts
+        except ValueError:
+            raise ValueError('Opcode directories must remain inside the Custom server directory') from None
+        if not parts or parts[0] in ('bin', 'bin.staged', 'bin.previous', 'shared', 'maps', 'export', 'logs'):
+            raise ValueError('Opcode directory overlaps protected server files')
     return dep.confined(engine, target, group not in ('bin', 'client', 'patches', 'opcodes'))
 
 
@@ -109,6 +116,8 @@ def _plan(engine, release, root, record):
             # Only remove an obsolete upstream file when its bytes are known.
             # Runtime-only local scripts are absent from both inventories.
             conflict = before is not None and baseline is not None and before != baseline
+            if before is not None and baseline is None and group in ('quests', 'plugins', 'lua_modules'):
+                conflict = True  # A newly added upstream name collides with a local script.
             if after is None and before != baseline:
                 conflict = True
             if group == 'client' and relative.casefold() in locks:
@@ -226,6 +235,10 @@ def apply(engine, args):
                 raise ValueError('Preserve or reconcile the listed local edits before applying this matched release')
             if journal['rows'] != _plan(engine, release, root, record):
                 raise ValueError('Installed files changed; preview the update again')
+            needed = sum((engine.work/r['target']).stat().st_size for r in journal['rows'] if r['before'])
+            needed += sum((root/r['source']).stat().st_size for r in journal['rows'] if r['source'])
+            if shutil.disk_usage(engine.work).free < needed + 512*1024**2:
+                raise ValueError('Not enough space for matched files and their rollback copies')
             engine.ensure_db()
             journal.update(phase='prepared', backup=engine.backup_database({}), started=time.time())
             dep.atomic(engine, path, journal)
@@ -233,8 +246,11 @@ def apply(engine, args):
             raise ValueError('The pending update does not match this release and database')
         if journal['token'] != args.get('token'):
             raise ValueError('Refresh the pending update before resuming')
+        if journal['config_sha256'] != dep.destinations(engine)['config_sha256']:
+            raise ValueError('Server configuration changed during the pending update; restore it before resuming')
         if journal['phase'] in ('prepared', 'installing'):
             _install_files(engine, root, journal, path)
+        installed = _verify_installed(engine, root, record)
         # Never silently return old binaries to a potentially migrated database.
         # An error after this point keeps the journal and blocks ordinary start.
         engine.ensure_db()
@@ -251,15 +267,7 @@ def apply(engine, args):
         if not exported.get('local_client_synced'):
             raise ValueError('Matching client data was not installed; update remains pending')
         engine.run([engine.work/'server/bin/shared_memory'], cwd=engine.work/'server', timeout=600)
-        installed = {}
-        for group, directories in _targets(engine, root).items():
-            for source, expected in record['files'].items():
-                if source.startswith(group + '/'):
-                    for directory in directories:
-                        target = _target(engine, directory, source.split('/', 1)[1], group)
-                        if _hash(target) != expected:
-                            raise ValueError('Matched update verification failed: ' + str(target))
-                        installed[str(target.relative_to(engine.work))] = expected
+        installed = _verify_installed(engine, root, record)
         receipt = {'format': 1, 'source_commit': record['source_commit'], 'release_sha256': release['sha256'],
                    'installed': installed, 'finished': time.time(), 'backup': journal['backup'],
                    'file_backup': str(path.parent/journal['token']), 'rules': journal.get('rules'),
@@ -270,3 +278,16 @@ def apply(engine, args):
         dep._fsync(path.parent)
         return {'message': 'Matched update installed. Saved gameplay rules, characters and bots retained. Start the Custom server when ready.',
                 'source_commit': record['source_commit'], 'database_backup': journal['backup']}
+
+
+def _verify_installed(engine, root, record):
+    installed = {}
+    for group, directories in _targets(engine, root).items():
+        for source, expected in record['files'].items():
+            if source.startswith(group + '/'):
+                for directory in directories:
+                    target = _target(engine, directory, source.split('/', 1)[1], group)
+                    if _hash(target) != expected:
+                        raise ValueError('Matched update verification failed: ' + str(target))
+                    installed[str(target.relative_to(engine.work))] = expected
+    return installed
