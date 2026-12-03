@@ -9,6 +9,32 @@ concurrency:
   group: matched-upstream-${{ github.sha }}
   cancel-in-progress: false
 jobs:
+  sql:
+    if: contains(github.event.head_commit.message, '[matched-sql]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Russianranger/Triptych-Triumvirate
+          ref: d1a109bedab79bac403a4378ea5969b42f75bcb3
+          path: sql-source
+      - name: Diagnose compiled migrations against a disposable old database
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-server g++
+          sudo service mariadb start
+          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o sql-seed.zip
+          sudo python3 tests/diagnose_upstream_migrations.py sql-source/Release-NMS-Server sql-seed.zip
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: matched-sql-diagnostic
+          path: |
+            sql-diagnostic/report.json
+            sql-diagnostic/failed.sql
+            sql-diagnostic/failed.stderr
   signing:
     if: contains(github.event.head_commit.message, '[matched-signing]')
     runs-on: ubuntu-24.04
