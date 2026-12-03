@@ -120,11 +120,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: a65db64450f79a0422462cf684b68fef9127dbc4
+          ref: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
           path: matched-source
       - name: Verify and compose the matched release
         run: |
-          git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d a65db64450f79a0422462cf684b68fef9127dbc4
+          git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
           python3 scripts/compose-matched-release.py
       - name: Compile and lint the signed APK
         if: steps.signing.outcome == 'success'

@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: a65db64450f79a0422462cf684b68fef9127dbc4
+          ref: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
           path: sql-source
       - name: Diagnose compiled migrations against a disposable old database
         run: |
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: a65db64450f79a0422462cf684b68fef9127dbc4
+          ref: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
           path: native/source
       - name: Obtain the published ARM64 runtime and immutable upgrade fixture
         run: |
@@ -88,7 +88,7 @@ jobs:
         id: native-cache
         with:
           path: native/work/native-build
-          key: matched-native-v2-a65db644-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
+          key: matched-native-v2-8dd1cd0c-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
       - name: Compile all eight servers and exercise native bots and migrations
         run: |
           set -o pipefail
@@ -106,7 +106,7 @@ jobs:
         if: always() && steps.native-cache.outputs.cache-hit != 'true'
         with:
           path: native/work/native-build
-          key: matched-native-v2-a65db644-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
+          key: matched-native-v2-8dd1cd0c-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
       - name: Package qualified ARM64 binaries and their exact patched sources
         run: |
           sudo chown -R "$(id -u):$(id -g)" native/work native/evidence
@@ -130,7 +130,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: a65db64450f79a0422462cf684b68fef9127dbc4
+          ref: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
           path: dll-upstream
           sparse-checkout: Release-NMS-Client
       - name: Prepare the original Microsoft compiler

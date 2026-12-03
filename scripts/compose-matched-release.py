@@ -10,9 +10,12 @@ import tarfile
 
 sha = lambda p: hashlib.file_digest(Path(p).open('rb'), 'sha256').hexdigest()
 source = Path('matched-source')
+# The reviewed ambush configuration and migration activation token are one release.
+sting_settings_sha256 = '1d92e9060c6f2439b9693f2babb4eb4eee89256505257c7bf50460c880ea75e2'
+assert sha(source/'Release-NMS-Quests/lua_modules/achievement_quest_sting_settings.lua') == sting_settings_sha256, 'Short Sharp Sting settings require renewed review'
 revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
 baseline = 'baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d'
-qualified = 'a65db64450f79a0422462cf684b68fef9127dbc4'
+qualified = '8dd1cd0cf4ac092cc746348fa0d51a34808b43e7'
 tree = lambda ref: subprocess.check_output(['git', 'rev-parse', ref+':Release-NMS-Server'], cwd=source, text=True).strip()
 assert tree(revision) == tree(qualified), 'Server source differs from the native qualification'
 work = Path('runtime-work/matched-package'); work.mkdir(parents=True, exist_ok=True)

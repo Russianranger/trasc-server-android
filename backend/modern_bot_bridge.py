@@ -12,7 +12,7 @@ import secrets
 
 RECIPE = 'trasc-modern-offline-bots-v1'
 REVISIONS = {'traditional': '4aceae18b94ffaafc08e2b17bc41cd72c77f795d',
-             'custom': 'a65db64450f79a0422462cf684b68fef9127dbc4'}
+             'custom': '8dd1cd0cf4ac092cc746348fa0d51a34808b43e7'}
 GUARDS = {
     'traditional': {
         'zone/main.cpp': '18b67065843c48c70f73648dc21acf052cb195cea6adfd1d422e274bd04a2ddf',

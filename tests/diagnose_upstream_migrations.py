@@ -68,18 +68,16 @@ try:
     limits = [int(re.search(r'#define ' + name + r'\s+(\d+)', version_header)[1]) for name in
               ('CURRENT_BINARY_DATABASE_VERSION', 'CUSTOM_BINARY_DATABASE_VERSION', 'CURRENT_BINARY_BOTS_DATABASE_VERSION')]
     for group, lower, upper in zip(('version', 'custom_version', 'bots_version'), original, limits):
-        planned = []
+        report['applied'][group] = []
+        # The matched native runner rechecks each candidate after prior entries
+        # commit, so a newly created prerequisite cannot hide a later migration.
         for entry in sorted((e for e in entries if e['group'] == group and lower < e['version'] <= upper), key=lambda e:e['version']):
-            # Mirror native GetQueryResult/ShouldRunMigration, including planning
-            # the whole manifest before any of that manifest's SQL executes.
             result = '\n'.join(' '.join(c for c in row.split('\t') if c != 'NULL') for row in sql(entry['check'], False).splitlines()).strip()
             match, condition = entry['match'], entry['condition']
             missing = {'contains': match in result, 'match': result == match, 'missing': match not in result,
                        'empty': not result, 'not_empty': bool(result)}.get(condition, False)
-            if missing:
-                planned.append(entry)
-        report['applied'][group] = []
-        for entry in planned:
+            if not missing:
+                continue
             report['current'] = {k:entry[k] for k in ('group','version','description')}
             print('Applying', group, entry['version'], entry['description'], flush=True)
             sql(entry['sql'])

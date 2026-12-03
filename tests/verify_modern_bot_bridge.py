@@ -279,6 +279,7 @@ def seed(engine, source, evidence):
                      "INSERT INTO bot_data(bot_id,owner_id,name,race,`class`,level,follow_distance) VALUES(700000,"
                      + str(saved_owner) + ",'Trascprior',1,1,35,150);"
                      "INSERT INTO bot_stances(bot_id,stance_id) VALUES(700000,2);"
+                     "INSERT INTO keyring(char_id,item_id) VALUES(" + str(saved_owner) + ",22198);"
                      "INSERT INTO bot_inventories(bot_id,slot_id,item_id,inst_charges,inst_custom_data) VALUES(700000,2,"
                      + str(saved_item) + ",3,'retained:fixture');"
                      "INSERT INTO bot_inspect_messages(bot_id,inspect_message) VALUES(700000,'Saved before upgrade');")
@@ -287,6 +288,11 @@ def seed(engine, source, evidence):
             'SELECT bot_id,owner_id,name,race,`class`,level FROM bot_data WHERE bot_id=700000',
             'SELECT bot_id,slot_id,item_id,inst_charges,inst_custom_data FROM bot_inventories WHERE bot_id=700000',
             'SELECT bot_id,inspect_message FROM bot_inspect_messages WHERE bot_id=700000',
+            'SELECT bot_id,stance_id FROM bot_stances WHERE bot_id=700000',
+            'SELECT char_id,item_id FROM keyring WHERE char_id=' + str(saved_owner),
+            'SELECT id,name FROM npc_types WHERE id IN(399900,399901,345005) ORDER BY id',
+            'SELECT * FROM tradeskill_recipe WHERE id IN(938048,930620,930621,930628,930629) ORDER BY id',
+            'SELECT * FROM lootdrop_entries WHERE lootdrop_id=120970 ORDER BY item_id',
         ]
         saved_rows = [rows(engine, query + ';') for query in saved_queries]
         # Exercise the production journal against real upstream migrations.
@@ -296,10 +302,16 @@ def seed(engine, source, evidence):
         before = gameplay_rules._rows(engine)
         gameplay_rules.migrate(engine)
         require([rows(engine, query + ';') for query in saved_queries] == saved_rows,
-                'The existing character, bot roster, equipment or inspect text changed during migration')
+                'Saved character/bot/stance/keyring data or existing merchants/recipes/raid loot changed during migration')
         atomic_json(evidence / 'preserved-existing-bots.json',
                     {'owner_id': saved_owner, 'bot_id': 700000, 'item_id': saved_item,
-                     'character_roster_equipment_inspect_preserved': True})
+                     'character_roster_equipment_inspect_stance_keyring_preserved': True})
+        require(int(scalar(engine, 'SELECT COUNT(*) FROM spirit_shroud_templates;')) >= 476
+                and int(scalar(engine, 'SELECT COUNT(*) FROM spirit_shroud_abilities;')) >= 164,
+                'Dependent shroud catalog migrations were silently skipped')
+        report_catalog = {table: int(scalar(engine, 'SELECT COUNT(*) FROM ' + table + ';'))
+                          for table in ('spirit_shroud_templates', 'spirit_shroud_abilities', 'achievements', 'merc_stats')}
+        atomic_json(evidence / 'content-prerequisites.json', report_catalog)
         after = {(r[0], r[1]): r[2] for r in gameplay_rules._rows(engine)}
         require(all(after.get((r[0], r[1])) == r[2] for r in before), 'Saved gameplay rules changed')
         shutil.copy2(engine.work / 'logs/operation.log', migration_log)
