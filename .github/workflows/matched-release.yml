@@ -5,10 +5,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: matched-upstream-2026-12
+  group: matched-upstream-${{ github.sha }}
   cancel-in-progress: false
 jobs:
   native:
+    if: contains(github.event.head_commit.message, '[matched-native]')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
@@ -16,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: fb67a187d2297cae1f3c4d6d0ab9b215a88838d7
+          ref: 33e117dda34f070c95a088b53c4137f9394e9ae0
           path: native/source
       - name: Obtain the published ARM64 runtime and immutable upgrade fixture
         run: |
@@ -59,6 +60,7 @@ jobs:
           path: dist/server/
           if-no-files-found: error
   client:
+    if: contains(github.event.head_commit.message, '[matched-client]')
     runs-on: windows-2022
     timeout-minutes: 35
     steps:
@@ -66,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: fb67a187d2297cae1f3c4d6d0ab9b215a88838d7
+          ref: 33e117dda34f070c95a088b53c4137f9394e9ae0
           path: dll-upstream
           sparse-checkout: Release-NMS-Client
       - name: Prepare the original Microsoft compiler
