@@ -18,7 +18,10 @@ LoN card data are kept; the update does not import a replacement seed database.
 
 Offline bot creation remains a native server operation with strict source and
 binary checks, transaction guards, owner/inventory protection, limits and retry
-handling. It does not synthesize bot rows in launcher SQL.
+handling. It does not synthesize bot rows in launcher SQL. The prior qualified adapter is
+also retained byte-for-byte for existing Custom and Traditional deployments
+until those worlds are rebuilt, so installing the APK alone does not disable
+their working offline bot utilities.
 
 ## Updating an existing Custom world
 

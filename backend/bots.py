@@ -194,8 +194,7 @@ def _creation(ctx):
             if not storage['available']: raise ValueError(storage['reason'])
             if storage['needed']:
                 raise ValueError('Review transactional bot storage in Bots, then back up and enable it before generating bots')
-            import modern_bot_bridge
-            capability=modern_bot_bridge.capabilities(engine,ctx)
+            capability=_modern_bridge(ctx).capabilities(engine,ctx)
             if not capability.get('offline_create'): raise ValueError(capability.get('reason','Rebuild and deploy this server with the offline bot creation utility'))
         return {'available':True,'reason':''}
     except (ValueError,OSError,ImportError) as error:
@@ -519,8 +518,7 @@ def generate(engine,args):
     try:
         if ctx['profile']=='takp': engine.mysql(takp_transaction(ctx,value),timeout=120)
         else:
-            import modern_bot_bridge
-            modern_bot_bridge.create(engine,ctx,dict(owner=selected,bots=drafts,request_id=token,draft_hash=preview_hash,identity_hash=ctx['identity']))
+            _modern_bridge(ctx).create(engine,ctx,dict(owner=selected,bots=drafts,request_id=token,draft_hash=preview_hash,identity_hash=ctx['identity']))
     except (ValueError,OSError,subprocess.TimeoutExpired) as error:
         # A lost response after COMMIT is resolved from the database receipt.
         recovered=_receipt(ctx,token,preview_hash,selected,drafts)
@@ -552,3 +550,14 @@ def dispatch(engine,operation,args):
         function=bot_socials.preview if operation=='bots_socials_preview' else bot_socials.install
         return function(engine,selected,[owned[i] for i in ids],args)
     raise ValueError('Unknown Bots operation')
+
+
+def _modern_bridge(ctx):
+    # Preserve the previously qualified Custom/Traditional utility during an
+    # APK-only update. Both adapters still enforce their exact binary receipt,
+    # protocol identity, schema, limits and transaction guards.
+    import modern_bot_bridge
+    import legacy_modern_bot_bridge
+    if ctx.get('deployment', {}).get('bot_creation_bridge') == legacy_modern_bot_bridge.metadata(ctx['profile']):
+        return legacy_modern_bot_bridge
+    return modern_bot_bridge

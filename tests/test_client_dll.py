@@ -249,6 +249,20 @@ class ClientDllTests(unittest.TestCase):
                 self.assertTrue(checked['allowed']);self.assertTrue(checked['requires_confirmation'])
                 self.assertNotIn('dll_evidence',checked)
 
+    def test_prebuilt_verified_pair_does_not_require_local_compiler_sources(self):
+        self.sdk();result,_=self.build()
+        (self.work/'client/current/dinput8.dll').write_bytes(dll_bytes())
+        (self.work/'logs/client-dll-deploy.json').write_text(json.dumps(result['build']))
+        self.project.unlink()
+        requirements={'known_deployed':True,'required_spellbook_slots':1440,'deployed_source_commit':COMMIT}
+        with patch.object(launch.client_compatibility,'requirements',return_value=requirements), \
+                patch.object(launch.client_connection,'status',return_value={'host':{'host':'127.0.0.1'}}), \
+                patch.object(launch.client_spellbook,'status',return_value={'patched':True}):
+            checked=launch.preflight(self.engine,{})
+        self.assertEqual(checked['dll_state'],'unknown')
+        self.assertFalse(checked['requires_confirmation'])
+        self.assertEqual(checked['dll_evidence'],'verified_deployed_source_receipt')
+
     def test_verified_current_build_deploys_only_on_explicit_action(self):
         self.sdk();self.build();installed=self.work/'client/current/dinput8.dll'
         installed.write_bytes(b'original')

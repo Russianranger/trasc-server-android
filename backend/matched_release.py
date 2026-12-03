@@ -268,6 +268,16 @@ def apply(engine, args):
             raise ValueError('Matching client data was not installed; update remains pending')
         engine.run([engine.work/'server/bin/shared_memory'], cwd=engine.work/'server', timeout=600)
         installed = _verify_installed(engine, root, record)
+        dll_receipt = dep.read(engine, root/'verification/client-build.json')
+        if (dll_receipt.get('sha256') != record['files'].get('client/dinput8.dll')
+                or dll_receipt.get('source_identity', {}).get('commit') != record['source_commit']):
+            raise ValueError('Client DLL provenance does not match this server release')
+        manifest_path = engine.work/'logs/matched-client-source-manifest.json'
+        _replace(root/'verification/client-source-manifest.json', manifest_path, 0o600)
+        dll_receipt.update(file='client/current/dinput8.dll',
+                           source_manifest=str(manifest_path.relative_to(engine.work)),
+                           matched_release_sha256=release['sha256'])
+        dep.atomic(engine, engine.work/'logs/client-dll-deploy.json', dll_receipt)
         receipt = {'format': 1, 'source_commit': record['source_commit'], 'release_sha256': release['sha256'],
                    'installed': installed, 'finished': time.time(), 'backup': journal['backup'],
                    'file_backup': str(path.parent/journal['token']), 'rules': journal.get('rules'),

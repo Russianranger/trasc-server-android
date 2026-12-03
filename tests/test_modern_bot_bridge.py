@@ -14,6 +14,21 @@ import modern_bot_bridge as bridge
 
 
 class ModernBotBridgeTests(unittest.TestCase):
+    def test_previous_qualified_deployments_keep_their_exact_adapter(self):
+        import bots
+        import legacy_modern_bot_bridge as legacy
+        identities = {'custom': '06165d77f8646e42bfaa5b9fd7e9cd0cb0f49d1c0812831071c52dd46cb37976',
+                      'traditional': '60a6f5c288bdb77456f947bf8b78263ff25141553b1f724e8e255c0dc5ded109'}
+        for profile, identity in identities.items():
+            record = legacy.metadata(profile)
+            self.assertEqual(record['patch_identity'], identity)
+            ctx = {'profile': profile, 'deployment': {'bot_creation_bridge': record}}
+            self.assertIs(bots._modern_bridge(ctx), legacy)
+            record['patch_identity'] = '0'*64
+            self.assertIs(bots._modern_bridge(ctx), bridge)
+        ctx = {'profile': 'custom', 'deployment': {'bot_creation_bridge': bridge.metadata('custom')}}
+        self.assertIs(bots._modern_bridge(ctx), bridge)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

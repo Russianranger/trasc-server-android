@@ -34,6 +34,10 @@ class MatchedReleaseTests(unittest.TestCase):
         self.root.mkdir(parents=True)
         self.files = {'bin/world': b'new binary', 'patches/patch_RoF2.conf': b'new opcodes',
                       'quests/global/new.lua': b'new quest', 'client/uifiles/default/New.xml': b'new UI'}
+        self.files.update({'client/dinput8.dll': b'qualified DLL',
+            'verification/client-build.json': json.dumps({'sha256': sha(b'qualified DLL'),
+                'source_identity': {'commit': 'b'*40}}).encode(),
+            'verification/client-source-manifest.json': b'{}'})
         for name, data in self.files.items():
             target = self.root/name; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data)
         self.oldquest = self.work/'server/quests/global/old.lua'
@@ -88,6 +92,7 @@ class MatchedReleaseTests(unittest.TestCase):
         backups = [p.read_bytes() for p in history.iterdir() if p.name.isdigit()]
         self.assertIn(b'old upstream', backups); self.assertIn(b'old opcodes', backups)
         self.assertFalse((self.work/matched.PENDING).exists())
+        self.assertEqual(json.loads((self.work/'logs/client-dll-deploy.json').read_text())['sha256'], sha(b'qualified DLL'))
 
     def test_locally_modified_obsolete_script_blocks_deletion_and_migrations(self):
         self.oldquest.write_bytes(b'private edit')

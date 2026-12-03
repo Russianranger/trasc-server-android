@@ -35,6 +35,10 @@ jobs:
           mkdir -p native/source/Release-NMS-Server/database
           curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o native/source/Release-NMS-Server/database/release-peq.zip
           echo '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e  native/source/Release-NMS-Server/database/release-peq.zip' | sha256sum --check
+      - name: Restore the exact bot bootstrap omitted upstream for the empty test fixture
+        run: |
+          mkdir -p native/source/Release-NMS-Server/utils/sql
+          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d/Release-NMS-Server/utils/sql/bot_tables_bootstrap.sql -o native/source/Release-NMS-Server/utils/sql/bot_tables_bootstrap.sql
       - uses: actions/cache/restore@v4
         id: native-cache
         with:

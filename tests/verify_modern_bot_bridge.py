@@ -32,6 +32,7 @@ import traditional_runtime
 PEQ_SHA256 = 'ac8649f23d2c3aea2cade138dfe10d46d1b21ad1a80d08ca95f5434fab7f218d'
 CUSTOM_SEED_SHA256 = '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e'
 CUSTOM_SEED_PATH = 'database/release-peq.zip'
+CUSTOM_BOOTSTRAP_SHA256 = '811e5bb0eb87954771b9d11cba313f03f0a15793f19a6f5be059557013a1c0e7'
 OWNER_ID = 890001
 ANSI = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
 
@@ -249,6 +250,11 @@ def rule(engine, name, value, ruleset):
 
 
 def seed(engine, source, evidence):
+    if engine.profile == 'custom':
+        require(sha(source/'utils/sql/bot_tables_bootstrap.sql') == CUSTOM_BOOTSTRAP_SHA256,
+                'Retained Custom bot bootstrap changed')
+        require(not rows(engine, "SHOW TABLES LIKE 'bot_data';"),
+                'Bootstrap is permitted only in the empty disposable bot fixture')
     engine.run(['mariadb', '--defaults-extra-file=' + str(engine.mysql_options),
                 engine.config['database']], input_file=source / 'utils/sql/bot_tables_bootstrap.sql',
                private=True, timeout=240)

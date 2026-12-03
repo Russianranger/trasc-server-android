@@ -56,7 +56,7 @@ def preflight(engine, args=None):
             dll = client_dll.compiler_status(engine)
             installed = dll.get('freshness', {}).get('installed', {})
             result['dll_state'] = installed.get('state', 'unknown')
-            paired_with_deployed = (result['dll_state'] == 'stale'
+            paired_with_deployed = (result['dll_state'] in ('stale', 'unknown')
                 and installed.get('hash_verified') is True
                 and installed.get('source_identity_verified') is True
                 and installed.get('source_commit') is not None
@@ -69,7 +69,7 @@ def preflight(engine, args=None):
                 # selected checkout is waiting to be built and deployed.
                 result['dll_evidence'] = 'verified_deployed_source_receipt'
                 result['dll_source_commit'] = installed['source_commit']
-                result['warnings'].append('The installed DLL is verified against the deployed server revision. Selected source has changed; rebuild the DLL when deploying that source.')
+                result['warnings'].append('The installed DLL is verified against the deployed server revision. Local source is different or unavailable; rebuild the DLL when deploying a different source.')
             else:
                 warn('The installed Custom client DLL has not been verified against the selected source. Entering this updated server may freeze. You can continue, or use Client → Compile dinput8.dll → Deploy staged DLL to prepare the matching DLL.')
     elif slots == 720 and executable['patched']:
