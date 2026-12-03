@@ -53,7 +53,13 @@ report = {'kind': 'compiled_manifest_sql_diagnostic', 'database': db, 'applied':
 try:
     with zipfile.ZipFile(seed) as archive, archive.open('release-peq.sql') as stream:
         process = subprocess.Popen([*base, db], stdin=subprocess.PIPE)
-        shutil.copyfileobj(stream, process.stdin); process.stdin.close()
+        # Match the production importer's database-selection filtering; the
+        # old dump names `peq`, while this diagnostic owns only its unique DB.
+        for line in stream:
+            if line.lstrip().upper().startswith((b'CREATE DATABASE ', b'USE `', b'USE ')):
+                continue
+            process.stdin.write(line)
+        process.stdin.close()
         assert process.wait() == 0
     sql((source/'utils/sql/bot_tables_bootstrap.sql').read_text())
     original = [int(v) for v in sql('SELECT version,custom_version,bots_version FROM db_version;').strip().split('\t')]
