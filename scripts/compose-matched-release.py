@@ -12,7 +12,7 @@ sha = lambda p: hashlib.file_digest(Path(p).open('rb'), 'sha256').hexdigest()
 source = Path('matched-source')
 revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=source, text=True).strip()
 baseline = 'baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d'
-qualified = '9a5b7f88fc725b52038ddfe37f8b890a21ec7e48'
+qualified = '7e7ba5527de70a679f1c0e7b95ba45e069ff80a4'
 tree = lambda ref: subprocess.check_output(['git', 'rev-parse', ref+':Release-NMS-Server'], cwd=source, text=True).strip()
 assert tree(revision) == tree(qualified), 'Server source differs from the native qualification'
 work = Path('runtime-work/matched-package'); work.mkdir(parents=True, exist_ok=True)

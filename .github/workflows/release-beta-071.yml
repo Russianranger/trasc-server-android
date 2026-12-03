@@ -92,11 +92,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
+          ref: 7e7ba5527de70a679f1c0e7b95ba45e069ff80a4
           path: matched-source
       - name: Verify and compose the matched release
         run: |
-          git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
+          git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d 7e7ba5527de70a679f1c0e7b95ba45e069ff80a4
           python3 scripts/compose-matched-release.py
       - name: Compile and lint Beta 0.7.1 APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug

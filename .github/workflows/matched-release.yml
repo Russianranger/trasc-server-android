@@ -4,6 +4,7 @@ on:
     branches: [codex/matched-upstream-2026-12]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: matched-upstream-${{ github.sha }}
   cancel-in-progress: false
@@ -23,6 +24,10 @@ jobs:
         with:
           path: runtime-work/signing/preview.keystore
           key: trasc-preview-signing-v2
+      - name: Inspect available signing cache metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --paginate "repos/${{ github.repository }}/actions/caches?per_page=100" --jq '.actions_caches[] | select(.key | contains("signing")) | {key,ref,id,last_accessed_at}'
       - name: Verify the original APK signing certificate
         run: bash scripts/prepare-preview-signing.sh
   native:
@@ -34,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
+          ref: 7e7ba5527de70a679f1c0e7b95ba45e069ff80a4
           path: native/source
       - name: Obtain the published ARM64 runtime and immutable upgrade fixture
         run: |
@@ -52,15 +57,11 @@ jobs:
           mkdir -p native/source/Release-NMS-Server/database
           curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o native/source/Release-NMS-Server/database/release-peq.zip
           echo '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e  native/source/Release-NMS-Server/database/release-peq.zip' | sha256sum --check
-      - name: Restore the exact bot bootstrap omitted upstream for the empty test fixture
-        run: |
-          mkdir -p native/source/Release-NMS-Server/utils/sql
-          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d/Release-NMS-Server/utils/sql/bot_tables_bootstrap.sql -o native/source/Release-NMS-Server/utils/sql/bot_tables_bootstrap.sql
       - uses: actions/cache/restore@v4
         id: native-cache
         with:
           path: native/work/native-build
-          key: matched-native-v2-9a5b7f88-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
+          key: matched-native-v2-7e7ba552-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
       - name: Compile all eight servers and exercise native bots and migrations
         run: |
           set -o pipefail
@@ -78,7 +79,7 @@ jobs:
         if: always() && steps.native-cache.outputs.cache-hit != 'true'
         with:
           path: native/work/native-build
-          key: matched-native-v2-9a5b7f88-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
+          key: matched-native-v2-7e7ba552-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
       - name: Package qualified ARM64 binaries and their exact patched sources
         run: |
           sudo chown -R "$(id -u):$(id -g)" native/work native/evidence
@@ -102,7 +103,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
+          ref: 7e7ba5527de70a679f1c0e7b95ba45e069ff80a4
           path: dll-upstream
           sparse-checkout: Release-NMS-Client
       - name: Prepare the original Microsoft compiler
