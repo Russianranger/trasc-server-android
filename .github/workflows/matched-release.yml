@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: d1a109bedab79bac403a4378ea5969b42f75bcb3
+          ref: 158abe7c405cdfdd0cc9242249c6b0cadb827bc4
           path: sql-source
       - name: Diagnose compiled migrations against a disposable old database
         run: |
