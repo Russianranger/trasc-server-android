@@ -725,6 +725,9 @@ def qualify(args):
         report['elapsed_seconds'] = round(time.monotonic() - started, 2)
         atomic_json(args.output, report)
         if engine is not None:
+            operation = engine.work / 'logs/operation.log'
+            if operation.is_file():
+                shutil.copy2(operation, evidence / 'fixture-operation.log')
             engine.shutdown()
         print(json.dumps(report, indent=2), flush=True)
 

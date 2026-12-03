@@ -72,7 +72,10 @@ def migrate(engine):
     record = snapshot(engine)
     runtime = engine.work / 'server'
     try:
-        engine.run([runtime / 'bin/world', 'database:updates', '--skip-backup'],
+        # The launcher has already backed up the database and the user selected
+        # the update. Its child has no terminal, so explicitly authorize the
+        # migrator's interactive entries without mutating the process environment.
+        engine.run(['env', 'FORCE_INTERACTIVE=1', runtime / 'bin/world', 'database:updates', '--skip-backup'],
                    cwd=runtime, timeout=1800)
     finally:
         # Also runs on migration error/cancellation. An abrupt process death is

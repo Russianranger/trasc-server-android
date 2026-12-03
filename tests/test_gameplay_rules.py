@@ -28,6 +28,7 @@ class GameplayRulesTests(unittest.TestCase):
             self.values[int(number), bytes.fromhex(name)] = bytes.fromhex(value)
 
     def migrate(self, *args, **kwargs):
+        self.assertEqual(args[0][:2], ['env', 'FORCE_INTERACTIVE=1'])
         for key in self.values:
             self.values[key] = b'upstream override'
         self.values[1, b'Custom:NewFeature'] = b'true'
