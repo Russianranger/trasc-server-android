@@ -235,6 +235,9 @@ def build(args, evidence):
         require(header[:4] == b'\x7fELF' and header[4] == 2
                 and int.from_bytes(header[18:20], 'little') == 183,
                 name + ' must be a native ARM64 ELF executable')
+        linked = subprocess.run(['ldd', str(matches[0])], capture_output=True, text=True)
+        require(linked.returncode == 0 and 'not found' not in linked.stdout + linked.stderr,
+                'Missing runtime dependencies for ' + name)
         binaries[name] = matches[0]
     return source, binaries
 

@@ -1,8 +1,10 @@
 'use strict';
+let matchedUpdatePreview=null;
 let sourceUpdateData=null,sourceUpdatePreview=null,sourceUpdateProfile=null,sourceUpdateLoading=false,sourceUpdateRefEdited=false;
 function sourceUpdateBlocked(){return !!(busy||sessionAction||sourceUpdateLoading||!lastNative?.alive||lastNative.installing||lastNative.session_busy||!lastState||lastState.profile!==activeProfile||lastState.running||!lastClientNative||lastClientNative.alive||lastClientNative.busy||lastState.jobs?.some(j=>['queued','running'].includes(j.status)));}
 function resetSourceUpdateProfile(){
  if(sourceUpdateProfile===activeProfile)return;
+ matchedUpdatePreview=null;$('matched-update-status').textContent='';$('matched-update-conflicts').hidden=true;
  sourceUpdateProfile=activeProfile;sourceUpdateData=null;sourceUpdatePreview=null;sourceUpdateRefEdited=false;
  $('source-update-status').textContent="Open this world's runtime to check for source updates.";
  $('source-update-revisions').textContent='';$('source-update-cache').textContent='';$('source-update-review').hidden=true;
@@ -19,6 +21,8 @@ function renderSourceUpdatesControls(){
  $('source-update-fresh').hidden=!sourceUpdateData?.requires_fresh_build;
  $('source-update-fresh').disabled=blocked||!canBuild||!sourceUpdateData?.requires_fresh_build;
  $('source-update-deploy').disabled=blocked||!sourceUpdateData?.update_build_ready;
+ $('matched-update-check').disabled=blocked||activeProfile!=='custom';
+ $('matched-update-apply').disabled=blocked||activeProfile!=='custom'||!matchedUpdatePreview?.token||!!matchedUpdatePreview.conflicts?.length;
 }
 function renderSourceUpdateReview(preview){
  sourceUpdatePreview=preview?.profile===activeProfile?preview:null;
@@ -61,3 +65,17 @@ action('source-update-build',async()=>{const result=await job('build_update',{jo
 action('source-update-deploy',async()=>{const result=await job('deploy_update');await loadSourceUpdates();notice(result.message||'Updated binaries deployed. Previous binaries retained.');});
 
 action('source-update-fresh',async()=>{const result=await job('build_update',{jobs:Number($('build-jobs').value),allow_fresh:true});await loadSourceUpdates();notice(result.message||'Fresh build verified and staged. Previous compiler output and deployed binaries retained.');});
+
+action('matched-update-check',async()=>{
+ matchedUpdatePreview=null;renderSourceUpdatesControls();
+ const result=await job('matched_release_preview');matchedUpdatePreview=result;
+ $('matched-update-status').textContent=result.message+(result.resume?'':' '+result.files+' file changes; '+result.deletions+' obsolete upstream files removed.');
+ $('matched-update-conflicts').hidden=!result.conflicts?.length;
+ $('matched-update-conflicts').textContent=result.conflicts?.length?'Local edits or locked files need review before installation:\n'+result.conflicts.join('\n'):'';
+ $('matched-update-apply').textContent=result.resume?'Resume matched update':'Install matched update';renderSourceUpdatesControls();
+});
+action('matched-update-apply',async()=>{
+ if(activeProfile!=='custom'||!matchedUpdatePreview?.token)throw Error('Review the matched update first.');
+ const result=await job('matched_release_apply',{token:matchedUpdatePreview.token,confirmed:true});
+ matchedUpdatePreview=null;$('matched-update-status').textContent=result.message;renderSourceUpdatesControls();await loadSourceUpdates();notice(result.message);
+});

@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 33e117dda34f070c95a088b53c4137f9394e9ae0
+          ref: 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
           path: native/source
       - name: Obtain the published ARM64 runtime and immutable upgrade fixture
         run: |
@@ -35,6 +35,11 @@ jobs:
           mkdir -p native/source/Release-NMS-Server/database
           curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o native/source/Release-NMS-Server/database/release-peq.zip
           echo '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e  native/source/Release-NMS-Server/database/release-peq.zip' | sha256sum --check
+      - uses: actions/cache/restore@v4
+        id: native-cache
+        with:
+          path: native/work/native-build
+          key: matched-native-v2-9a5b7f88-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
       - name: Compile all eight servers and exercise native bots and migrations
         run: |
           set -o pipefail
@@ -45,6 +50,14 @@ jobs:
             python3 /tests/verify_modern_bot_bridge.py --source /source/Release-NMS-Server \
             --profile custom --work /work --database-zip /source/Release-NMS-Server/database/release-peq.zip \
             --output /evidence/native-bots.json --jobs 4 2>&1 | tee native/evidence/qualification.log
+      - name: Retain native compiler output for qualification retries
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" native/work native/evidence
+      - uses: actions/cache/save@v4
+        if: always() && steps.native-cache.outputs.cache-hit != 'true'
+        with:
+          path: native/work/native-build
+          key: matched-native-v2-9a5b7f88-${{ hashFiles('backend/modern_bot_bridge.py', 'backend/modern_bot_bridge.h', 'backend/server_ferry.py', 'backend/eq_server_ferry.h') }}
       - name: Package qualified ARM64 binaries and their exact patched sources
         run: |
           sudo chown -R "$(id -u):$(id -g)" native/work native/evidence
@@ -68,7 +81,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 33e117dda34f070c95a088b53c4137f9394e9ae0
+          ref: 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
           path: dll-upstream
           sparse-checkout: Release-NMS-Client
       - name: Prepare the original Microsoft compiler

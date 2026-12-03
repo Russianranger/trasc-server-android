@@ -23,9 +23,11 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
      else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
      else if(op==='source_update_status')result=update();
      else if(op==='takp_skeleton_status')result=skeletons();
-     else if(['source_update_preview','source_update_apply','build_update','deploy_update','set_takp_skeletons'].includes(op)){
+     else if(['source_update_preview','source_update_apply','build_update','deploy_update','set_takp_skeletons','matched_release_preview','matched_release_apply'].includes(op)){
       const j={id:'job-'+f.jobs.length,operation:op,status:'done',result:{message:'Done.'}};
-      if(op==='source_update_preview'){j.result=preview();if(f.hold)j.status='running';}
+      if(op==='matched_release_preview'){j.result={token:'matched-review',files:42,deletions:3,conflicts:f.conflict?['server/quests/local.lua']:[],message:'Ready to install matched update.'};}
+      else if(op==='matched_release_apply'){j.result={message:'Matched update installed.'};}
+      else if(op==='source_update_preview'){j.result=preview();if(f.hold)j.status='running';}
       else if(op==='source_update_apply'){f.applied=true;j.result={...preview(),applied:true,message:'Source updated; deployed server retained.'};}
       else if(op==='build_update'){f.requiresFresh=false;f.staged=true;j.result={message:'Updated build verified and staged.'};}
       else if(op==='deploy_update'){f.staged=false;j.result={message:'Updated binaries deployed. Previous binaries retained.'};}
@@ -57,6 +59,12 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
    const build=await page.evaluate(()=>fixture.calls.filter(c=>c.op==='build_update').at(-1));assert.equal(build.args.jobs,1);assert.equal(build.args.allow_fresh===true,profile==='custom');
    assert.equal(await page.isDisabled('#source-update-deploy'),false);
    await page.click('#source-update-deploy');await idle();assert(await page.isDisabled('#source-update-deploy'));
+   if(profile==='custom'){
+    await page.click('#matched-update-check');await idle();assert.equal(await page.isDisabled('#matched-update-apply'),false);
+    await page.click('#matched-update-apply');await idle();assert((await page.textContent('#matched-update-status')).includes('installed'));
+    await page.evaluate(()=>fixture.conflict=true);await page.click('#matched-update-check');await idle();assert(await page.isDisabled('#matched-update-apply'));
+    assert((await page.textContent('#matched-update-conflicts')).includes('local.lua'));
+   }
    await page.evaluate(()=>fixture.conflict=true);await page.click('#source-update-check');await idle();assert(await page.isDisabled('#source-update-apply'));
    assert((await page.textContent('#source-update-files')).includes('Keep local edit: zone/local.cpp'));
    await page.screenshot({path:'ui-reports/source-updates-'+profile+'-1280.png',fullPage:true});

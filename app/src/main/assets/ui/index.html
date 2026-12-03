@@ -149,6 +149,7 @@
 <p>Review source changes, build the affected files and deploy when ready. Your database, maps, quests, client and current deployed server are kept.</p>
 <p id="source-update-status" role="status" aria-live="polite">Open this world's runtime to check for source updates.</p>
 <p id="source-update-revisions" class="hint"></p><p id="source-update-cache" class="hint" role="status"></p>
+<div data-custom-only><h4>Matched Custom update</h4><p>Install the tested server, scripts and client files together. Your database is backed up and saved gameplay rules are retained. Stop the game and server first.</p><div class="buttons"><button id="matched-update-check">Download and review matched update</button><button id="matched-update-apply" disabled>Install matched update</button></div><p id="matched-update-status" role="status" aria-live="polite"></p><pre id="matched-update-conflicts" class="command" hidden></pre></div>
 <div data-custom-only><label for="source-update-ref">Update to branch, tag or commit</label><input id="source-update-ref" value="main" spellcheck="false"><small>Uses this source's saved GitHub repository. Local changes must be preserved before updating.</small></div>
 <div class="buttons"><button id="source-update-check">Check source update</button></div>
 <div id="source-update-review" hidden><h4>Review source changes</h4><p id="source-update-counts"></p><pre id="source-update-files" class="command"></pre><p id="source-update-warning" class="hint"></p><button id="source-update-apply" disabled>Apply reviewed source update</button></div>

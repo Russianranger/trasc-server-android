@@ -1,0 +1,272 @@
+"""Install an APK-pinned Custom release with durable recovery and rule retention."""
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import time
+
+import client_addons
+import custom_deployment as dep
+import gameplay_rules
+import modern_bot_bridge
+
+PENDING = 'backups/matched-update/pending.json'
+
+
+def pin():
+    value = json.loads(Path(__file__).with_name('matched-release.json').read_text())
+    if value.get('format') != 1 or not value.get('available'):
+        raise ValueError('This launcher build has no qualified matched release')
+    return value
+
+
+def require_complete(engine):
+    if engine.profile == 'custom' and (engine.work / PENDING).exists():
+        raise ValueError('Finish the interrupted matched update in Updates before starting the server')
+
+
+def _ready(engine):
+    dep.require_custom(engine)
+    dep.require_stopped(engine)
+    if not engine.config.get('database_imported'):
+        raise ValueError('Import your Custom database before applying this update')
+    client = engine._local_client()
+    dep.confined(engine, client)
+    from client_spells import require_export_ready
+    require_export_ready(engine.work, client)
+    return client
+
+
+def _hash(path):
+    return dep.digest(path) if path.exists() else None
+
+
+def _root(engine, release):
+    return engine.work / 'builds' / ('matched-' + release['sha256'][:16])
+
+
+def _verified(engine, release):
+    root = _root(engine, release)
+    dep.confined(engine, root)
+    record = dep.read(engine, root / 'release.json')
+    if record['source_commit'] != release['source_commit']:
+        raise ValueError('Matched release source identity changed')
+    inventory = dep.inventory(engine, root)
+    actual = {name: info.get('sha256') for name, info in inventory.items() if name != 'release.json'}
+    if actual != record['files'] or dep.digest(root/'release.json') != release['manifest_sha256']:
+        raise ValueError('Matched release files changed; download the release again')
+    if record['bot_creation_bridge'] != modern_bot_bridge.metadata('custom'):
+        raise ValueError('This release does not match the launcher offline-bot adapter')
+    return root, record
+
+
+def _targets(engine, root):
+    """Map package groups to the existing configured layout and Windows casing."""
+    client = engine._local_client()
+    layout = dep.destinations(engine)
+    cfg = json.loads((engine.work/'server/eqemu_config.json').read_text())['server']
+    directories = cfg.get('directories', {})
+    result = {'bin': [engine.work/'server/bin'], 'client': [client],
+              'quests': [Path(layout['quests'])], 'plugins': [Path(layout['plugins'])],
+              'lua_modules': list(dict.fromkeys([*map(Path, layout['lua_module_paths']),
+                                                Path(layout['quests'])/'lua_modules']))}
+    for group in ('patches', 'opcodes'):
+        path = Path(directories.get(group, '.'))
+        result[group] = [path if path.is_absolute() else engine.work/'server'/path]
+    return result
+
+
+def _target(engine, directory, relative, group):
+    target = client_addons.target_path(directory, relative) if group == 'client' else directory/dep.name(relative)
+    return dep.confined(engine, target, group not in ('bin', 'client', 'patches', 'opcodes'))
+
+
+def _plan(engine, release, root, record):
+    targets = _targets(engine, root)
+    previous = record.get('previous', {})
+    installed_path = engine.work/'logs/matched-release.json'
+    installed = dep.read(engine, installed_path).get('installed', {}) if installed_path.exists() else {}
+    locks = set(client_addons.policy(engine)['locked'])
+    rows = []
+    for source_name in sorted(set(record['files']) | set(previous)):
+        if '/' not in source_name:
+            continue
+        group, relative = source_name.split('/', 1)
+        if group not in targets:
+            continue
+        if group == 'client' and Path(relative).name.casefold() in client_addons.PROTECTED:
+            raise ValueError('Matched package contains protected client data: ' + relative)
+        for directory in targets[group]:
+            target = _target(engine, directory, relative, group)
+            if target.exists() and not target.is_file():
+                raise ValueError('Update target is not an ordinary file: ' + str(target))
+            before, after = _hash(target), record['files'].get(source_name)
+            if before == after:
+                continue
+            key = str(target.relative_to(engine.work))
+            baseline = installed.get(key, previous.get(source_name))
+            # Only remove an obsolete upstream file when its bytes are known.
+            # Runtime-only local scripts are absent from both inventories.
+            conflict = before is not None and baseline is not None and before != baseline
+            if after is None and before != baseline:
+                conflict = True
+            if group == 'client' and relative.casefold() in locks:
+                conflict = True
+            rows.append({'target': key, 'source': source_name if after else None,
+                         'before': before, 'after': after, 'conflict': conflict,
+                         'mode': 0o755 if group == 'bin' and relative != 'build-info.json' else 0o644})
+    return rows
+
+
+def preview(engine, args):
+    _ready(engine)
+    release = pin()
+    pending = engine.work/PENDING
+    if pending.exists():
+        saved = dep.read(engine, pending)
+        if saved['release_sha256'] != release['sha256']:
+            raise ValueError('Resume this pending update with its original launcher APK')
+        return {'token': saved['token'], 'resume': True, 'phase': saved['phase'],
+                'message': 'Resume the interrupted matched update; its database and file backups are retained.'}
+    root = _root(engine, release)
+    if not root.exists():
+        archive = engine.work/'incoming'/release['file']
+        dep.confined(engine, archive)
+        if not archive.exists() or dep.digest(archive) != release['sha256']:
+            engine.download(release['url'], archive)
+        if dep.digest(archive) != release['sha256']:
+            raise ValueError('Matched release download failed its pinned checksum')
+        temporary = root.with_name(root.name + '.preparing-' + secrets.token_hex(4))
+        from engine import extract_archive
+        try:
+            extract_archive(archive, temporary, limit=4*1024**3)
+            os.replace(temporary, root)
+        finally:
+            if temporary.exists():
+                shutil.rmtree(temporary)
+    root, record = _verified(engine, release)
+    engine.write_config()
+    rows = _plan(engine, release, root, record)
+    value = {'format': 1, 'token': secrets.token_hex(16), 'release_sha256': release['sha256'],
+             'database': engine.config['database'], 'rows': rows,
+             'config_sha256': dep.destinations(engine)['config_sha256']}
+    dep.atomic(engine, engine.work/'backups/matched-update/preview.json', value)
+    conflicts = [r['target'] for r in rows if r['conflict']]
+    return {'token': value['token'], 'resume': False, 'source_commit': record['source_commit'],
+            'files': len(rows), 'deletions': sum(r['after'] is None for r in rows), 'conflicts': conflicts,
+            'message': 'Ready to update server, scripts, opcodes and client files, migrate the existing database with saved rules retained, and export matching client data.'}
+
+
+def _replace(source, target, mode):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name('.' + target.name + '.matched-' + secrets.token_hex(4))
+    try:
+        shutil.copyfile(source, temporary)
+        temporary.chmod(mode)
+        with temporary.open('rb') as stream:
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        dep._fsync(target.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _install_files(engine, root, journal, path):
+    history = engine.work/'backups/matched-update'/journal['token']
+    dep.confined(engine, history)
+    history.mkdir(parents=True, exist_ok=True)
+    if journal['phase'] == 'prepared':
+        for index, row in enumerate(journal['rows']):
+            engine.check_cancel()
+            target = dep.confined(engine, engine.work/dep.name(row['target']))
+            if _hash(target) != row['before']:
+                raise ValueError('A file changed after the update preview: ' + row['target'])
+            if row['before'] is not None:
+                row['old_mode'] = target.stat().st_mode & 0o777
+                _replace(target, history/str(index), 0o400)
+                if dep.digest(history/str(index)) != row['before']:
+                    raise ValueError('Could not verify the pre-update file backup')
+        journal['phase'] = 'installing'
+        dep.atomic(engine, path, journal)
+    for row in journal['rows']:
+        engine.check_cancel()
+        target = dep.confined(engine, engine.work/dep.name(row['target']))
+        current = _hash(target)
+        if current == row['after']:
+            continue  # Resume after an interrupted replacement.
+        if current != row['before']:
+            raise ValueError('A file was edited during the pending update: ' + row['target'])
+        if row['after'] is None:
+            target.unlink()
+            dep._fsync(target.parent)
+        else:
+            _replace(root/row['source'], target, row['mode'])
+            if dep.digest(target) != row['after']:
+                raise ValueError('Installed file failed checksum verification')
+    journal['phase'] = 'migrating'
+    dep.atomic(engine, path, journal)
+
+
+def apply(engine, args):
+    _ready(engine)
+    release = pin()
+    root, record = _verified(engine, release)
+    path = engine.work/PENDING
+    with dep.lease(engine):
+        if path.exists():
+            journal = dep.read(engine, path)
+        else:
+            journal = dep.read(engine, engine.work/'backups/matched-update/preview.json')
+            if journal['token'] != args.get('token') or args.get('confirmed') is not True:
+                raise ValueError('Review the matched update before installing')
+            if journal['config_sha256'] != dep.destinations(engine)['config_sha256']:
+                raise ValueError('Server directories changed; preview the update again')
+            if any(row['conflict'] for row in journal['rows']):
+                raise ValueError('Preserve or reconcile the listed local edits before applying this matched release')
+            if journal['rows'] != _plan(engine, release, root, record):
+                raise ValueError('Installed files changed; preview the update again')
+            engine.ensure_db()
+            journal.update(phase='prepared', backup=engine.backup_database({}), started=time.time())
+            dep.atomic(engine, path, journal)
+        if journal['release_sha256'] != release['sha256'] or journal['database'] != engine.config['database']:
+            raise ValueError('The pending update does not match this release and database')
+        if journal['token'] != args.get('token'):
+            raise ValueError('Refresh the pending update before resuming')
+        if journal['phase'] in ('prepared', 'installing'):
+            _install_files(engine, root, journal, path)
+        # Never silently return old binaries to a potentially migrated database.
+        # An error after this point keeps the journal and blocks ordinary start.
+        engine.ensure_db()
+        engine.write_config()
+        if journal['phase'] == 'migrating':
+            journal['rules'] = gameplay_rules.migrate(engine)
+            actual = engine.mysql('SELECT version,bots_version,custom_version FROM db_version;')
+            versions = [int(v) for v in actual.splitlines()[1].split('\t')]
+            if versions != record['database_versions']:
+                raise ValueError('Database did not reach the matched server versions; update remains pending')
+            journal['phase'] = 'exporting'
+            dep.atomic(engine, path, journal)
+        exported = engine.export_client({})
+        if not exported.get('local_client_synced'):
+            raise ValueError('Matching client data was not installed; update remains pending')
+        engine.run([engine.work/'server/bin/shared_memory'], cwd=engine.work/'server', timeout=600)
+        installed = {}
+        for group, directories in _targets(engine, root).items():
+            for source, expected in record['files'].items():
+                if source.startswith(group + '/'):
+                    for directory in directories:
+                        target = _target(engine, directory, source.split('/', 1)[1], group)
+                        if _hash(target) != expected:
+                            raise ValueError('Matched update verification failed: ' + str(target))
+                        installed[str(target.relative_to(engine.work))] = expected
+        receipt = {'format': 1, 'source_commit': record['source_commit'], 'release_sha256': release['sha256'],
+                   'installed': installed, 'finished': time.time(), 'backup': journal['backup'],
+                   'file_backup': str(path.parent/journal['token']), 'rules': journal.get('rules'),
+                   'export': exported}
+        dep.atomic(engine, engine.work/'logs/matched-release.json', receipt)
+        dep.atomic(engine, path.parent/journal['token']/'completed.json', receipt)
+        path.unlink()
+        dep._fsync(path.parent)
+        return {'message': 'Matched update installed. Saved gameplay rules, characters and bots retained. Start the Custom server when ready.',
+                'source_commit': record['source_commit'], 'database_backup': journal['backup']}

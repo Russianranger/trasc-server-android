@@ -41,6 +41,7 @@ import client_compatibility
 import client_launch_compatibility
 import custom_deployment
 import gameplay_rules
+import matched_release
 import quest_sync
 import update_checklist
 import content_baseline
@@ -63,7 +64,7 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.7.0-beta'
+VERSION = '0.7.1-beta'
 DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -978,6 +979,7 @@ class Engine(ManagedContent):
     def start(self, args):
         if self.profile == 'takp': return takp_runtime.start(self, args)
         if self.profile == 'traditional': return traditional_runtime.start(self, args)
+        matched_release.require_complete(self)
         self.recover_nektulos()
         if self.server_running(): raise ValueError('Server processes are already running')
         if not self.config['database_imported']: raise ValueError('Import the full database seed first')
@@ -1364,6 +1366,8 @@ class Engine(ManagedContent):
             'custom_deployment_recovery_error':getattr(self, 'custom_deployment_recovery_error', '') if self.profile == 'custom' else ''}
 
     def dispatch(self,op,args):
+        if op == 'matched_release_preview': return matched_release.preview(self, args)
+        if op == 'matched_release_apply': return matched_release.apply(self, args)
         if args.get('__profile', self.profile) != self.profile:
             raise ValueError('World profile changed. Refresh before continuing.')
         if self.profile == 'custom' and op in ('start', 'deploy', 'deploy_update', 'import_source', 'source_update_apply'):

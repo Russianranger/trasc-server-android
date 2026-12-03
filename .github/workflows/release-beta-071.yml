@@ -1,0 +1,143 @@
+name: Build and publish Beta 0.7.1
+on:
+  push:
+    branches: [main, codex/matched-upstream-2026-12]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: release-beta-071
+  cancel-in-progress: false
+jobs:
+  regression:
+    if: github.ref == 'refs/heads/codex/matched-upstream-2026-12' && (contains(github.event.head_commit.message, '[beta-071]') || contains(github.event.head_commit.message, '[matched-check]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install regression dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-server binutils g++ zlib1g-dev
+          python3 -m pip install lupa==2.6
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Verify backend and host lifecycle contracts
+        env:
+          ERARULES_MARIADB: '1'
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          bash scripts/check-management.sh
+      - name: Verify guided setup, navigation and existing browser flows
+        run: |
+          for script in tests/ui_*.cjs; do
+            timeout 180 node "$script"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: beta-071-browser-reports
+          path: ui-reports/
+          if-no-files-found: ignore
+  test-apk:
+    if: github.ref == 'refs/heads/codex/matched-upstream-2026-12' && contains(github.event.head_commit.message, '[beta-071]')
+    needs: regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TRASC_PREVIEW_KEYSTORE: ${{ github.workspace }}/runtime-work/signing/preview.keystore
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: actions/cache/restore@v4
+        with:
+          path: runtime-work/signing/preview.keystore
+          key: trasc-preview-signing-v2
+      - name: Require the existing signing identity
+        run: bash scripts/prepare-preview-signing.sh
+      - name: Reuse the verified 0.6.42 native payload
+        run: |
+          mkdir -p runtime-work/improved-ui-baseline dist
+          curl --fail --location --retry 3 -o runtime-work/improved-ui-baseline/base.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.6.42/trasc-server-android-0.6.42.apk
+          python3 scripts/reuse-launcher-native.py extract --apk runtime-work/improved-ui-baseline/base.apk --receipt dist/native-reuse.json --expected-sha 44d6f91f23a1b86aa1ea4ba72dbdcee7100f83d4aaf32e61f1ff084390478551 --baseline-version 0.6.42 --include-camera
+      - uses: actions/download-artifact@v4
+        with:
+          name: matched-server
+          run-id: 47211179633
+          github-token: ${{ github.token }}
+          path: qualified-server
+      - uses: actions/download-artifact@v4
+        with:
+          name: matched-client
+          run-id: 47211903677
+          github-token: ${{ github.token }}
+          path: qualified-client
+      - uses: actions/checkout@v4
+        with:
+          repository: Russianranger/Triptych-Triumvirate
+          ref: 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
+          path: matched-source
+      - name: Verify and compose the matched release
+        run: |
+          git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d 9a5b7f88fc725b52038ddfe37f8b890a21ec7e48
+          python3 scripts/compose-matched-release.py
+      - name: Compile and lint Beta 0.7.1 APK
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Verify signing, native preservation and packaged beta assets
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > dist/apk-signing.txt
+          python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/debug/app-debug.apk --receipt dist/native-reuse.json
+          python3 scripts/verify-takp-apk.py --apk app/build/outputs/apk/debug/app-debug.apk --signing-report dist/apk-signing.txt
+          python3 scripts/package-beta-071.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta-071-release
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: beta-071-android-reports
+          path: app/build/reports/
+          if-no-files-found: ignore
+  publish:
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[beta-071]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve the successful branch build for this exact promoted commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYSELECT'
+          import json,os,subprocess
+          runs=json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/workflows/release-beta-071.yml/runs?branch=codex%2Fmatched-upstream-2026-12&head_sha='+os.environ['GITHUB_SHA']]))['workflow_runs']
+          good=[r for r in runs if r['head_sha']==os.environ['GITHUB_SHA'] and r['conclusion']=='success']
+          assert good, 'The exact promoted commit has no successful matched release qualification'
+          subprocess.run(['gh','run','download',str(good[0]['id']),'--name','beta-071-release','--dir','dist'],check=True)
+          PYSELECT
+      - name: Publish verified Beta 0.7.1 from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-beta-071.sh
