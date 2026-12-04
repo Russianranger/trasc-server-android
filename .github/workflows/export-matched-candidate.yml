@@ -1,0 +1,73 @@
+name: Export verified matched candidate
+on:
+  push:
+    branches: [codex/export-matched-071]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait for the exact candidate to finish qualification
+        run: |
+          python3 - <<'PY'
+          import json,subprocess,time
+          deadline=time.monotonic()+900
+          while True:
+              run=json.loads(subprocess.check_output(['gh','api','repos/Russianranger/trasc-server-android/actions/runs/47233980270']))
+              assert run['head_sha']=='cb4462dc8eb5651493440c89dca957f1316efdcf'
+              if run['status']=='completed':
+                  assert run['conclusion']=='success',run['conclusion']
+                  break
+              assert time.monotonic()<deadline,'Candidate did not finish'
+              time.sleep(15)
+          PY
+      - name: Retrieve original qualified outputs
+        run: |
+          gh run download 47233980270 --repo Russianranger/trasc-server-android --name beta-071-unsigned-candidate --dir full
+          gh run download 47233980278 --repo Russianranger/trasc-server-android --name matched-native-evidence --dir compact/native-evidence
+          gh run download 47233980278 --repo Russianranger/trasc-server-android --name matched-client --dir client-evidence
+      - name: Verify every original asset and export the compact candidate
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,shutil
+          from pathlib import Path
+          full=Path('full');out=Path('compact');out.mkdir(exist_ok=True)
+          sha=lambda p:hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
+          expected=json.loads((full/'expected-assets.json').read_text())
+          for name,info in expected.items():
+              assert Path(name).name==name
+              p=full/name
+              assert p.stat().st_size==info['size'] and 'sha256:'+sha(p)==info['digest'],name
+          release=json.loads((full/'release-build.json').read_text())
+          assert release['commit']=='cb4462dc8eb5651493440c89dca957f1316efdcf'
+          assert release['unsigned_candidate'] and release['signing_certificate_sha256'] is None
+          assert release['matched_release']['source_commit']=='8dd1cd0cf4ac092cc746348fa0d51a34808b43e7'
+          native=json.loads((out/'native-evidence/native-bots.json').read_text())
+          assert native['result']=='passed' and native['source_revision']==release['matched_release']['source_commit']
+          recovery=json.loads((out/'native-evidence/interrupted-migration-recovery.json').read_text())
+          assert recovery['restored'] and recovery['partial_ddl_removed']
+          for name in (release['file'],'trasc-matched-0.7.1.tar.gz','matched-release.json','release-build.json','native-reuse.json','apk-signing.txt','expected-assets.json'):
+              shutil.copy2(full/name,out/name)
+          shutil.copy2('client-evidence/build.json',out/'client-build.json')
+          shutil.copy2('client-evidence/source-manifest.json',out/'client-source-manifest.json')
+          (out/'README.txt').write_text(
+              'TRASC 0.7.1 matched candidate\n\n'
+              'The APK is UNSIGNED and cannot be installed. The original TRASC preview signing key is required to finish an in-place update. Do not uninstall the current application or clear its data.\n\n'
+              'The matched archive contains all eight ARM64 server binaries, rebuilt x86 dinput8.dll, opcodes, scripts and client UI files. Its native migrations and interrupted-update recovery passed qualification. Apply the archive through the corresponding signed launcher once signing is restored, rather than copying files into a running world. Existing eqgame.exe patches are retained. Physical Thor/Odin gameplay acceptance is still required.\n\n'
+              'Exact launcher commit: cb4462dc8eb5651493440c89dca957f1316efdcf\n'
+              'Exact Triptych commit: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7\n'
+              'Complete corresponding sources and full original assets: https://github.com/Russianranger/trasc-server-android/actions/runs/47233980270\n'
+              'Native and client qualification: https://github.com/Russianranger/trasc-server-android/actions/runs/47233980278\n')
+          (out/'download-sha256.json').write_text(json.dumps({p.relative_to(out).as_posix():sha(p) for p in sorted(out.rglob('*')) if p.is_file()},indent=2)+'\n')
+          print(json.dumps({'commit':release['commit'],'source':release['matched_release']['source_commit'],'apk_sha256':release['sha256'],'matched_sha256':release['matched_release']['sha256'],'unsigned':True},indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: matched-071-compact-candidate
+          path: compact/
+          if-no-files-found: error
