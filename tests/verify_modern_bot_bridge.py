@@ -256,9 +256,14 @@ def seed(engine, source, evidence):
                 'Retained Custom bot bootstrap changed')
         require(not rows(engine, "SHOW TABLES LIKE 'bot_data';"),
                 'Bootstrap is permitted only in the empty disposable bot fixture')
-    engine.run(['mariadb', '--defaults-extra-file=' + str(engine.mysql_options),
-                engine.config['database']], input_file=source / 'utils/sql/bot_tables_bootstrap.sql',
-               private=True, timeout=240)
+        require(matched_release.bootstrap_bots(engine, source/'utils/sql/bot_tables_bootstrap.sql'),
+                'Fresh Custom bot schema was not initialized')
+        require(not matched_release.bootstrap_bots(engine, source/'utils/sql/bot_tables_bootstrap.sql'),
+                'Existing Custom bot schema must not be reinitialized')
+    else:
+        engine.run(['mariadb', '--defaults-extra-file=' + str(engine.mysql_options),
+                    engine.config['database']], input_file=source / 'utils/sql/bot_tables_bootstrap.sql',
+                   private=True, timeout=240)
     default = int(scalar(engine, "SELECT ruleset_id FROM rule_sets WHERE name='default';"))
     engine.mysql("UPDATE variables SET value='default' WHERE LOWER(varname)='ruleset';")
     for name, value in [('Bots:Enabled', 'true'), ('Bots:CreationLimit', '100'),

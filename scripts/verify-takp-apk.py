@@ -236,7 +236,7 @@ def verify_focus(archive, root):
 
 
 def verify(apk, signing_report, root):
-    expected_certificate = (root / 'docs/preview-signing.sha256').read_text().strip()
+    expected_certificate = (root / 'docs/release-signing.sha256').read_text().strip()
     match = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})',
                       signing_report.read_text())
     if not match or match.group(1) != expected_certificate:

@@ -34,6 +34,10 @@ for name, digest in record['binaries'].items():
 shutil.copytree(native/'verification', root/'verification')
 shutil.copy2(client/'build.json', root/'verification/client-build.json')
 shutil.copy2(client/'source-manifest.json', root/'verification/client-source-manifest.json')
+(root/'bootstrap').mkdir()
+bootstrap = source/'Release-NMS-Server/utils/sql/bot_tables_bootstrap.sql'
+assert sha(bootstrap) == '811e5bb0eb87954771b9d11cba313f03f0a15793f19a6f5be059557013a1c0e7'
+shutil.copy2(bootstrap, root/'bootstrap/bot_tables_bootstrap.sql')
 
 def groups(path):
     """Use identical group names for current content and old baseline hashes."""

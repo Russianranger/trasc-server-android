@@ -14,6 +14,39 @@ import gameplay_rules
 import modern_bot_bridge
 
 PENDING = 'backups/matched-update/pending.json'
+BOT_BOOTSTRAP_SHA256 = '811e5bb0eb87954771b9d11cba313f03f0a15793f19a6f5be059557013a1c0e7'
+
+
+def bootstrap_bots(engine, sql):
+    """Initialize an absent bot schema from the qualified, offline seed only."""
+    if dep.digest(sql) != BOT_BOOTSTRAP_SHA256:
+        raise ValueError('The offline bot bootstrap does not match this release')
+    tables = set(re.findall(r'CREATE TABLE `([a-z_]+)`', sql.read_text()))
+    if len(tables) != 18 or any(not name.startswith('bot_') for name in tables):
+        raise ValueError('Invalid offline bot bootstrap inventory')
+    existing = set(engine.mysql('SHOW TABLES;').splitlines()[1:])
+    if 'bot_data' in existing:
+        return False  # Native migrations preserve an existing roster.
+    version = engine.mysql('SELECT bots_version FROM db_version;').splitlines()
+    if version[1:] != ['0'] or existing.intersection(tables):
+        raise ValueError('Incomplete bot schema: restore a complete database before updating')
+    engine.run(['mariadb', '--defaults-extra-file=' + str(engine.mysql_options),
+                engine.config['database']], input_file=sql, private=True, timeout=240)
+    return True
+
+
+def prepare_runtime(engine):
+    """Create the runtime layout also when no source build has been deployed."""
+    runtime = engine.work/'server'
+    cfg = json.loads((runtime/'eqemu_config.json').read_text())['server']['directories']
+    for name in (cfg['shared_memory'], cfg['logs'], 'export'):
+        path = Path(name)
+        target = dep.confined(engine, path if path.is_absolute() else runtime/path)
+        target.mkdir(parents=True, exist_ok=True)
+    maps = runtime/'maps'
+    if not maps.exists() and not maps.is_symlink():
+        dep.confined(engine, maps)
+        maps.symlink_to(engine.work/'maps', target_is_directory=True)
 
 
 def pin():
@@ -297,11 +330,13 @@ def apply(engine, args):
         # An error after this point keeps the journal and blocks ordinary start.
         engine.ensure_db()
         engine.write_config()
+        prepare_runtime(engine)
         if journal['phase'] == 'migrating':
             if journal.get('migration_started'):
                 _restore_migration_backup(engine, journal)
             journal['migration_started'] = True
             dep.atomic(engine, path, journal)
+            journal['bot_schema_initialized'] = bootstrap_bots(engine, root/'bootstrap/bot_tables_bootstrap.sql')
             journal['rules'] = gameplay_rules.migrate(engine)
             actual = engine.mysql('SELECT version,bots_version,custom_version FROM db_version;')
             versions = [int(v) for v in actual.splitlines()[1].split('\t')]

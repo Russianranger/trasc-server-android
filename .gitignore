@@ -15,3 +15,6 @@ app/src/main/assets/runtime.tar.gz
 node_modules/
 
 ui-reports/
+
+*.p12
+private-signing/

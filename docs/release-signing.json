@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "application_id": "io.github.russianranger.trasc.release",
+  "key_alias": "trasc-release",
+  "keystore_type": "PKCS12",
+  "certificate_sha256": "8fdae4c093c925d0c9573d1a96541150ca4ab80edf31a3209ff1b60bd876422d",
+  "key_algorithm": "RSA-4096",
+  "backup_filename": "TRASC-Release-Signing-Backup.zip",
+  "keystore_file": "trasc-release.p12",
+  "password_file": "store-password.txt"
+}

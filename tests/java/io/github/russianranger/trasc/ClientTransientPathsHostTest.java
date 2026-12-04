@@ -13,7 +13,7 @@ public final class ClientTransientPathsHostTest {
         try{attempt.run();throw new AssertionError("Unsafe transient layout accepted");}catch(IOException expected){}
     }
     public static void main(String[] args)throws Exception {
-        for(String home:new String[]{"/data/data/io.github.russianranger.trasc.preview","/data/user/0/io.github.russianranger.trasc.preview"}) {
+        for(String home:new String[]{"/data/data/io.github.russianranger.trasc.preview","/data/user/0/io.github.russianranger.trasc.preview","/data/data/io.github.russianranger.trasc.release","/data/user/0/io.github.russianranger.trasc.release"}) {
             File files=new File(home,"files");
             ClientTransientPaths custom=new ClientTransientPaths(files,"custom"),traditional=new ClientTransientPaths(files,"traditional"),takp=new ClientTransientPaths(files,"takp");
             check(custom.tmp.equals(new File(home,"c"))&&traditional.tmp.equals(new File(home,"t"))&&takp.tmp.equals(new File(home,"k")),"Compact client temp roots belong to three distinct worlds");

@@ -54,6 +54,8 @@ class MatchedReleaseTests(unittest.TestCase):
         for name, value in [('pin', lambda: self.release), ('_ready', lambda e: self.client)]:
             p = patch.object(matched, name, value); p.start(); self.addCleanup(p.stop)
         self.events = []
+        p = patch.object(matched, 'bootstrap_bots', return_value=False)
+        p.start(); self.addCleanup(p.stop)
         for name, value in [('ensure_db', lambda: None), ('backup_database', self.backup),
                             ('export_client', self.export), ('run', lambda args, **k: self.events.append('restore' if str(args[0]) == 'mariadb' else 'shared')),
                             ('mysql', lambda *a, **k: 'version\tbots\tcustom\n9332\t9054\t536\n')]:

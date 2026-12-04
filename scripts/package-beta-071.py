@@ -22,9 +22,9 @@ unsigned = os.environ.get('TRASC_UNSIGNED_CANDIDATE') == '1'
 cert = None
 if not unsigned:
     cert = re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-f]+)', Path('dist/apk-signing.txt').read_text()).group(1)
-    assert cert == Path('docs/preview-signing.sha256').read_text().strip()
+    assert cert == Path('docs/release-signing.sha256').read_text().strip()
 else:
-    assert Path('dist/apk-signing.txt').read_text() == 'UNSIGNED CANDIDATE: original signing key unavailable; not installable.\n'
+    assert Path('dist/apk-signing.txt').read_text() == 'UNSIGNED CANDIDATE: awaiting permanent offline signature; not installable.\n'
 apk = Path('dist/trasc-server-android-beta-0.7.1' + ('-UNSIGNED' if unsigned else '') + '.apk')
 shutil.copyfile('app/build/outputs/apk/release/app-release-unsigned.apk' if unsigned else 'app/build/outputs/apk/debug/app-debug.apk', apk)
 if unsigned:
@@ -60,7 +60,7 @@ source_archive = Path('dist/launcher-sources.tar.gz')
 with tarfile.open(source_archive, 'w:gz') as archive:
     archive.add(bundle, arcname='launcher-source')
 manifest = {'commit': head, 'sha256': sha(apk), 'file': apk.name, 'bytes': apk.stat().st_size,
-            'version': '0.7.1-beta', 'version_code': 93, 'application_id': 'io.github.russianranger.trasc.preview',
+            'version': '0.7.1-beta', 'version_code': 93, 'application_id': 'io.github.russianranger.trasc.release',
             'signing_certificate_sha256': cert, 'unsigned_candidate': unsigned, 'build_run': int(os.environ['GITHUB_RUN_ID']),
             'native_payload_reused_from': '0.6.42', 'native_reuse_manifest_sha256': sha(Path('dist/native-reuse.json')),
             'source_archive_sha256': sha(source_archive), 'prerelease': True}

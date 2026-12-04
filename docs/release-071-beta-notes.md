@@ -23,15 +23,35 @@ also retained byte-for-byte for existing Custom and Traditional deployments
 until those worlds are rebuilt, so installing the APK alone does not disable
 their working offline bot utilities.
 
-## Updating an existing Custom world
+## Clean installation with the permanent signing identity
 
-1. Install this APK over the existing preview/Beta installation. Do not clear app data.
-2. Stop the game and server. Open **Custom → Updates → Download and review matched update**.
-3. Review any listed local edits or locked files. Those files are not overwritten automatically.
-4. Select **Install matched update**. The launcher backs up the database and changed files,
-   installs the matched files, runs migrations, restores saved rule values, exports the four
-   client data files into both client locations, and regenerates shared memory.
-5. Start the Custom server. If interrupted, return to Updates and choose **Resume matched update**.
+This APK is **TRASC Server**, application ID `io.github.russianranger.trasc.release`.
+It has a new permanent signer and separate storage from **TRASC Server Preview**.
+Stop the old app's client, server and runtime before starting the new app because
+both use the same local ports. Uninstalling the old app is optional.
+
+1. Install the APK and select **Custom**. Use **Setup** to install/start its runtime.
+2. For a repeatable fresh world, download the [qualified Custom database seed](https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip),
+   import the ZIP through Setup, and select `release-peq.sql` in the database picker.
+   Its ZIP SHA-256 is `4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e`.
+3. Import your owned RoF2 client ZIP and server maps using the existing Setup tools.
+   Prepare the client runtime through Client setup. Keep the local endpoint
+   `127.0.0.1:5999`.
+4. Open **Updates → Download and review matched update → Install matched update**.
+   This installs all eight prebuilt servers, scripts, opcodes and the rebuilt
+   client DLL. No source compilation or Microsoft SDK import is needed for this release.
+   The installer creates the missing bot schema locally, runs the actual database
+   migrations, exports all four client data files to both client locations and
+   generates shared memory.
+5. Complete the existing client compatibility review, including the 1,440-slot
+   spellbook patch when requested. The 4GB patch and supported controller/client
+   setup tools remain available. Create a local login account, then start the
+   Custom server and client.
+
+A full session restore is optional: restore it through Setup before applying the
+matched update. Existing worlds retain their saved rule values and bot rosters.
+Review any listed local-file conflicts before applying. After an interruption,
+return to Updates and resume the pending matched update.
 
 Download requires a connection once. The cached update and subsequent gameplay work offline.
 The source/build controls remain available for later development. TAKP and Traditional worlds

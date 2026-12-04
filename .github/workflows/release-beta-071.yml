@@ -51,9 +51,6 @@ jobs:
     needs: regression
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      TRASC_PREVIEW_KEYSTORE: ${{ github.workspace }}/runtime-work/signing/preview.keystore
-      TRASC_PREVIEW_KEYSTORE_BASE64: ${{ secrets.TRASC_PREVIEW_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -67,14 +64,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - uses: actions/cache/restore@v4
-        with:
-          path: runtime-work/signing/preview.keystore
-          key: trasc-preview-signing-v2
-      - name: Check the existing signing identity
-        id: signing
-        continue-on-error: true
-        run: bash scripts/prepare-preview-signing.sh
       - name: Reuse the verified 0.6.42 native payload
         run: |
           mkdir -p runtime-work/improved-ui-baseline dist
@@ -126,21 +115,9 @@ jobs:
         run: |
           git -C matched-source fetch --depth=1 origin baa6d2659874fed4d2632ee7c5b17ab6f3ae0e2d 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
           python3 scripts/compose-matched-release.py
-      - name: Compile and lint the signed APK
-        if: steps.signing.outcome == 'success'
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - name: Compile and lint an unsigned candidate while original signing is unavailable
-        if: steps.signing.outcome != 'success'
+      - name: Compile and lint the permanent release identity
         run: gradle --no-daemon :app:assembleRelease :app:lintRelease
-      - name: Verify signing, native preservation and packaged beta assets
-        if: steps.signing.outcome == 'success'
-        run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk > dist/apk-signing.txt
-          python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/debug/app-debug.apk --receipt dist/native-reuse.json
-          python3 scripts/verify-takp-apk.py --apk app/build/outputs/apk/debug/app-debug.apk --signing-report dist/apk-signing.txt
-          python3 scripts/package-beta-071.py
-      - name: Verify and retain the unsigned candidate without publishing
-        if: steps.signing.outcome != 'success'
+      - name: Verify the unsigned release before offline signing
         env:
           TRASC_UNSIGNED_CANDIDATE: '1'
         run: |
@@ -151,20 +128,21 @@ jobs:
           spec=importlib.util.spec_from_file_location('verify_takp','scripts/verify-takp-apk.py')
           module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
           module.verify_payload(Path('app/build/outputs/apk/release/app-release-unsigned.apk'),Path('.'))
-          Path('dist/apk-signing.txt').write_text('UNSIGNED CANDIDATE: original signing key unavailable; not installable.\n')
+          Path('dist/apk-signing.txt').write_text('UNSIGNED CANDIDATE: awaiting permanent offline signature; not installable.\n')
           PYPAYLOAD
           python3 scripts/package-beta-071.py
+          mkdir -p compact/signing-tools
+          cp dist/*UNSIGNED.apk dist/trasc-matched-0.7.1.tar.gz dist/matched-release.json dist/release-build.json dist/native-reuse.json dist/expected-assets.json compact/
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" compact/signing-tools/
       - uses: actions/upload-artifact@v4
-        if: steps.signing.outcome == 'success'
-        with:
-          name: beta-071-release
-          path: dist/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: steps.signing.outcome != 'success'
         with:
           name: beta-071-unsigned-candidate
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beta-071-compact-candidate
+          path: compact/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -172,27 +150,35 @@ jobs:
           name: beta-071-android-reports
           path: app/build/reports/
           if-no-files-found: ignore
-  publish:
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[beta-071]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-      actions: read
+  fresh-install:
+    needs: test-apk
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Retrieve the successful branch build for this exact promoted commit
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: beta-071-compact-candidate
+          path: candidate
+      - name: Obtain the same runtime and immutable clean database
         run: |
-          python3 - <<'PYSELECT'
-          import json,os,subprocess
-          runs=json.loads(subprocess.check_output(['gh','api','repos/'+os.environ['GITHUB_REPOSITORY']+'/actions/workflows/release-beta-071.yml/runs?branch=codex%2Fmatched-upstream-2026-12&head_sha='+os.environ['GITHUB_SHA']]))['workflow_runs']
-          good=[r for r in runs if r['head_sha']==os.environ['GITHUB_SHA'] and r['conclusion']=='success']
-          assert good, 'The exact promoted commit has no successful matched release qualification'
-          subprocess.run(['gh','run','download',str(good[0]['id']),'--name','beta-071-release','--dir','dist'],check=True)
-          PYSELECT
-      - name: Publish verified Beta 0.7.1 from main
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish-beta-071.sh
+          mkdir -p fresh/work fresh/evidence
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-manifest.json -o fresh/runtime-manifest.json
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-arm64.tar.gz -o fresh/runtime.tar.gz
+          python3 - <<'PYRUNTIME'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('fresh');m=json.loads((p/'runtime-manifest.json').read_text())
+          assert hashlib.file_digest((p/'runtime.tar.gz').open('rb'),'sha256').hexdigest()==m['sha256']
+          PYRUNTIME
+          docker import fresh/runtime.tar.gz trasc-fresh-runtime:1
+          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o fresh/seed.zip
+      - name: Install the actual matched package into an empty Custom world offline
+        run: |
+          set -o pipefail
+          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/candidate:/candidate:ro" -v "$PWD/fresh:/fresh" trasc-fresh-runtime:1 python3 /tests/verify_fresh_matched_install.py 2>&1 | tee fresh/evidence/qualification.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: beta-071-fresh-install-evidence
+          path: fresh/evidence/
