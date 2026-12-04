@@ -26,6 +26,7 @@ import bots
 import modern_bot_bridge as bridge
 import server_ferry
 import gameplay_rules
+import matched_release
 import traditional_build
 import traditional_runtime
 
@@ -300,6 +301,22 @@ def seed(engine, source, evidence):
                             ('Custom:NPCWeaponModelProcs', 'false'), ('Custom:BazaarExileUnauthedClients', 'false')]:
             rule(engine, name, value, default)
         before = gameplay_rules._rows(engine)
+        recovery_backup = engine.backup_database({})
+        recovery = {'backup': recovery_backup, 'database': engine.config['database'],
+                    'backup_sha256': sha(engine.work/recovery_backup['file'])}
+        # Simulate a committed DDL statement followed by a failed migration.
+        # Recovery must remove the new column and restore the saved stance.
+        engine.mysql('ALTER TABLE bot_data ADD COLUMN trasc_interrupted_fixture INT DEFAULT 1;'
+                     'DELETE FROM bot_stances WHERE bot_id=700000;')
+        matched_release._restore_migration_backup(engine, recovery)
+        require(not rows(engine, "SHOW COLUMNS FROM bot_data LIKE 'trasc_interrupted_fixture';")
+                and [rows(engine, query + ';') for query in saved_queries] == saved_rows
+                and gameplay_rules._rows(engine) == before,
+                'Interrupted migration recovery did not restore the complete saved database')
+        atomic_json(evidence / 'interrupted-migration-recovery.json',
+                    {'restored': True, 'partial_ddl_removed': True,
+                     'saved_character_bot_stance_keyring_rules_preserved': True,
+                     'backup_sha256': recovery['backup_sha256']})
         gameplay_rules.migrate(engine)
         require([rows(engine, query + ';') for query in saved_queries] == saved_rows,
                 'Saved character/bot/stance/keyring data or existing merchants/recipes/raid loot changed during migration')

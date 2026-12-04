@@ -42,3 +42,5 @@ This release does not rewrite eqgame.exe; retain the existing 4GB and 1440-slot 
 
 Build/fixture verification is recorded in the matched archive. Physical Thor/Odin gameplay,
 zoning and inviting the existing bots still need device acceptance.
+
+An interrupted SQL migration restarts from the verified pre-update database backup. This prevents a partially applied migration from being mistaken for a completed one. File-copy and client-export interruptions resume at their own phases. The server remains stopped until the entire matched update succeeds.

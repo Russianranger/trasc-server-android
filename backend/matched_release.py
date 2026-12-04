@@ -1,7 +1,9 @@
 """Install an APK-pinned Custom release with durable recovery and rule retention."""
+import gzip
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import time
@@ -137,7 +139,9 @@ def preview(engine, args):
         if saved['release_sha256'] != release['sha256']:
             raise ValueError('Resume this pending update with its original launcher APK')
         return {'token': saved['token'], 'resume': True, 'phase': saved['phase'],
-                'message': 'Resume the interrupted matched update; its database and file backups are retained.'}
+                'message': ('Restart the interrupted database migration from the verified pre-update backup.'
+                            if saved.get('migration_started') and saved['phase'] == 'migrating' else
+                            'Resume the interrupted matched update; its database and file backups are retained.')}
     root = _root(engine, release)
     if not root.exists():
         archive = engine.work/'incoming'/release['file']
@@ -217,6 +221,39 @@ def _install_files(engine, root, journal, path):
     dep.atomic(engine, path, journal)
 
 
+def _restore_migration_backup(engine, journal):
+    """Restart an interrupted SQL batch from its verified pre-update snapshot.
+
+    A partially applied migration can satisfy its own existence check. Reusing
+    that database would silently skip the remaining statements on retry.
+    Services remain blocked by the pending journal throughout restoration.
+    """
+    backup = dep.confined(engine, engine.work/dep.name(journal['backup']['file']))
+    if (not backup.is_relative_to(engine.work/'backups')
+            or not journal.get('backup_sha256')
+            or dep.digest(backup) != journal['backup_sha256']):
+        raise ValueError('Cannot verify the original database backup; update remains stopped')
+    database = journal['database']
+    if not re.fullmatch(r'[A-Za-z0-9_]{1,64}', database) or database != engine.config['database']:
+        raise ValueError('The migration backup belongs to another database')
+    restored = dep.confined(engine, engine.work/'run/matched-database-restore.sql')
+    try:
+        with gzip.open(backup, 'rb') as source, restored.open('wb') as output:
+            for line in source:
+                engine.check_cancel()
+                upper = line.lstrip().upper()
+                if not upper.startswith((b'CREATE DATABASE ', b'USE `', b'USE ')):
+                    output.write(line)
+        if dep.digest(backup) != journal['backup_sha256']:
+            raise ValueError('Database backup changed while preparing recovery')
+        engine.check_cancel()
+        engine.mysql(f'DROP DATABASE IF EXISTS `{database}`; CREATE DATABASE `{database}` CHARACTER SET utf8mb4;', database=False)
+        engine.run(['mariadb', '--defaults-extra-file=' + str(engine.mysql_options), database],
+                   input_file=restored, private=True)
+    finally:
+        restored.unlink(missing_ok=True)
+
+
 def apply(engine, args):
     _ready(engine)
     release = pin()
@@ -241,6 +278,11 @@ def apply(engine, args):
                 raise ValueError('Not enough space for matched files and their rollback copies')
             engine.ensure_db()
             journal.update(phase='prepared', backup=engine.backup_database({}), started=time.time())
+            backup = dep.confined(engine, engine.work/dep.name(journal['backup']['file']))
+            journal['backup_sha256'] = dep.digest(backup)
+            with backup.open('rb') as stream:
+                os.fsync(stream.fileno())
+            dep._fsync(backup.parent)
             dep.atomic(engine, path, journal)
         if journal['release_sha256'] != release['sha256'] or journal['database'] != engine.config['database']:
             raise ValueError('The pending update does not match this release and database')
@@ -256,6 +298,10 @@ def apply(engine, args):
         engine.ensure_db()
         engine.write_config()
         if journal['phase'] == 'migrating':
+            if journal.get('migration_started'):
+                _restore_migration_backup(engine, journal)
+            journal['migration_started'] = True
+            dep.atomic(engine, path, journal)
             journal['rules'] = gameplay_rules.migrate(engine)
             actual = engine.mysql('SELECT version,bots_version,custom_version FROM db_version;')
             versions = [int(v) for v in actual.splitlines()[1].split('\t')]

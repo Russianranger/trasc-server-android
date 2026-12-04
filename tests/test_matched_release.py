@@ -1,4 +1,5 @@
 """Exercise file backups, interruption recovery and local-edit protection."""
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -54,7 +55,7 @@ class MatchedReleaseTests(unittest.TestCase):
             p = patch.object(matched, name, value); p.start(); self.addCleanup(p.stop)
         self.events = []
         for name, value in [('ensure_db', lambda: None), ('backup_database', self.backup),
-                            ('export_client', self.export), ('run', lambda *a, **k: self.events.append('shared')),
+                            ('export_client', self.export), ('run', lambda args, **k: self.events.append('restore' if str(args[0]) == 'mariadb' else 'shared')),
                             ('mysql', lambda *a, **k: 'version\tbots\tcustom\n9332\t9054\t536\n')]:
             p = patch.object(self.engine, name, value); p.start(); self.addCleanup(p.stop)
         p = patch.object(matched.gameplay_rules, 'migrate', side_effect=self.migrate)
@@ -66,6 +67,8 @@ class MatchedReleaseTests(unittest.TestCase):
 
     def backup(self, args):
         self.events.append('backup')
+        with gzip.open(self.work/'backups/full.sql.gz', 'wb') as stream:
+            stream.write(b'CREATE TABLE saved (id INT);\nINSERT INTO saved VALUES(7);\n')
         return {'file': 'backups/full.sql.gz'}
 
     def migrate(self, engine):
@@ -149,6 +152,19 @@ class MatchedReleaseTests(unittest.TestCase):
         self.assertEqual((self.work/'server/bin/world').read_bytes(), b'new binary')
         self.apply(matched.preview(self.engine, {}))
         self.assertEqual(self.events.count('backup'), 1)
+        self.assertLess(self.events.index('restore'), self.events.index('migrate'))
+
+    def test_corrupt_backup_prevents_migration_retry(self):
+        preview = matched.preview(self.engine, {})
+        with patch.object(matched.gameplay_rules, 'migrate', side_effect=RuntimeError('interrupted SQL')):
+            with self.assertRaises(RuntimeError):
+                self.apply(preview)
+        (self.work/'backups/full.sql.gz').write_bytes(b'corrupt')
+        with self.assertRaisesRegex(ValueError, 'original database backup'):
+            self.apply(matched.preview(self.engine, {}))
+        self.assertNotIn('restore', self.events)
+        self.assertNotIn('migrate', self.events)
+        self.assertTrue((self.work/matched.PENDING).exists())
 
     def test_export_failure_resume_does_not_repeat_completed_migrations(self):
         preview = matched.preview(self.engine, {})
