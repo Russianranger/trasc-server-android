@@ -1,0 +1,80 @@
+{
+  "result": "passed",
+  "network": "disabled",
+  "checks": {
+    "production_installer": true,
+    "versions": [
+      9333,
+      9054,
+      536
+    ],
+    "retained_rules": 1241,
+    "client_exports": {
+      "spells_us.txt": "7a55ae0685e82b3c4ef269dc793a3578060b4ea807b778d198db257fa2a1084c",
+      "dbstr_us.txt": "d59e8f87fb937f9ddc38c0cf465249534580cc832402fc5b9e1e83d4b60d73df",
+      "SkillCaps.txt": "0609717c3a8941068184f0814bf745828a69c2d4cea484e80e2bc35ed07311c4",
+      "BaseData.txt": "a1f0642beaf196e48d1df924fdbc8c959acd8b6e2874ac230c285204e0fc5c70"
+    },
+    "shared_files": 2,
+    "fresh_bot_schema": true,
+    "source_commit": "8dd1cd0cf4ac092cc746348fa0d51a34808b43e7",
+    "preferred_gameplay_rules": {
+      "Custom:AbsolutePetLimit": "9",
+      "Custom:StarvationDeath": "false",
+      "Custom:NPCWeaponModelProcs": "false",
+      "Custom:BazaarExileUnauthedClients": "false"
+    },
+    "fresh_offline_bot_creation": {
+      "created": [
+        {
+          "class": 1,
+          "gender": 0,
+          "id": 1,
+          "name": "Freshguard",
+          "race": 1
+        },
+        {
+          "class": 2,
+          "gender": 1,
+          "id": 2,
+          "name": "Freshhealer",
+          "race": 1
+        }
+      ],
+      "survived_database_restart": true,
+      "production_gameplay_and_storage_controls": true,
+      "packaged_quests_and_plugins": true
+    }
+  },
+  "original_line9_failure_reproduced": true,
+  "repaired_seed_import": {
+    "tables": 448,
+    "initial_versions": "9332\t0\t536",
+    "sha256": "069b49ef2bfdb72bcebfd43762dbd99341cb40671a61f36138df5ee35bc48617",
+    "used_existing_071_apk_backend": true
+  },
+  "workflow_run": "https://github.com/Russianranger/trasc-server-android/actions/runs/47295819637",
+  "qualification_commit": "a89608ba480ad0e6a86fbc7080b1cbab486f54b0",
+  "published_apk_sha256": "6a1ce1f1ed78035eea7da398a21441be970da98434d29c25fa05b32de4d232ff",
+  "repair": {
+    "source_sha256": "3908a260b68d2507d4a470bf1a29bf8ee7a3840943c3b66c5482280018a7e836",
+    "output_sha256": "069b49ef2bfdb72bcebfd43762dbd99341cb40671a61f36138df5ee35bc48617",
+    "source_sql_sha256": "f68928584d2feb4147a01f5accce594b52c2dd20937d8324464697a1c1f5783e",
+    "output_sql_sha256": "cb119130149e2f3f829d99231ff4f80719aa1276dd3ee85e02d59d91b1e35b71",
+    "unchanged_sql_body_after_reversing_four_rules_sha256": "c08312cdecd28bd4ab5ce665b7bb00c6998e94fb873b05612c38d470a5d4a241",
+    "removed_malformed_preambles": 2,
+    "preferred_default_rules": {
+      "Custom:AbsolutePetLimit": "9",
+      "Custom:StarvationDeath": "false",
+      "Custom:NPCWeaponModelProcs": "false",
+      "Custom:BazaarExileUnauthedClients": "false"
+    },
+    "rule_change_counts": {
+      "Custom:AbsolutePetLimit": 1,
+      "Custom:StarvationDeath": 1,
+      "Custom:NPCWeaponModelProcs": 1,
+      "Custom:BazaarExileUnauthedClients": 1
+    },
+    "changes": "Introductory comments and four default rule values only; no schema or content rows removed."
+  }
+}

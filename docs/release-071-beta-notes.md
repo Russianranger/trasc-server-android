@@ -34,6 +34,8 @@ both use the same local ports. Uninstalling the old app is optional.
 2. For a repeatable fresh world, download the [qualified Custom database seed](https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip),
    import the ZIP through Setup, and select `release-peq.sql` in the database picker.
    Its ZIP SHA-256 is `4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e`.
+   For the newer December 1 seed and its import error, see the
+   [database repair instructions](database-dec01-repair.md).
 3. Import your owned RoF2 client ZIP and server maps using the existing Setup tools.
    Prepare the client runtime through Client setup. Keep the local endpoint
    `127.0.0.1:5999`.
