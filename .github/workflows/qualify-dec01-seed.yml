@@ -15,7 +15,7 @@ jobs:
           mkdir -p fresh/work fresh/evidence candidate published-assets
           curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-manifest.json -o fresh/runtime-manifest.json
           curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-arm64.tar.gz -o fresh/runtime.tar.gz
-          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8dd1cd0cf4ac092cc746348fa0d51a34808b43e7/Release-NMS-Server/database/release-peq.zip -o fresh/original.zip
+          curl -fL --retry 3 https://github.com/saltamontes5k/Triptych-Triumvirate/releases/download/release-2026-12-01/release-peq.zip -o fresh/original.zip
           curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-server-android-beta-0.7.1.apk -o fresh/published.apk
           curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/matched-release.json -o candidate/matched-release.json
           curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-matched-0.7.1.tar.gz -o candidate/trasc-matched-0.7.1.tar.gz
