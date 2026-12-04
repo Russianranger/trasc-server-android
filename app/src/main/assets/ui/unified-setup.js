@@ -39,7 +39,10 @@
   }
  };
  function openGroup(group){const panel=$('setup-group-'+group);if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary').focus({preventScroll:true});}}
- function inline(id,group){
+ async function inline(id,group){
+  if(id==='gameplay'){for(const control of ['ruleset','save-rules','rule-categories'])dock(cardFor(control),'server');id='load-rules';}
+  if(id==='server')id='save-network';
+  if(id==='bots'){for(const card of [...$('bots').querySelectorAll('article.card')])dock(card,'server');try{await loadBots();}catch(e){notice(e.message,true);}id='bots-status';}
   if(currentTab!=='setup')tab('setup');
   const card=cardFor(id);if(card&&!card.closest('#setup-step-list'))dock(card,group||'server');
   const target=$(id);if(!target)return;
@@ -142,7 +145,7 @@
    const values=id==='runtime'?runtimeRows:id==='final'?[{id:'overall',label:'Installation checks',state:e.ready&&!isHistorical?'verified':e.checking?'verifying':'pending',detail:e.ready?(isHistorical?'Saved installation checks passed. Open the runtime for a fresh check.':'Installation checks passed. Confirm gameplay on your device.'):'Run Check installed setup after the listed work finishes.'}]:rows.filter(r=>r.group===id);
    const content=$('setup-evidence-'+id),signature=JSON.stringify(values);if(content.dataset.signature!==signature){content.dataset.signature=signature;content.replaceChildren();
     if(!values.length)content.append(node('p',e.origin==='restored'?'Restored · awaiting fresh verification.':'Not checked. Existing files will be inspected before work is proposed.','hint'));
-    for(const r of values){const box=node('div',undefined,'setup-check-row');box.dataset.state=r.state;box.append(node('strong',r.label),node('span',labels[r.state]||r.state,'setup-badge'),node('p',r.detail));if(r.checked_at)box.append(node('small','Checked '+new Date(r.checked_at*1000).toLocaleString()));if(r.target&&r.state!=='verified')box.append(button('setup-fix-'+r.id,'Review here',()=>inline(r.target,id)));content.append(box);}
+    for(const r of values){const box=node('div',undefined,'setup-check-row');box.dataset.state=r.state;box.append(node('strong',r.label),node('span',labels[r.state]||r.state,'setup-badge'),node('p',r.detail));if(r.id==='rules'&&Array.isArray(r.values)){const table=node('table');for(const value of r.values){if(!Array.isArray(value))continue;const tr=node('tr');for(const item of value)tr.append(node('td',String(item)));table.append(tr);}box.append(table);}if(r.checked_at)box.append(node('small','Checked '+new Date(r.checked_at*1000).toLocaleString()));if(r.target&&r.state!=='verified')box.append(button('setup-fix-'+r.id,'Review here',()=>inline(r.target,id)));content.append(box);}
    }
    const all=values.length&&values.every(r=>['verified','optional'].includes(r.state));const checking=values.some(r=>r.state==='verifying');say('setup-status-'+id,checking?'Checking…':all?'Verified':values.some(r=>['attention','stale'].includes(r.state))?'Needs attention':values.some(r=>r.state==='input')?'Needs input':values.length?'Review':'Not checked');
    const panel=$('setup-group-'+id),previous=panel.dataset.state;

@@ -34,49 +34,6 @@
  }
  function locked(){return !!(scanning||busy||sessionAction||!lastNative||lastNative.installing||lastNative.session_busy||lastClientNative?.busy||profileState()?.jobs?.some(j=>['queued','running'].includes(j.status)));}
  function invalidate(reason){if(report){report=null;reportFingerprint=null;scanError=reason||'Files or build state changed. Run the checklist again.';}}
- function step(id,label,state,detail,target){return {id,label,state,detail,target};}
- function setupSteps(){
-  const s=profileState(),n=lastNative,c=lastClientNative,w=activeProfile==='takp'?s?.takp:activeProfile==='traditional'?s?.traditional:null;
-  const rows=[step('profile','Choose a world profile',activeProfile?'current':'review',(names[activeProfile]||'Choose Custom, Traditional or TAKP')+'. Each profile keeps its own server, client and settings.','world-profile'),step('runtime','Verify runtime installation',n?.installed?'current':'attention',n?.installed?(n.alive?'Runtime is open.':'Already installed. Open it to check the remaining steps; no reinstall is needed.'):'Download the runtime, or choose an offline archive. Ready-made session backups include it.',n?.installed?'runtime-open':'runtime-online')];
-  if(!n?.alive||!s){
-   for(const [id,label]of [['build','Configure or import the server'],['database','Verify database and account'],['world','Verify quests, plugins, maps and content'],['client','Import and prepare client'],['compatibility','Review client/server compatibility'],['launch','Start server and launch client']])rows.push(step(id,label,'review','Open this world’s runtime to check existing files.','runtime-open'));
-   return rows;
-  }
-  let worldTarget=activeProfile==='takp'?'takp-setup':'source-git',worldDetail='Import server source, maps, quests and supporting files.',worldState='attention';
-  if(s.source&&s.maps_ready){
-   if(activeProfile==='traditional'){
-    const missing=['quests','plugins','lua_modules','assets'].find(k=>!w?.components?.[k]?.imported);
-    worldState=missing?'attention':'current';worldTarget=missing==='assets'?'assets-git':'content-git';worldDetail=missing?'Import '+missing.replace('_',' ')+' for this world.':'Source, maps, quests and supporting files are present.';
-   }else if(activeProfile==='takp'){
-    worldState=w?.quests_ready&&w?.components?.assets?.imported?'current':'attention';worldDetail=worldState==='current'?'Pinned world components are present.':'Complete the TAKP world download.';
-   }else{
-    const content=report?.rows?.filter(r=>['quests','plugins','lua_modules'].includes(r.id))||[];
-    worldState=content.length&&content.every(r=>['current','not_applicable'].includes(r.state))?'current':'review';worldTarget='update-checklist';worldDetail='Source and maps are present. Check quests and plugins against the imported source.';
-   }
-  }else if(s.source){worldTarget=activeProfile==='takp'?'takp-setup':'maps-git';worldDetail='Source is present. Import the maps for this world.';}
-  rows.push(step('world','Verify quests, plugins, maps and content',worldState,worldDetail,worldTarget));
-  const accountMissing=activeProfile==='takp'&&s.database_imported&&!w?.local_accounts;
-  rows.push(step('database','Verify database and account',s.database_imported&&!accountMissing?'current':'attention',accountMissing?'Create a local TAKP account.':s.database_imported?'Existing database detected. Keep it when updating this world.':'Import the matching full database for a new world.',accountMissing?'takp-create-account':activeProfile==='takp'?'takp-initialize':'database-deployment'));
-  const deployed=w?!!w.deployment?.deployed_valid:!!s.binaries_ready;
-  const startReady=!w||!!w.deployment?.start_allowed;
-  rows.push(step('build','Configure or import the server',deployed?(startReady?'current':'review'):'attention',deployed?(startReady?'Server binaries are installed. Update verification is a separate check.':w.deployment?.message||'Review this profile’s deployment prerequisites.'):!s.source?'Import the server source for this profile.':s.build_ready?'A staged build is waiting for deployment.':'Compile the imported source, then deploy its binaries.',!s.source?(activeProfile==='takp'?'takp-setup':'source-git'):deployed&&!startReady?(activeProfile==='takp'?'takp-checklist':'traditional-checklist'):s.build_ready?'deploy-build':'build-server'));
-  let clientTarget='client-import',clientDetail='Import your own complete client ZIP.',clientState='attention';
-  if(s.client?.imported){
-   if(!c?.installed){clientTarget='client-runtime-online';clientDetail='Client files are imported. Install the client runtime.';}
-   else if(c.directx_installed===false){clientTarget='client-directx-online';clientDetail='Install the DirectX model helpers for this client.';}
-   else{
-    const verified=report?.rows?.find(r=>r.id==='client_data')?.local_export_matches===true;
-    clientState=verified||s.client.prepared?'current':'review';clientTarget='client-prepare';clientDetail=clientState==='current'?'Local client preparation is recorded. Review update freshness separately.':'Client and runtime are present. Prepare the client, then run the update checklist to verify its generated files.';
-   }
-  }
-  rows.push(step('client','Import and prepare client',clientState,clientDetail,clientTarget));
-  const compatibility=report?.rows?.find(row=>row.id==='compatibility');
-  rows.push(step('compatibility','Review client/server compatibility',compatibility?.state==='current'?'current':'review',compatibility?.detail||(activeProfile==='custom'?'Run the update checklist to check the deployed server, executable and DLL. Launch keeps Continue / Cancel and the per-profile “Don’t warn again” choice.':'Review the client connection and generated files for this profile; confirm first login on the device.'),activeProfile==='custom'?'update-checklist':'client-connection-reload'));
-  const playing=!!(s.running&&c?.alive&&c.display_ready&&c.launch?.thread_sample?.game_running&&Date.now()/1000-c.launch.thread_sample.sampled_at<25);
-  rows.push(step('launch','Start server and launch client',playing?'current':'review',playing?'Server and client processes are running. Confirm world entry on the device.':'Use the top controls after reviewing readiness. Opening a checklist step never starts a session.',s.running?'client-launch':'start-server'));
-  const order=['profile','runtime','build','database','world','client','compatibility','launch'];
-  return order.map(id=>rows.find(row=>row.id===id));
- }
  function renderRows(root,rows,prefix){
   const signature=JSON.stringify(rows);if(cache.get(root)===signature)return;cache.set(root,signature);
   const existing=new Map([...root.children].map(n=>[n.dataset.key,n]));

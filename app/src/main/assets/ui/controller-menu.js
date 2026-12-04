@@ -7,11 +7,12 @@
  let suspended=false,focused=null,editing=null,selectDialog=null;
  const cards=new WeakSet(),details=new WeakSet();
  let panelProfile=null;
- const panelKey=element=>'trasc.panels.'+(activeProfile||'custom')+'.'+(element.dataset.persistPanel||element.id||element.querySelector('[id]')?.id||element.querySelector('h3,summary')?.textContent.trim());
+ const panelKey=element=>'trasc.panels.'+(typeof activeProfile==='undefined'?'custom':activeProfile||'custom')+'.'+(element.dataset.persistPanel||element.id||element.querySelector('[id]')?.id||element.querySelector('h3,summary')?.textContent.trim());
  function savedPanel(element){try{const value=localStorage.getItem(panelKey(element));return value===null?null:value==='true';}catch{return null;}}
  function savePanel(element,value){try{localStorage.setItem(panelKey(element),String(value));}catch{}}
  function restorePanels(){
-  if(panelProfile===activeProfile)return;panelProfile=activeProfile;
+  const selected=typeof activeProfile==='undefined'?'custom':activeProfile;
+  if(panelProfile===selected)return;panelProfile=selected;
   for(const card of document.querySelectorAll('article.card'))setCard(card,savedPanel(card)??false,false);
   for(const panel of document.querySelectorAll('details[data-panel-default]'))panel.open=savedPanel(panel)??(panel.dataset.panelDefault==='true');
  }
