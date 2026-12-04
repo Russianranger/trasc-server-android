@@ -48,8 +48,12 @@ def main():
         after = {(r[0],r[1]): r[2] for r in gameplay_rules._rows(engine)}
         assert all(after.get((r[0],r[1])) == r[2] for r in before)
         assert (engine.work/'server/maps').resolve() == engine.work/'maps'
-        shared = list((engine.work/'server/shared').iterdir())
-        assert shared and all(p.is_file() and p.stat().st_size for p in shared)
+        hotfix_rows = engine.mysql("SELECT value FROM variables WHERE varname='hotfix_name' LIMIT 1;").splitlines()[1:]
+        hotfix = hotfix_rows[0] if hotfix_rows else ''
+        shared = [engine.work/'server/shared'/(hotfix+name) for name in ('items','spells')]
+        assert all(p.is_file() and p.stat().st_size > 0 for p in shared), 'Required item/spell memory is missing'
+        # The native IPC mutex also creates legitimate zero-byte .lock files.
+        print('Matched installation, migrations and shared memory passed', flush=True)
         exports = {}
         for name in CLIENT_FILES:
             paths = [client/name, client/'Resources'/name, engine.work/'server/export'/name]
@@ -72,6 +76,7 @@ def main():
         if status['storage']['needed']:
             review = bots.storage_preview(engine, {})
             bots.storage_enable(engine, {'identity': review['identity'], 'preview_hash': review['preview_hash']})
+        print('Production companion storage setup completed', flush=True)
         status = bots.status(engine, {})
         assert status['creation']['available'], status
         zone = int(engine.mysql("SELECT zoneidnumber FROM zone WHERE short_name='qeynos' ORDER BY version LIMIT 1;").splitlines()[1])
