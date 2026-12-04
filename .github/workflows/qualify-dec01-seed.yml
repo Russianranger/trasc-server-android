@@ -1,0 +1,64 @@
+name: Verify repaired December database on published TRASC
+on:
+  push:
+    branches: [codex/dec01-seed-repair]
+permissions:
+  contents: read
+jobs:
+  seed:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download immutable inputs
+        run: |
+          mkdir -p fresh/work fresh/evidence candidate published-assets
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-manifest.json -o fresh/runtime-manifest.json
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-arm64.tar.gz -o fresh/runtime.tar.gz
+          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8dd1cd0cf4ac092cc746348fa0d51a34808b43e7/Release-NMS-Server/database/release-peq.zip -o fresh/original.zip
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-server-android-beta-0.7.1.apk -o fresh/published.apk
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/matched-release.json -o candidate/matched-release.json
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-matched-0.7.1.tar.gz -o candidate/trasc-matched-0.7.1.tar.gz
+          python3 - <<'PY'
+          import hashlib,json,zipfile
+          from pathlib import Path
+          def sha(path):
+              return hashlib.file_digest(Path(path).open('rb'),'sha256').hexdigest()
+          manifest=json.loads(Path('fresh/runtime-manifest.json').read_text())
+          assert sha('fresh/runtime.tar.gz')==manifest['sha256']
+          assert sha('fresh/published.apk')=='6a1ce1f1ed78035eea7da398a21441be970da98434d29c25fa05b32de4d232ff'
+          assert sha('candidate/matched-release.json')=='cc1c2af77b75f25e2644988d7c4ea11f3159ece6fc4cf43a14ea7bd6259574de'
+          assert sha('candidate/trasc-matched-0.7.1.tar.gz')=='ddc6c50505dbfeca0bab021d363f8125ae33a170d8466d24938eb8f6a3988628'
+          with zipfile.ZipFile('fresh/published.apk') as archive:
+              for member in archive.namelist():
+                  if member.startswith('assets/') and not member.endswith('/'):
+                      relative=Path(member).relative_to('assets')
+                      assert '..' not in relative.parts
+                      target=Path('published-assets')/relative
+                      target.parent.mkdir(parents=True,exist_ok=True)
+                      target.write_bytes(archive.read(member))
+          assert Path('published-assets/engine.py').read_bytes()==Path('backend/engine.py').read_bytes()
+          assert Path('published-assets/matched-release.json').read_bytes()==Path('candidate/matched-release.json').read_bytes()
+          PY
+          docker import fresh/runtime.tar.gz trasc-dec01-runtime:1
+      - name: Repair only the exact malformed header and retained preferences
+        run: |
+          python3 scripts/repair-dec01-seed.py --source fresh/original.zip --output fresh/seed.zip
+          cp fresh/seed.json fresh/evidence/repair.json
+      - name: Reproduce failure and qualify the complete repaired database offline
+        run: |
+          set -o pipefail
+          docker run --rm --network none -v "$PWD/published-assets:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/candidate:/candidate:ro" -v "$PWD/fresh:/fresh" trasc-dec01-runtime:1 python3 /tests/verify_dec01_seed.py 2>&1 | tee fresh/evidence/qualification.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dec01-seed-evidence
+          path: fresh/evidence/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dec01-qualified-seed
+          path: |
+            fresh/seed.zip
+            fresh/seed.json
+          if-no-files-found: error

@@ -20,16 +20,36 @@ import matched_release
 def sha(path):
     return hashlib.file_digest(path.open('rb'), 'sha256').hexdigest()
 
-def main():
+def main(seed_sha='4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e',
+         original_seed=None, expected_initial=None):
     evidence = Path('/fresh/evidence')
     report = {'result': 'failed', 'network': 'disabled', 'checks': {}}
     engine = None
     try:
         seed = Path('/fresh/seed.zip')
-        assert sha(seed) == '4ed5c2f19f7cd1553ca6bdcc1b71ee766e9eb7acc273d806d3710542c0f2442e'
+        assert sha(seed) == seed_sha
         engine = Engine('/fresh/work')
+        if original_seed:
+            shutil.copy2(original_seed, engine.work/'incoming/broken-release-peq.zip')
+            try:
+                engine.dispatch('import_database', {'selection': 'incoming/broken-release-peq.zip!release-peq.sql'})
+            except ValueError:
+                log = (engine.work/'logs/operation.log').read_text()
+                assert 'ERROR 1064 (42000) at line 9' in log, log[-3000:]
+                assert not engine.config['database_imported']
+                assert len(engine.mysql('SHOW TABLES;').splitlines()) <= 1
+                (evidence/'original-import-error.log').write_text(log)
+                report['original_line9_failure_reproduced'] = True
+            else:
+                raise AssertionError('The original malformed database unexpectedly imported')
         shutil.copy2(seed, engine.work/'incoming/release-peq.zip')
         engine.dispatch('import_database', {'selection': 'incoming/release-peq.zip!release-peq.sql'})
+        if expected_initial:
+            assert engine.mysql('SELECT version,bots_version,custom_version FROM db_version;').splitlines()[1] == expected_initial
+            assert len(engine.mysql('SHOW TABLES;').splitlines()[1:]) == 448
+            assert 'release_peq' not in engine.mysql('SHOW DATABASES;', database=False).splitlines()
+            report['repaired_seed_import'] = {'tables': 448, 'initial_versions': expected_initial,
+                                             'sha256': seed_sha, 'used_existing_071_apk_backend': True}
         assert 'bot_data' not in engine.mysql('SHOW TABLES;').splitlines()[1:]
         assert not (engine.work/'server/bin').exists()
         assert not (engine.work/'server/shared').exists()
