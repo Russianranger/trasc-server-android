@@ -1,1 +1,11 @@
-{"format":1,"available":false}
+{
+  "format": 1,
+  "available": true,
+  "version": "0.7.1-beta",
+  "file": "trasc-matched-0.7.1.tar.gz",
+  "url": "https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-matched-0.7.1.tar.gz",
+  "source_commit": "8dd1cd0cf4ac092cc746348fa0d51a34808b43e7",
+  "sha256": "ddc6c50505dbfeca0bab021d363f8125ae33a170d8466d24938eb8f6a3988628",
+  "manifest_sha256": "f7989a5ab519749a35337ff5c58a26076d414216077309df0513d040e27d221e",
+  "bytes": 41218330
+}

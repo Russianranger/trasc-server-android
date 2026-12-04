@@ -203,6 +203,72 @@ public final class MainActivity extends Activity {
         }
         void cancelPending(){if(pending!=null)resolve(pending,false,null,runtime.profiles.current());}
     }
+    private final RestoreReview restoreReview=new RestoreReview();
+    private boolean reviewRestore(File archive,boolean all,boolean replace)throws Exception {
+        java.util.Properties manifest=SessionArchive.readManifest(archive);
+        if(SessionArchive.allProfiles(manifest)!=all)throw new IOException(all?"Use Single Profile Restore for this archive.":"Use All Profile Restore for this archive.");
+        if(!all)SessionArchive.requireProfile(archive,runtime.profiles.current());
+        StringBuilder message=new StringBuilder(all?"All Profile Restore\n":"Single Profile Restore\n");
+        message.append("Created: ").append(manifest.getProperty("created_utc","Unknown")).append("\nLauncher: ").append(manifest.getProperty("app_version","Unknown"));
+        message.append("\nUnpacked bytes: ").append(manifest.getProperty("uncompressed_bytes","Unknown")).append("\nProfiles:");
+        for(String profile:SessionArchive.archiveProfiles(manifest)) {
+            message.append("\n• ").append(WorldProfiles.label(profile));
+            if(all)message.append(" — ").append("true".equals(manifest.getProperty(profile+".work"))?"profile data included":"no profile data; existing data retained");
+        }
+        message.append("\n\nIncludes the archived runtime, database, client files and settings where present.\n");
+        message.append(replace?"Included components will replace their matching installed components after full archive validation. Recovery copies are retained.":"Replacement is disabled. Existing installed profiles cannot be overwritten.");
+        message.append("\n\nFresh setup checks run after restore. Verification results from the backup are discarded.");
+        return restoreReview.confirm(runtime.profiles.current(),message.toString());
+    }
+    private final class RestoreReview {
+        private AlertDialog dialog;
+        private CompletableFuture<Boolean> pending;
+        boolean confirm(String profile,String message)throws Exception {
+            CompletableFuture<Boolean> request=new CompletableFuture<>();
+            runOnUiThread(()->show(profile,message,request));
+            try{return request.get();}
+            catch(InterruptedException interrupted){request.complete(false);runOnUiThread(()->resolve(request,false,null,profile));Thread.currentThread().interrupt();return false;}
+        }
+        private void show(String profile,String message,CompletableFuture<Boolean> request){
+            if(request.isDone()||pending!=null||!clientReviewAllowed(profile)){request.complete(false);return;}
+            pending=request;
+            try {
+                android.widget.CheckBox suppress=new android.widget.CheckBox(MainActivity.this);
+                suppress.setVisibility(android.view.View.GONE);
+                if(launcherController!=null)launcherController.reset();
+                dialog=new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(WorldProfiles.label(profile)+" — Restore review")
+                    .setMessage(message).setView(suppress)
+                    .setPositiveButton("Continue",(ignored,which)->resolve(request,clientReviewAllowed(profile),suppress,profile))
+                    .setNegativeButton(android.R.string.cancel,(ignored,which)->resolve(request,false,null,profile))
+                    .setOnCancelListener(ignored->resolve(request,false,null,profile)).create();
+                dialog.setOnDismissListener(ignored->resolve(request,false,null,profile));
+                dialog.setOnKeyListener((ignored,key,event)->{
+                    if(key==KeyEvent.KEYCODE_BUTTON_B||key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)cancelPending();return true;}
+                    if(key==KeyEvent.KEYCODE_BUTTON_A){
+                        if(event.getAction()==KeyEvent.ACTION_UP&&dialog!=null){
+                            android.view.View focused=dialog.getCurrentFocus();
+                            if(focused==suppress||focused==dialog.getButton(AlertDialog.BUTTON_POSITIVE)||focused==dialog.getButton(AlertDialog.BUTTON_NEGATIVE))focused.performClick();
+                        }
+                        return true;
+                    }
+                    return false;
+                });
+                dialog.show();
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setFocusableInTouchMode(true);
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+            }catch(RuntimeException error){resolve(request,false,null,profile);runtime.recordFailure("client_compatibility_warning",error);}
+        }
+        private void resolve(CompletableFuture<Boolean> request,boolean accepted,android.widget.CheckBox suppress,String profile){
+            if(pending!=request)return;
+            accepted=accepted&&!request.isDone()&&clientReviewAllowed(profile);
+            AlertDialog previous=dialog;dialog=null;pending=null;
+
+            request.complete(accepted);
+            if(previous!=null)previous.dismiss();
+        }
+        void cancelPending(){if(pending!=null)resolve(pending,false,null,runtime.profiles.current());}
+    }
     private String restoredActivation(){return getSharedPreferences("session-restoration",MODE_PRIVATE).getString("activation","");}
     private ControllerManager createController(){controllerProfile=runtime.profiles.current();controllerActivation=restoredActivation();File selectedWork;
         try{selectedWork=new File(runtime.profiles.home(controllerProfile),"work");}catch(IOException e){throw new IllegalStateException(e);}
@@ -325,6 +391,7 @@ public final class MainActivity extends Activity {
                                 result=response.get("result");
                             }
                             break;
+                        case "setup_scan": case "setup_plan": case "setup_run":
                         case "client_settings_save":
                         case "client_host_save": case "client_host_restore": case "client_4gb_apply": case "client_4gb_restore": case "client_4gb_download": case "client_spellbook_apply": case "client_spellbook_restore":
                         case "import_client_zip": case "import_client_ui": case "activate_client_ui": case "restore_client_ui": case "prepare_client": case "export_client":
@@ -379,7 +446,7 @@ public final class MainActivity extends Activity {
         boolean allExport=kind.equals("session-export-all");
         Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(allExport?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":"*/*");
         if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Worlds-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())+".zip");
+        if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Profiles-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())+".zip");
         try{startActivityForResult(intent,allExport?EXPORT:IMPORT);}catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
     }
     private File exportFile(String path)throws IOException {
@@ -469,12 +536,14 @@ public final class MainActivity extends Activity {
                     }
                     archiveSource=temp;
                     }
+                    if(!reviewRestore(archiveSource,true,replace)){reply(id,new JSONObjectSafeCancelled().value,null);return;}
                     JSONObject result=runtime.restoreAllSessions(archiveSource,replace);
                     runOnUiThread(()->{if(!isDestroyed()){controller.close();controller=createController();}});reply(id,result,null);return;
                 }
                 try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot read file");RuntimeManager.copy(in,temp);}
                 if("session".equals(kind)){
                     try {
+                        if(!reviewRestore(temp,false,replace)){reply(id,new JSONObjectSafeCancelled().value,null);return;}
                         JSONObject result=runtime.restoreSession(temp,replace);
                         runOnUiThread(()->controller.reload());
                         reply(id,result,null);
@@ -516,7 +585,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus){if(controller!=null)controller.capture(false);if(launcherController!=null)launcherController.reset();}}
     @Override protected void onResume(){super.onResume();activityResumed=true;if(controller!=null)try(WorldProfiles.Lease ignored=runtime.profiles.enter(runtime.profiles.current())){if(!runtime.profiles.current().equals(controllerProfile)||!restoredActivation().equals(controllerActivation)){controller.close();controller=createController();}else controller.reload();}catch(IOException ignored){}if(web!=null)web.evaluateJavascript("if(typeof controllerLoaded!=='undefined'){controllerLoaded=false;if(currentTab==='client')loadController(true).catch(e=>notice(e.message,true));}",null);}
-    @Override protected void onPause(){activityResumed=false;compatibilityReview.cancelPending();if(managementChrome!=null)managementChrome.cancelPending();if(controller!=null)controller.capture(false);if(launcherController!=null)launcherController.reset();super.onPause();}
+    @Override protected void onPause(){activityResumed=false;restoreReview.cancelPending();compatibilityReview.cancelPending();if(managementChrome!=null)managementChrome.cancelPending();if(controller!=null)controller.capture(false);if(launcherController!=null)launcherController.reset();super.onPause();}
     @Override public void onBackPressed(){if(controller.active()){controller.capture(false);return;}if(web!=null)web.evaluateJavascript("window.appBack && window.appBack()",null);}
-    @Override protected void onDestroy(){activityResumed=false;compatibilityReview.cancelPending();if(managementChrome!=null)managementChrome.cancelPending();pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}if(launcherInputManager!=null)launcherInputManager.unregisterInputDeviceListener(launcherDevices);if(launcherController!=null)launcherController.reset();if(controller!=null)controller.close();if(web!=null){web.removeJavascriptInterface("Trasc");web.destroy();web=null;}tasks.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){activityResumed=false;restoreReview.cancelPending();compatibilityReview.cancelPending();if(managementChrome!=null)managementChrome.cancelPending();pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}if(launcherInputManager!=null)launcherInputManager.unregisterInputDeviceListener(launcherDevices);if(launcherController!=null)launcherController.reset();if(controller!=null)controller.close();if(web!=null){web.removeJavascriptInterface("Trasc");web.destroy();web=null;}tasks.shutdown();super.onDestroy();}
 }

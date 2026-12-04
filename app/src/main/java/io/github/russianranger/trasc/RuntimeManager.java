@@ -100,7 +100,7 @@ public final class RuntimeManager {
         File proot=new File(nativeDir,"libproot.so"), loader=new File(nativeDir,"libproot-loader.so");
         if (!proot.canExecute() || !loader.exists()) throw new IOException("This APK is missing its ARM64 runtime launcher");
         File backend=new File(home,"backend"); backend.mkdirs();
-        for(String name:new String[]{"engine.py","content_baseline.py","update_checklist.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
+        for(String name:new String[]{"engine.py","content_baseline.py","update_checklist.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
         for(String name:new String[]{"takp-client/eqw-LICENSE.txt","takp-client/d3d8to9-LICENSE.txt","takp-skeleton-patcher/LICENSE"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
@@ -170,11 +170,51 @@ public final class RuntimeManager {
             .put("lon_input",SafLonImport.state()).put("session_busy",sessionBusy).put("session_cancellable",sessionBusy&&sessionCancellable)
             .put("session_phase",sessionPhase).put("session_bytes",sessionBytes).put("session_total",sessionTotal)
             .put("restored_activation",restoration.getString("activation",null)).put("launcher_preferences",launcher)
-            .put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
+            .put("setup_profiles",setupSnapshots()).put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
             .put("profile",profiles.current()).put("profile_label",WorldProfiles.label(profiles.current()))
             .put("runtime_build_ready",buildReady(profiles.current(),marker))
             .put("runtime_version",marker.optString("runtime"))
             .put("runtime_profile",marker.optString("profile","legacy"));
+    }
+    private JSONObject setupSnapshots() throws Exception {
+        JSONObject result=new JSONObject();
+        for(String id:SessionArchive.WORLDS) {
+            File folder=new File(profiles.home(id),"work"),settingsFile=new File(folder,"settings.json"),ledger=new File(folder,"setup-progress.json");
+            JSONObject value=new JSONObject().put("profile",id).put("configured",settingsFile.isFile());
+            try {
+                if(settingsFile.isFile()&&settingsFile.length()<=131072) {
+                    JSONObject settings=new JSONObject(new String(Files.readAllBytes(settingsFile.toPath()),StandardCharsets.UTF_8));
+                    String epoch=settings.optString("setup_restore_epoch",settings.optString("bot_database_epoch","installed"));
+                    value.put("origin",settings.has("setup_restored_at")?"restored":"installed");
+                    if(ledger.isFile()&&ledger.length()<=8*1024*1024) {
+                        JSONObject saved=new JSONObject(new String(Files.readAllBytes(ledger.toPath()),StandardCharsets.UTF_8));
+                        if(id.equals(saved.optString("profile"))&&epoch.equals(saved.optString("epoch")))value.put("saved",saved);
+                    }
+                }
+            }catch(Exception error){value.put("error","Saved check unavailable; open this profile and check again.");}
+            result.put(id,value);
+        }
+        return result;
+    }
+    /** Restore invalidates old evidence; inspect each included profile without starting a game. */
+    private JSONObject verifyRestoredProfiles(List<String> ids) throws Exception {
+        String selected=profiles.current();JSONObject results=new JSONObject();sessionPhase="checking";
+        try {
+            for(String id:ids) {
+                try {
+                    bindProfile(id);
+                    if(!installed()||!new File(work,"settings.json").isFile()) {
+                        results.put(id,new JSONObject().put("state","not_configured"));continue;
+                    }
+                    status="Checking restored "+WorldProfiles.label(id)+"…";
+                    start();awaitJob("setup_scan",new JSONObject().put("allow_database_start",true).put("__profile",id));
+                    results.put(id,request("setup_status",new JSONObject()).getJSONObject("result"));
+                }catch(Exception error){
+                    results.put(id,new JSONObject().put("state","attention").put("error",error.getMessage()));
+                }finally{if(alive())stop();}
+            }
+        }finally{bindProfile(selected);}
+        return results;
     }
     JSONObject browseFiles(JSONObject args)throws Exception {
         if(recoveryError!=null)throw new IOException(recoveryError);
@@ -280,11 +320,14 @@ public final class RuntimeManager {
         }
     }
     private void awaitJob(String operation) throws Exception {
-        JSONObject response=request(operation,new JSONObject());
+        awaitJob(operation,new JSONObject());
+    }
+    private void awaitJob(String operation,JSONObject args) throws Exception {
+        JSONObject response=request(operation,args);
         if(!response.getBoolean("ok"))throw new IOException(response.optString("error"));
         String id=response.getJSONObject("result").getString("id");
         for(;;) {
-            if(!alive())throw new IOException("Runtime stopped while preparing the session backup");
+            if(!alive())throw new IOException("Runtime stopped before the operation completed");
             JSONObject state=request("state",new JSONObject());
             if(!state.getBoolean("ok"))throw new IOException(state.optString("error"));
             org.json.JSONArray jobs=state.getJSONObject("result").getJSONArray("jobs");
@@ -292,7 +335,7 @@ public final class RuntimeManager {
                 JSONObject job=jobs.getJSONObject(i);
                 if(!id.equals(job.getString("id")))continue;
                 if("done".equals(job.getString("status")))return;
-                if("error".equals(job.getString("status")))throw new IOException(job.optString("error"));
+                if(Arrays.asList("error","cancelled").contains(job.getString("status")))throw new IOException(job.optString("error"));
             }
             Thread.sleep(500);
         }
@@ -457,6 +500,7 @@ public final class RuntimeManager {
             if(!id.equals(settings.optString("profile","custom"))||!settings.getString("database").matches("[A-Za-z0-9_]+"))throw new IOException("World settings do not match "+id);
             for(String key:new String[]{"db_password","root_password"})if(!settings.getString(key).matches("[0-9a-f]{40}"))throw new IOException("Invalid database credentials in "+id);
             settings.put("bot_database_epoch",java.util.UUID.randomUUID().toString().replace("-",""));
+            settings.put("setup_restore_epoch",java.util.UUID.randomUUID().toString()).put("setup_restored_at",System.currentTimeMillis()/1000.0);
             int settingsMode=SessionArchive.mode(settingsFile.toPath());File temp=new File(settingsFile.getParentFile(),"settings.session-new");
             try{try(FileOutputStream out=new FileOutputStream(temp)){out.write(settings.toString(2).getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
                 SessionArchive.chmod(temp.toPath(),settingsMode);Files.move(temp.toPath(),settingsFile.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);AllProfileSwap.syncDirectory(settingsFile.getParentFile());
@@ -467,7 +511,7 @@ public final class RuntimeManager {
         boolean own=!sessionBusy;if(own)beginSession();File staging=new File(context.getFilesDir(),"all-session-stage");
         String previous=profiles.current();boolean activated=false;
         try {
-            Properties header=SessionArchive.readManifest(archive);if(!SessionArchive.allProfiles(header))throw new IOException("Choose an all-world backup, or use selected-world restore for older backups");
+            Properties header=SessionArchive.readManifest(archive);if(!SessionArchive.allProfiles(header))throw new IOException("Choose an All Profile Backup, or use Single Profile Restore for a single-profile archive");
             SessionArchive.archiveProfiles(header);ClientRuntime.get(context).stop();assertNoJobs();
             if(alive()){awaitJob("prepare_session_backup");stop();}
             SessionArchive.removeTree(staging);Files.createDirectories(staging.toPath());
@@ -479,9 +523,11 @@ public final class RuntimeManager {
             SessionArchive.syncDirectories(staging,sessionProgress("verify"));sessionProgress("verify").check();sessionCancellable=false;sessionPhase="activate";status="Activating verified worlds…";
             String recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,manifest.getProperty("selected_profile"),replace,SessionArchive.includedComponents(manifest));activated=true;
             profiles.reload();bindProfile(profiles.current());ClientRuntime.get(context).bindProfile(profiles.current());JSONObject launcher=applyAllPreferences();
-            status="All worlds restored. Open the runtime, review login IP, then start the server.";
+            List<String> restored=new ArrayList<>();for(String id:SessionArchive.WORLDS)if("true".equals(manifest.getProperty(id+".work")))restored.add(id);
+            JSONObject setupResults=verifyRestoredProfiles(restored);
+            status="All Profile Restore completed. Fresh checks are saved separately for each profile; review Setup for any remaining tasks.";
             return new JSONObject().put("message",status).put("source_version",manifest.getProperty("app_version")).put("active_profile",profiles.current()).put("launcher_preferences",launcher)
-                .put("restored_activation",context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).getString("activation",null)).put("recovery_copy",recoveryCopy);
+                .put("restored_activation",context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).getString("activation",null)).put("recovery_copy",recoveryCopy).put("setup_results",setupResults);
         } catch(Exception e) {
             if(activated){recoveryError="All worlds are restored; device settings recovery is pending. Force-stop and reopen the app to retry before starting a runtime.";sessionRecoveryError=recoveryError;status=recoveryError;throw new IOException(recoveryError,e);}
             if(AllProfileSwap.pending(context.getFilesDir())){sessionRecoveryError="Interrupted all-world restore requires force-stopping and reopening the app for recovery.";recoveryError=sessionRecoveryError;status=sessionRecoveryError;}
@@ -511,7 +557,7 @@ public final class RuntimeManager {
         try {
             SessionArchive.requireProfile(archive,profiles.current());
             if((installed()||new File(work,"settings.json").isFile())&&!replace)
-                throw new IOException("Select Replace this app's current session before restoring");
+                throw new IOException("Select Replace this profile before restoring");
             ClientRuntime.get(context).stop();
             if(alive()) {
                 JSONObject s=request("state",new JSONObject()).getJSONObject("result");
@@ -523,7 +569,7 @@ public final class RuntimeManager {
                 stop();
             }
             TarExtractor.remove(staging);staging.mkdirs();
-            status="Checking complete session ZIP…";
+            status="Checking Single Profile Backup…";
             Properties manifest=SessionArchive.restore(archive,staging,sessionProgress("verify"));
             for(String path:new String[]{"rootfs/etc/trasc-runtime.json","work/settings.json"})
                 if(new File(staging,path).length()>131072)throw new IOException("Session configuration exceeds supported size");
@@ -537,6 +583,7 @@ public final class RuntimeManager {
             // A restored database is a new owner/roster snapshot. Old previews
             // and idempotency tokens must not target it even when IDs repeat.
             settings.put("bot_database_epoch",java.util.UUID.randomUUID().toString().replace("-",""));
+            settings.put("setup_restore_epoch",java.util.UUID.randomUUID().toString()).put("setup_restored_at",System.currentTimeMillis()/1000.0);
             write(new File(staging,"work/settings.json"),settings.toString(2));
             sessionProgress("verify").check();sessionCancellable=false;sessionPhase="activate";
             Properties journal=new Properties();
@@ -554,8 +601,9 @@ public final class RuntimeManager {
                 if(!sessionJournal().delete())throw new IOException("Cannot finish session activation");
             } catch(Exception e){recoverSessionSwap();throw e;}
             token=null;
-            status="Complete session restored. Open runtime, review the login IP, then start the server.";
-            return new JSONObject().put("message",status).put("source_version",manifest.getProperty("app_version"));
+            JSONObject setupResults=verifyRestoredProfiles(java.util.Collections.singletonList(profiles.current()));
+            status="Single Profile Restore completed. Fresh checks are saved; review Setup for any remaining tasks.";
+            return new JSONObject().put("message",status).put("source_version",manifest.getProperty("app_version")).put("setup_results",setupResults);
         } finally {try{TarExtractor.remove(staging);}finally{sessionBusy=false;profiles.endMaintenance();}}
     }
     void installArchive(File archive) throws Exception {
