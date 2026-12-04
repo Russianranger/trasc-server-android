@@ -1,0 +1,28 @@
+name: Stop redundant signature-only rebuild
+on:
+  push:
+    branches: [codex/stop-duplicate-signature-build]
+permissions:
+  contents: read
+  actions: write
+jobs:
+  cancel-duplicate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Cancel only the redundant staging build after successful qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,subprocess
+          repo='Russianranger/trasc-server-android'; run='47271261288'
+          prefix='repos/'+repo+'/actions/runs/'+run
+          r=json.loads(subprocess.check_output(['gh','api',prefix]))
+          assert r['head_sha']=='81eba944561b0a7ecce99c43f1b9b9189438a51c'
+          assert r['head_branch']=='codex/matched-upstream-2026-12'
+          assert r['path']=='.github/workflows/release-beta-071.yml'
+          qualified=json.loads(subprocess.check_output(['gh','api','repos/'+repo+'/actions/runs/47269147794']))
+          assert qualified['head_sha']=='54d3c9933c59fc2f360e7d7b3b0635fd8b52d835' and qualified['conclusion']=='success'
+          if r['status']!='completed': subprocess.run(['gh','api','--method','POST',prefix+'/cancel'],check=True)
+          print('Retained qualified build; stopped the redundant signature-only staging rebuild. Publication is separate.')
+          PY
