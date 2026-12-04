@@ -34,7 +34,23 @@ jobs:
           bash scripts/check-management.sh
       - name: Launcher browser regression
         run: |
-          for script in tests/ui_*.cjs; do timeout 180 node "$script"; done
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          from concurrent.futures import ThreadPoolExecutor
+          def check(script):
+              result = subprocess.run(['timeout', '180', 'node', str(script)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              return script, result
+          failures = []
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              for script, result in pool.map(check, sorted(pathlib.Path('tests').glob('ui_*.cjs'))):
+                  print(f'::group::{script}', flush=True)
+                  print(result.stdout, flush=True)
+                  print('::endgroup::', flush=True)
+                  if result.returncode:
+                      failures.append(str(script))
+          print('Failed browser checks:', failures, flush=True)
+          sys.exit(bool(failures))
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
