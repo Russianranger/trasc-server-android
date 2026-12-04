@@ -61,17 +61,41 @@ def restore(engine, record):
                           for row in rows[offset:offset + 250])
         engine.mysql('INSERT INTO rule_values (ruleset_id,rule_name,rule_value) VALUES '
                      + values + ' ON DUPLICATE KEY UPDATE rule_value=VALUES(rule_value);', timeout=120)
+    default = record.get('bot_migration_default_ruleset')
+    if default is not None:
+        if type(default) is not int or not 0 <= default <= 65535:
+            raise ValueError('Invalid temporary bot migration ruleset')
+        original = any(int(row[0]) == default and bytes.fromhex(row[1]).lower() == b'bots:enabled'
+                       for row in rows)
+        if not original:
+            # Preserve an absent rule as well as an explicit false value. This
+            # also recovers a process killed after the temporary INSERT.
+            engine.mysql("DELETE FROM rule_values WHERE ruleset_id=" + str(default)
+                         + " AND rule_name='Bots:Enabled';")
     actual = {(row[0], row[1]): row[2] for row in _rows(engine)}
     if any(actual.get((row[0], row[1])) != row[2] for row in rows):
         raise ValueError('Saved gameplay rules were not restored; server startup stopped')
 
 
-def migrate(engine):
+def migrate(engine, include_bots=False):
     """Run the real migrator while stopped; never erase the journal on failure."""
     deployment.require_stopped(engine)
     record = snapshot(engine)
     runtime = engine.work / 'server'
     try:
+        if include_bots:
+            # The native CLI skips bot migrations when this rule is disabled.
+            # Record the temporary override before writing it, then restore
+            # the saved value (or absence) even on error or resumed startup.
+            result = engine.mysql("SELECT ruleset_id FROM rule_sets WHERE name='default';").splitlines()[1:]
+            if len(result) != 1 or not result[0].isdigit() or not 0 <= int(result[0]) <= 65535:
+                raise ValueError('Cannot identify the default ruleset for bot migrations')
+            default = int(result[0])
+            record['bot_migration_default_ruleset'] = default
+            deployment.atomic(engine, _path(engine), record)
+            _path(engine).chmod(0o600)
+            engine.mysql("INSERT INTO rule_values (ruleset_id,rule_name,rule_value) VALUES ("
+                         + str(default) + ",'Bots:Enabled','true') ON DUPLICATE KEY UPDATE rule_value='true';")
         # The launcher has already backed up the database and the user selected
         # the update. Its child has no terminal, so explicitly authorize the
         # migrator's interactive entries without mutating the process environment.

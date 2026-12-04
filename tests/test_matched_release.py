@@ -73,7 +73,8 @@ class MatchedReleaseTests(unittest.TestCase):
             stream.write(b'CREATE TABLE saved (id INT);\nINSERT INTO saved VALUES(7);\n')
         return {'file': 'backups/full.sql.gz'}
 
-    def migrate(self, engine):
+    def migrate(self, engine, include_bots=False):
+        self.assertTrue(include_bots)
         self.assertEqual((self.work/'server/bin/world').read_bytes(), b'new binary')
         self.events.append('migrate')
         return {'preserved_rules': 25}

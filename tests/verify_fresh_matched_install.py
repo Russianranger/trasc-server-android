@@ -12,6 +12,8 @@ import time
 
 sys.path.insert(0, '/opt/trasc')
 from engine import Engine, CLIENT_FILES, atomic_json
+import bots
+import secrets
 import gameplay_rules
 import matched_release
 
@@ -46,8 +48,12 @@ def main():
         after = {(r[0],r[1]): r[2] for r in gameplay_rules._rows(engine)}
         assert all(after.get((r[0],r[1])) == r[2] for r in before)
         assert (engine.work/'server/maps').resolve() == engine.work/'maps'
-        shared = list((engine.work/'server/shared').iterdir())
-        assert shared and all(p.is_file() and p.stat().st_size for p in shared)
+        hotfix_rows = engine.mysql("SELECT value FROM variables WHERE varname='hotfix_name' LIMIT 1;").splitlines()[1:]
+        hotfix = hotfix_rows[0] if hotfix_rows else ''
+        shared = [engine.work/'server/shared'/(hotfix+name) for name in ('items','spells')]
+        assert all(p.is_file() and p.stat().st_size > 0 for p in shared), 'Required item/spell memory is missing'
+        # The native IPC mutex also creates legitimate zero-byte .lock files.
+        print('Matched installation, migrations and shared memory passed', flush=True)
         exports = {}
         for name in CLIENT_FILES:
             paths = [client/name, client/'Resources'/name, engine.work/'server/export'/name]
@@ -58,6 +64,39 @@ def main():
         report['checks'] = {'production_installer': True, 'versions': [9333,9054,536],
             'retained_rules': len(before), 'client_exports': exports, 'shared_files': len(shared),
             'fresh_bot_schema': True, 'source_commit': result['source_commit']}
+        # These are the same explicit controls a user applies in Gameplay and Bots.
+        settings = engine.gameplay({})
+        defaults = {'Custom:AbsolutePetLimit': '9', 'Custom:StarvationDeath': 'false',
+                    'Custom:NPCWeaponModelProcs': 'false', 'Custom:BazaarExileUnauthedClients': 'false'}
+        assert all(settings['values'][name]['value'] == value for name,value in defaults.items())
+        report['checks']['preferred_gameplay_rules'] = defaults
+        engine.save_gameplay({'ruleset': settings['selected'], 'values': {'Bots:Enabled': 'true'}})
+        status = bots.status(engine, {})
+        assert status['available'], status
+        if status['storage']['needed']:
+            review = bots.storage_preview(engine, {})
+            bots.storage_enable(engine, {'identity': review['identity'], 'preview_hash': review['preview_hash']})
+        print('Production companion storage setup completed', flush=True)
+        status = bots.status(engine, {})
+        assert status['creation']['available'], status
+        zone = int(engine.mysql("SELECT zoneidnumber FROM zone WHERE short_name='qeynos' ORDER BY version LIMIT 1;").splitlines()[1])
+        engine.mysql("INSERT INTO account(id,name,status) VALUES(890003,'trascfreshfixture',0);"
+                     "INSERT INTO character_data(id,account_id,name,level,`class`,race,gender,zone_id,cur_hp,mana) "
+                     "VALUES(890003,890003,'Trascfresh',35,1,1,0,"+str(zone)+",100,100);")
+        from verify_modern_bot_bridge import draft
+        ctx = bots.context(engine)
+        drafts = [draft('Freshguard'), draft('Freshhealer', 2, gender=1)]
+        args = {'identity':ctx['identity'], 'owner_id':890003, 'drafts':drafts, 'request_id':secrets.token_hex(16)}
+        preview = bots.preview(engine, args)
+        created = bots.generate(engine, dict(args, preview_hash=preview['preview_hash']))
+        assert len(created['bots']) == 2 and not created['idempotent'], created
+        saved = engine.mysql('SELECT bot_id,owner_id,name,level,hp FROM bot_data WHERE owner_id=890003 ORDER BY bot_id;')
+        assert len(saved.splitlines()) == 3, saved
+        engine.db.terminate(); engine.db.wait(timeout=45); engine.db=None
+        engine.ensure_db()
+        assert engine.mysql('SELECT bot_id,owner_id,name,level,hp FROM bot_data WHERE owner_id=890003 ORDER BY bot_id;') == saved
+        report['checks']['fresh_offline_bot_creation'] = {'created':created['bots'], 'survived_database_restart':True,
+            'production_gameplay_and_storage_controls':True, 'packaged_quests_and_plugins':True}
         report['result'] = 'passed'
     finally:
         atomic_json(evidence/'fresh-install.json', report)

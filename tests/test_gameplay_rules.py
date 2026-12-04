@@ -21,6 +21,14 @@ class GameplayRulesTests(unittest.TestCase):
             mysql=self.mysql, run=self.migrate, server_running=lambda: False)
 
     def mysql(self, query, **kwargs):
+        if query.startswith('SELECT ruleset_id FROM rule_sets'):
+            return 'ruleset_id\n1\n'
+        if "VALUES (1,'Bots:Enabled','true')" in query:
+            self.values[1,b'Bots:Enabled'] = b'true'
+            return
+        if query.startswith('DELETE FROM rule_values'):
+            self.values.pop((1,b'Bots:Enabled'), None)
+            return
         if query.startswith('SELECT'):
             return 'id\tname\tvalue\n' + ''.join(f'{i}\t{n.hex().upper()}\t{v.hex().upper()}\n'
                                                for (i, n), v in sorted(self.values.items()))
@@ -58,6 +66,33 @@ class GameplayRulesTests(unittest.TestCase):
         self.engine.config['database'] = 'other'
         with self.assertRaisesRegex(ValueError, 'another database'):
             rules.snapshot(self.engine)
+
+    def test_bot_migrations_restore_disabled_rule_on_success_and_failure(self):
+        self.values[1,b'Bots:Enabled'] = b'false'
+        original = self.engine.run
+        def native(*args, **kwargs):
+            self.assertEqual(self.values[1,b'Bots:Enabled'], b'true')
+            return original(*args, **kwargs)
+        self.engine.run = native
+        for failure in (False, True):
+            self.fail = failure
+            if failure:
+                with self.assertRaises(RuntimeError): rules.migrate(self.engine, include_bots=True)
+            else:
+                rules.migrate(self.engine, include_bots=True)
+            self.assertEqual(self.values[1,b'Bots:Enabled'], b'false')
+
+    def test_absent_bot_rule_stays_absent_after_temporary_override(self):
+        rules.migrate(self.engine, include_bots=True)
+        self.assertNotIn((1,b'Bots:Enabled'), self.values)
+
+    def test_interrupted_temporary_override_is_removed_on_ordinary_start(self):
+        record = rules.snapshot(self.engine)
+        record['bot_migration_default_ruleset'] = 1
+        rules.deployment.atomic(self.engine, rules._path(self.engine), record)
+        self.values[1,b'Bots:Enabled'] = b'true'
+        rules.migrate(self.engine)
+        self.assertNotIn((1,b'Bots:Enabled'), self.values)
 
 
 if __name__ == '__main__':

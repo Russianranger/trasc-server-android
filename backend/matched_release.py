@@ -337,7 +337,7 @@ def apply(engine, args):
             journal['migration_started'] = True
             dep.atomic(engine, path, journal)
             journal['bot_schema_initialized'] = bootstrap_bots(engine, root/'bootstrap/bot_tables_bootstrap.sql')
-            journal['rules'] = gameplay_rules.migrate(engine)
+            journal['rules'] = gameplay_rules.migrate(engine, include_bots=True)
             actual = engine.mysql('SELECT version,bots_version,custom_version FROM db_version;')
             versions = [int(v) for v in actual.splitlines()[1].split('\t')]
             if versions != record['database_versions']:

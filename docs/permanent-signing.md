@@ -20,12 +20,17 @@ Android Build Tools 35.0.0, sign it using file-based password arguments:
 apksigner sign --ks /private/trasc-release.p12 \
   --ks-key-alias trasc-release \
   --ks-pass file:/private/store-password.txt \
-  --key-pass file:/private/store-password.txt \
+  --alignment-preserved true \
   --v1-signing-enabled false --v2-signing-enabled true \
   --v3-signing-enabled true --v4-signing-enabled false \
   --out signed.apk unsigned.apk
 apksigner verify --verbose --print-certs signed.apk
 ```
+
+For this PKCS12 key, omit `--key-pass`: apksigner uses the store password for
+the private key. Supplying the same one-line password file twice consumes two
+lines and fails at end-of-file. Preserve the already-qualified ZIP alignment
+so the public signature recipe can reconstruct identical bytes.
 
 Compare the certificate SHA-256 with the locked fingerprint. Keep all APK bytes
 unchanged after signing. The minimum supported Android API is 26, which supports

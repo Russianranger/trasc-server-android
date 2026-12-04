@@ -48,6 +48,14 @@ both use the same local ports. Uninstalling the old app is optional.
    setup tools remain available. Create a local login account, then start the
    Custom server and client.
 
+For offline companions, create a character in-game and log out. Stop the game
+and server, then enable `Bots:Enabled` in **Gameplay → All server rules** if it
+is off. Open **Companions**, use **Review storage → Back up & enable** if requested,
+select your character, add companions, and use **Review generation → Generate bots**.
+The matched installer upgrades the bot schema even when the saved bot rule is
+disabled, then restores that saved preference. Generation runs through the
+qualified native server utility and persists across database restarts.
+
 A full session restore is optional: restore it through Setup before applying the
 matched update. Existing worlds retain their saved rule values and bot rosters.
 Review any listed local-file conflicts before applying. After an interruption,
