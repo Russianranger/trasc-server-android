@@ -1,0 +1,49 @@
+name: Verify fresh permanent-release offline bots
+on:
+  push:
+    branches: [codex/fresh-bots-071]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  fresh-bots:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for the exact permanent-identity APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYWAIT'
+          import json,subprocess,time
+          deadline=time.monotonic()+1800
+          while True:
+              data=json.loads(subprocess.check_output(['gh','api','repos/Russianranger/trasc-server-android/actions/runs/47266047371/artifacts']))
+              if any(a['name']=='beta-071-compact-candidate' for a in data['artifacts']): break
+              assert time.monotonic()<deadline, 'Qualified APK artifact was not produced'
+              time.sleep(20)
+          PYWAIT
+          gh run download 47266047371 --repo Russianranger/trasc-server-android --name beta-071-compact-candidate --dir candidate
+      - name: Obtain the same runtime and immutable clean database
+        run: |
+          mkdir -p fresh/work fresh/evidence
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-manifest.json -o fresh/runtime-manifest.json
+          curl -fL --retry 3 https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1/runtime-arm64.tar.gz -o fresh/runtime.tar.gz
+          python3 - <<'PYRUNTIME'
+          import hashlib,json
+          from pathlib import Path
+          p=Path('fresh');m=json.loads((p/'runtime-manifest.json').read_text())
+          assert hashlib.file_digest((p/'runtime.tar.gz').open('rb'),'sha256').hexdigest()==m['sha256']
+          PYRUNTIME
+          docker import fresh/runtime.tar.gz trasc-fresh-runtime:1
+          curl -fL --retry 3 https://raw.githubusercontent.com/Russianranger/Triptych-Triumvirate/8f6ca0795f424a7b4eab750ff38fc6473d48375c/Release-NMS-Server/database/release-peq.zip -o fresh/seed.zip
+      - name: Install the actual matched package into an empty Custom world offline
+        run: |
+          set -o pipefail
+          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/candidate:/candidate:ro" -v "$PWD/fresh:/fresh" trasc-fresh-runtime:1 python3 /tests/verify_fresh_matched_bots.py 2>&1 | tee fresh/evidence/qualification.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: beta-071-fresh-bot-evidence
+          path: fresh/evidence/
