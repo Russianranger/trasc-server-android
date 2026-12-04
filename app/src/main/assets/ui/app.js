@@ -119,7 +119,7 @@ async function poll(){
  try{await Promise.allSettled([
   (async()=>{let nativeKnown=false;try{
    const n=await api('native_state',{},10000);nativeKnown=true;lastNative=n;if(typeof window.restoreLauncherAppearanceReceipt==='function')window.restoreLauncherAppearanceReceipt(n);if(typeof renderProfile==='function'&&!renderProfile(n))return;$('runtime-status').textContent=n.status;ready('runtime-ready',n.installed);
-   if(n.session_busy||n.installing){lastState=null;$('activity').hidden=false;$('activity-title').textContent=n.session_busy?'Complete session transfer':'Runtime installation';$('activity-detail').textContent=n.status+(n.session_busy&&n.session_total>0?' · '+bytes(n.session_bytes||0)+' / '+bytes(n.session_total):'');$('cancel').hidden=!n.session_busy||!n.session_cancellable;}
+   if(n.session_busy||n.installing){lastState=null;$('activity').hidden=false;$('activity-title').textContent=n.session_busy?'Profile backup or restore':'Runtime installation';$('activity-detail').textContent=n.status+(n.session_busy&&n.session_total>0?' · '+bytes(n.session_bytes||0)+' / '+bytes(n.session_total):'');$('cancel').hidden=!n.session_busy||!n.session_cancellable;}
    else if(n.alive){render(await api('state',{},10000));}
    else {lastState=null;$('free').textContent=bytes(n.free_bytes);if(!busy)$('activity').hidden=true;}
   }catch(e){if(!nativeKnown)lastNative=null;lastState=null;$('runtime-status').textContent=e.message;}

@@ -250,7 +250,7 @@ public final class RuntimeManager {
             .put("free_bytes",home.getUsableSpace()).put("message","Deleted "+removed.paths.size()+" selected files or folders.");
     }
     synchronized JSONObject logRetention(JSONObject args)throws Exception {
-        if(sessionBusy)throw new IOException("Wait for the complete session transfer");
+        if(sessionBusy)throw new IOException("Wait for the profile backup or restore");
         if(args.has("count")) {
             Object value=args.get("count");
             if(!(value instanceof Integer)||((Integer)value)<2||((Integer)value)>5)
@@ -279,7 +279,7 @@ public final class RuntimeManager {
         }catch(Exception e){recordFailure("ferry_diagnostics",e);}
     }
     synchronized JSONObject exportLogs()throws Exception {
-        if(sessionBusy)throw new IOException("Wait for the complete session transfer before exporting logs");
+        if(sessionBusy)throw new IOException("Wait for the profile backup or restore before exporting logs");
         try{AndroidExitDiagnostics.collect(context,work);}catch(Exception e){recordFailure("android_exit_diagnostics",e);}
         // Export still works offline. When available, refresh only the bounded
         // ferry diagnostic snapshot; no settings, credentials or API token.
@@ -380,8 +380,8 @@ public final class RuntimeManager {
             if(alive())throw new IOException("Runtime must be stopped before copying session files");
             target.getParentFile().mkdirs();
             SessionArchive.create(rootfs,work,target,BuildConfig.VERSION_NAME,profiles.current(),sessionProgress("archive"));
-            status="Complete session ZIP ready. Runtime stopped; open runtime to continue.";
-            return new JSONObject().put("file","exports/"+target.getName()).put("message","Complete session created. Save it outside the app. The runtime is stopped.");
+            status="Single Profile Backup ready. Runtime stopped; open runtime to continue.";
+            return new JSONObject().put("file","exports/"+target.getName()).put("message","Single Profile Backup created. Save it outside the app. The runtime is stopped.");
         } catch(Exception e) {
             status="Session backup failed: "+e.getMessage()+(alive()?". See Logs for details.":". Runtime is stopped. Logs are still available; open runtime to continue.");
             recordFailure("session_backup",e);
@@ -441,7 +441,7 @@ public final class RuntimeManager {
         org.json.JSONArray merged=new org.json.JSONArray();for(JSONObject item:SessionPreferences.merge(archived,current,preserved).values())merged.put(item);preferences.setProperty("client_controls",merged.toString());
     }
     private Properties checkedPreferences(File file)throws Exception {
-        if(!Files.isRegularFile(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||file.length()>131072)throw new IOException("Invalid all-world device settings");
+        if(!Files.isRegularFile(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||file.length()>131072)throw new IOException("Invalid All Profile Backup device settings");
         Properties p=new Properties();try(InputStream in=new FileInputStream(file)){p.load(in);}
         org.json.JSONArray values=new org.json.JSONArray(p.getProperty("client_controls","[]"));if(values.length()>1000)throw new IOException("Too many control preferences");
         Set<String> keys=new HashSet<>();
@@ -534,7 +534,7 @@ public final class RuntimeManager {
                 .put("restored_activation",context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).getString("activation",null)).put("recovery_copy",recoveryCopy).put("setup_results",setupResults);
         } catch(Exception e) {
             if(activated){recoveryError="All profiles are restored; follow-up verification or device settings recovery could not finish. Force-stop and reopen the app, then use Check installed setup before starting a server.";sessionRecoveryError=recoveryError;status=recoveryError;throw new IOException(recoveryError,e);}
-            if(AllProfileSwap.pending(context.getFilesDir())){sessionRecoveryError="Interrupted all-world restore requires force-stopping and reopening the app for recovery.";recoveryError=sessionRecoveryError;status=sessionRecoveryError;}
+            if(AllProfileSwap.pending(context.getFilesDir())){sessionRecoveryError="Interrupted All Profile Restore requires force-stopping and reopening the app for recovery.";recoveryError=sessionRecoveryError;status=sessionRecoveryError;}
             throw e;
         } finally {
             if(!activated){profiles.reload();if(!alive())bindProfile(previous);}

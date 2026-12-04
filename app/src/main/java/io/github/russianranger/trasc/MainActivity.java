@@ -326,7 +326,7 @@ public final class MainActivity extends Activity {
                         reply(id,operation.equals("session_cancel")?runtime.cancelSession():runtime.nativeState(),null);return;
                     }
                     lease=runtime.profiles.enter(profile);
-                    if(runtime.sessionBusy&&!operation.equals("native_state")&&!operation.equals("runtime_log")&&!operation.equals("logs")&&!operation.equals("client_native_state"))throw new IOException("A complete session transfer is in progress");
+                    if(runtime.sessionBusy&&!operation.equals("native_state")&&!operation.equals("runtime_log")&&!operation.equals("logs")&&!operation.equals("client_native_state"))throw new IOException("A profile backup or restore is in progress");
                     switch(operation){
                         case "native_state": result=runtime.nativeState();break;
                         case "native_files": result=runtime.browseFiles(args);break;
