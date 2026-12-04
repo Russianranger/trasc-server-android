@@ -22,6 +22,16 @@ class SetupTests(unittest.TestCase):
     def rows(self,engine=None):return {r['id']:r for r in setup.status(engine or self.engine)['rows']}
     def put(self,path,text):
         p=self.engine.work/path;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
+    def test_client_marker_cannot_verify_missing_or_truncated_executable(self):
+        import client_connection
+        from test_client_connection import pe
+        self.put('client/current/trasc-client.json',json.dumps({'imported':True,'executable':'eqgame.exe'}))
+        for raw in [None,b'MZbroken',pe()[:-40]]:
+            if raw is not None:(self.engine.work/'client/current/eqgame.exe').write_bytes(raw)
+            result=setup.scan(self.engine,{'checks':['client_files']})
+            self.assertNotEqual(next(row for row in result['rows'] if row['id']=='client_files')['state'],'verified')
+        (self.engine.work/'client/current/eqgame.exe').write_bytes(pe())
+        self.assertEqual(setup._check(self.engine,'client_files',False,{})['state'],'verified')
     def test_presence_is_not_verification(self):
         self.put('server/bin/world','unverified')
         self.assertEqual(self.rows()['server']['state'],'found')
@@ -90,6 +100,53 @@ class SetupTests(unittest.TestCase):
     def test_corrupt_ledger_does_not_block_runtime(self):
         self.put(setup.LEDGER,'{');setup.initialize(self.engine)
         self.assertFalse(setup.status(self.engine)['ready'])
+    def test_bot_inspection_checks_binary_adapter_and_storage_without_identity_writes(self):
+        import bots, modern_bot_bridge
+        shape={'tables':{'bot_data':'InnoDB'},'column_names':{}}
+        with patch.object(bots,'_schema',return_value=shape), patch.object(bots,'_instance',side_effect=AssertionError('No identity writes')), patch.object(modern_bot_bridge,'_deployed') as deployed, patch.object(modern_bot_bridge,'_database_schema') as schema, patch.object(bots,'storage_status',return_value={'needed':False,'available':True}):
+            self.assertEqual(setup._check(self.engine,'bots',False,{})['state'],'verified')
+            deployed.assert_called_once();schema.assert_called_once();self.engine.mysql.assert_not_called()
+        with patch.object(bots,'_schema',return_value=shape), patch.object(modern_bot_bridge,'_deployed',side_effect=ValueError('wrong helper')):
+            result=setup.scan(self.engine,{'checks':['bots']})
+            self.assertNotEqual(next(r for r in result['rows'] if r['id']=='bots')['state'],'verified')
+    def test_pause_finishes_current_task_and_resume_skips_it(self):
+        p=setup.preview(self.engine,{'tasks':[{'operation':'import_maps','args':{'url':'https://example.test/maps'}}]})
+        self.engine.dispatch.side_effect=lambda op,args:setup.pause(self.engine,{})
+        result=setup.run(self.engine,{'token':p['token'],'confirmed':True})
+        self.assertEqual(result['plan']['state'],'paused');self.assertEqual(result['plan']['completed'],1)
+        resumed=setup.preview(self.engine,{'resume':True})
+        self.assertEqual([step['operation'] for step in resumed['steps']],['setup_scan'])
+        self.assertNotEqual(resumed['token'],p['token'])
+    def test_fresh_custom_plan_uses_pinned_package_after_database_import(self):
+        import matched_release
+        self.engine.config['database_imported']=False
+        order=[]
+        def dispatch(op,args):
+            order.append(op)
+            if op=='import_database':self.engine.config['database_imported']=True
+        def review(engine,args):
+            self.assertTrue(engine.config['database_imported']);order.append('review matched');return {'token':'reviewed','conflicts':[]}
+        self.engine.dispatch.side_effect=dispatch
+        release={'sha256':'a'*64,'version':'0.7.1-beta'}
+        with patch.object(matched_release,'pin',return_value=release),patch.object(matched_release,'preview',side_effect=review),patch.object(matched_release,'apply',side_effect=lambda e,a:order.append('apply matched')),patch.object(setup,'_check',side_effect=lambda e,k,a,args:setup._row(k,'verified','checked')):
+            p=setup.preview(self.engine,{'tasks':[{'operation':'import_database','args':{'selection':'seed'}},{'operation':'setup_matched_install'},{'operation':'prepare_client','args':{'resolution':'1280x720'}}]})
+            self.assertIn('matched Custom release 0.7.1-beta',p['steps'][1]['label'])
+            setup.run(self.engine,{'token':p['token'],'confirmed':True})
+        self.assertEqual(order,['import_database','review matched','apply matched','prepare_client'])
+    def test_matched_conflict_pauses_without_applying(self):
+        import matched_release
+        with patch.object(matched_release,'pin',return_value={'sha256':'a'*64,'version':'tested'}),patch.object(matched_release,'preview',return_value={'token':'x','conflicts':['server/quests/local.lua']}),patch.object(matched_release,'apply') as apply:
+            p=setup.preview(self.engine,{'tasks':[{'operation':'setup_matched_install'}]})
+            with self.assertRaisesRegex(ValueError,'local file conflicts'):setup.run(self.engine,{'token':p['token'],'confirmed':True})
+            apply.assert_not_called();self.assertEqual(setup.load(self.engine)['plan']['state'],'interrupted')
+    def test_custom_package_cannot_enter_other_profile(self):
+        with self.assertRaises(ValueError):setup.preview(self.make('takp'),{'tasks':[{'operation':'setup_matched_install'}]})
+    def test_user_gameplay_confirmation_is_separate_and_invalidated(self):
+        with self.assertRaises(ValueError):setup.confirm_device(self.engine,{'scope':'world_entry'})
+        result=setup.confirm_device(self.engine,{'scope':'world_entry','confirmed':True})
+        self.assertFalse(result['ready']);self.assertEqual(result['device_checks']['world_entry']['state'],'user_confirmed')
+        self.engine.mysql.assert_not_called()
+        setup.invalidate(self.engine,'client_spellbook_apply');self.assertNotIn('device_checks',setup.load(self.engine))
     def test_rules_and_accounts_read_only(self):
         names=['Custom:AbsolutePetLimit','Custom:StarvationDeath','Custom:NPCWeaponModelProcs','Custom:BazaarExileUnauthedClients']
         self.engine.mysql.return_value='ruleset_id\trule_name\trule_value\n'+'\n'.join('1\t'+k+'\t'+v for k,v in zip(names,['9','false','false','false']))

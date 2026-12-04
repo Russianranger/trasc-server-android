@@ -213,7 +213,11 @@ public final class RuntimeManager {
                     results.put(id,new JSONObject().put("state","attention").put("error",error.getMessage()));
                 }finally{if(alive())stop();}
             }
-        }finally{bindProfile(selected);}
+        }finally{
+            // A timed-out shutdown may still own the process. Do not discard
+            // that handle by rebinding while it is alive.
+            if(!alive())bindProfile(selected);
+        }
         return results;
     }
     JSONObject browseFiles(JSONObject args)throws Exception {
@@ -529,7 +533,7 @@ public final class RuntimeManager {
             return new JSONObject().put("message",status).put("source_version",manifest.getProperty("app_version")).put("active_profile",profiles.current()).put("launcher_preferences",launcher)
                 .put("restored_activation",context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).getString("activation",null)).put("recovery_copy",recoveryCopy).put("setup_results",setupResults);
         } catch(Exception e) {
-            if(activated){recoveryError="All worlds are restored; device settings recovery is pending. Force-stop and reopen the app to retry before starting a runtime.";sessionRecoveryError=recoveryError;status=recoveryError;throw new IOException(recoveryError,e);}
+            if(activated){recoveryError="All profiles are restored; follow-up verification or device settings recovery could not finish. Force-stop and reopen the app, then use Check installed setup before starting a server.";sessionRecoveryError=recoveryError;status=recoveryError;throw new IOException(recoveryError,e);}
             if(AllProfileSwap.pending(context.getFilesDir())){sessionRecoveryError="Interrupted all-world restore requires force-stopping and reopening the app for recovery.";recoveryError=sessionRecoveryError;status=sessionRecoveryError;}
             throw e;
         } finally {

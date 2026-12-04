@@ -56,7 +56,7 @@
   if(!s)return {label:'Check readiness',refresh:true};
   const world=activeProfile==='takp'?s.takp:activeProfile==='traditional'?s.traditional:null;
   const deployed=world?!!world.deployment?.deployed_valid:!!s.binaries_ready;
-  if(!s.source||!s.database_imported||!s.maps_ready||!deployed||!s.client?.imported||!c?.installed)return {label:'Continue setup',target:'setup-guide'};
+  if(!s.database_imported||!s.maps_ready||!deployed||!s.client?.imported||!c?.installed)return {label:'Continue setup',target:'setup-guide'};
   if(world&&!world.deployment?.start_allowed&&!s.running)return {label:'Review server readiness',target:activeProfile==='takp'?'takp-checklist':'traditional-checklist'};
   if(!s.running)return {label:'Start server',target:'start-server',activate:true};
   return {label:'Launch client',target:'client-launch',activate:true};

@@ -99,7 +99,7 @@ async function fullInterfaceChecks(browser){
    },{profile,native,fixtures});
    await page.goto('http://127.0.0.1:'+server.address().port+'/');await openTab(page,'setup');
    await page.waitForFunction(profile=>activeProfile===profile&&!polling&&!!lastClientNative,profile);
-   assert.equal(await page.isVisible('#custom-deployment'),profile==='custom','Setup deployment tools stay isolated to '+profile);
+   assert.equal(await page.isVisible('#custom-quest-sync'),profile==='custom','Setup deployment tools stay isolated to '+profile);
    if(profile==='custom'){
     await page.waitForFunction(()=>deploymentModels.quest.data?.source_available===true&&!customDeploymentStatusLoading);
     assert(await page.isEnabled('#quest-scan'),'Normal startup poll enables Custom scanning without a manual refresh');

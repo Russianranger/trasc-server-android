@@ -17,7 +17,7 @@
   for(const panel of document.querySelectorAll('details[data-panel-default]'))panel.open=savedPanel(panel)??(panel.dataset.panelDefault==='true');
  }
  window.refreshCollapsiblePanels=function(){prepareCards();restorePanels();
-  for(const card of document.querySelectorAll('article.card')){
+  for(const card of document.querySelectorAll('article.card,details.card')){
    const summary=card.querySelector('.panel-summary'),tag=card.querySelector('.tag');
    const text=tag?.textContent||card.querySelector('p[role=status]')?.textContent||'';
    if(summary&&summary.textContent!==text.slice(0,140))summary.textContent=text.slice(0,140);
@@ -26,7 +26,7 @@
  function prepareCards(){
   for(const card of document.querySelectorAll('article.card')){
    if(cards.has(card))continue;cards.add(card);
-   card.dataset.persistPanel=card.dataset.persistPanel||card.id||card.querySelector('[id]')?.id||'card-'+[...document.querySelectorAll('article.card')].indexOf(card);
+   card.dataset.persistPanel=card.dataset.persistPanel||card.id||card.querySelector('[id]')?.id||card.querySelector('h3')?.textContent.trim()||'card-'+[...document.querySelectorAll('article.card')].indexOf(card);
    let headings=[...card.children].flatMap(child=>child.tagName==='H3'?[child]:(child.classList.contains('card-heading')||child.classList.contains('section-title'))?[...child.querySelectorAll('h3')]:[]);
    if(!headings.length){const heading=document.createElement('h3');heading.textContent=card.querySelector('#file-path')?'File browser':card.getAttribute('aria-label')||'Settings';card.prepend(heading);headings=[heading];}
    for(const heading of headings){
@@ -41,6 +41,7 @@
   for(const panel of document.querySelectorAll('details')){
    if(details.has(panel))continue;details.add(panel);
    panel.dataset.panelDefault=String(panel.open);
+   if(panel.matches('details.card')){const heading=panel.querySelector(':scope > summary');if(heading&&!heading.querySelector('.panel-summary')){const summary=document.createElement('span');summary.className='panel-summary';heading.append(summary);}}
    const stored=savedPanel(panel);if(stored!==null)panel.open=stored;
    panel.addEventListener('toggle',()=>{savePanel(panel,panel.open);});
   }

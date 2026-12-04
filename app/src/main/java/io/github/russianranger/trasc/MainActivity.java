@@ -217,6 +217,7 @@ public final class MainActivity extends Activity {
         }
         message.append("\n\nIncludes the archived runtime, database, client files and settings where present.\n");
         message.append(replace?"Included components will replace their matching installed components after full archive validation. Recovery copies are retained.":"Replacement is disabled. Existing installed profiles cannot be overwritten.");
+        if(all)message.append("\nShared launcher appearance and archived controller settings are also applied. Settings for omitted profiles are retained.");
         message.append("\n\nFresh setup checks run after restore. Verification results from the backup are discarded.");
         return restoreReview.confirm(runtime.profiles.current(),message.toString());
     }

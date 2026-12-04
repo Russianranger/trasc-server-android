@@ -189,7 +189,7 @@ action('client-directx-offline',async()=>{await api('pick',{kind:'client-directx
 action('spell-test-apply',()=>job('apply_spell_test'));
 action('spell-test-restore',()=>job('restore_spell_test'));
 action('client-prepare',async()=>{await job('prepare_client',{resolution:$('client-resolution').value,fullscreen:$('client-fullscreen').checked});});
-for(const [id,mode] of [['client-desktop','desktop'],['client-launch','client']])action(id,async()=>{
+async function launchEmbeddedClient(mode){
  const profile=activeProfile;
  await api('controller_capture',{active:false});notice('Opening the client display. First-time Wine setup can take a minute…');
  if(profile!==activeProfile)return;
@@ -197,7 +197,8 @@ for(const [id,mode] of [['client-desktop','desktop'],['client-launch','client']]
  await clientRuntimeState();if(profile!==activeProfile)return;
  if(result?.cancelled){notice(result.message||'Client launch cancelled. Your client files are unchanged.');return;}
  await api('client_view');
-});
+}
+for(const [id,mode] of [['client-desktop','desktop'],['client-launch','client']])action(id,()=>launchEmbeddedClient(mode));
 action('client-prefix-repair',async()=>{
  await api('controller_capture',{active:false});notice('Preserving the previous Wine prefix and preparing a fresh Windows environment…');
  await api('client_start',{...launchOptions('desktop'),repair_prefix:true,renderer:'software'});await clientRuntimeState();await api('client_view');

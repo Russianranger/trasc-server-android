@@ -1382,7 +1382,7 @@ class Engine(ManagedContent):
         if op.startswith('setup_'):
             if args.get('__profile', self.profile) != self.profile:
                 raise ValueError('World profile changed. Refresh before continuing.')
-            methods = {'setup_scan':setup_workflow.scan, 'setup_plan':setup_workflow.preview, 'setup_run':setup_workflow.run}
+            methods = {'setup_scan':setup_workflow.scan, 'setup_plan':setup_workflow.preview, 'setup_run':setup_workflow.run, 'setup_pause':setup_workflow.pause, 'setup_confirm':setup_workflow.confirm_device}
             if op == 'setup_status': return setup_workflow.status(self)
             if op not in methods: raise ValueError('Unknown setup operation')
             return methods[op](self,args)
@@ -1502,7 +1502,7 @@ def serve(work, port, token, profile='custom'):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','setup_status','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:
