@@ -15,7 +15,7 @@ async function openTab(page, name) {
  assert(areas[name], 'Known launcher section: '+name);
  await page.locator('.primary-nav [data-area="'+areas[name]+'"]').click();
  if(name!=='play')await page.locator('.secondary-nav [data-tab="'+name+'"]').click();
- if(name==='setup')await openDetails(page,'#setup-tools');
+ if(name==='setup'){for(const group of ['runtime','imports','server','client','account','final'])await openDetails(page,'#setup-group-'+group);await openDetails(page,'#setup-advanced-build');await openDetails(page,'#setup-tools');}
  if(name==='build')await openDetails(page,'#build-tools');
 }
 async function openClientOptions(page) {

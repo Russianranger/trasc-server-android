@@ -78,7 +78,7 @@ final class AllProfileSwap {
         File global=new File(staging,"global");Files.createDirectories(global.toPath());
         Properties selection=new Properties();selection.setProperty("active",selected);
         try(FileOutputStream out=new FileOutputStream(new File(global,"world-profile.properties"))){selection.store(out,"Selected restored world");out.getFD().sync();}
-        if(!new File(global,"preferences.properties").isFile())throw new IOException("All-world backup is missing device settings");
+        if(!new File(global,"preferences.properties").isFile())throw new IOException("All Profile Backup is missing device settings");
         Properties journal=new Properties();journal.setProperty("format","2");journal.setProperty("phase","activating");journal.setProperty("components",String.join(",",included));String recovery=UUID.randomUUID().toString();journal.setProperty("recovery",recovery);
         for(int i=0;i<parts.size();i++) {
             String part=parts.get(i);File current=live(base,part),next=new File(staging,part.startsWith("global/")?part:"worlds/"+part);

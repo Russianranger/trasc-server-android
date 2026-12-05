@@ -64,7 +64,7 @@ class SpellComparisonTests(unittest.TestCase):
         with patch.object(self.engine, 'ensure_db'), patch.object(self.engine, 'write_config'), \
              patch.object(self.engine, 'run', side_effect=exporter), patch.object(self.engine, 'mysql') as mysql:
             result = self.engine.dispatch(op, {})
-            mysql.assert_not_called()
+            self.assertTrue(all(call.args[0].startswith('CHECKSUM TABLE ') for call in mysql.call_args_list), 'Export inspection must never mutate SQL')
             return result
 
     def test_client_replacement_blocked_while_active(self):

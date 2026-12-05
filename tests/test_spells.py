@@ -155,7 +155,7 @@ else:
             with patch.object(engine, 'ensure_db'), patch.object(engine, 'write_config'), \
                  patch.object(engine, 'run', side_effect=exporter), patch.object(engine, 'mysql') as mysql:
                 result = engine.prepare_client({'resolution':'1280x720', 'fullscreen':True})
-                mysql.assert_not_called()
+                self.assertTrue(all(call.args[0].startswith('CHECKSUM TABLE ') for call in mysql.call_args_list), 'Export inspection must never mutate SQL')
             expected = source
             for relative in ('spells_us.txt', 'Resources/spells_us.txt'):
                 self.assertEqual((client/relative).read_bytes(), expected)

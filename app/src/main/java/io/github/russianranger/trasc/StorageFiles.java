@@ -300,7 +300,7 @@ final class StorageFiles {
         }
         void controls(MessageDigest digest)throws IOException {
             // The outer session journal belongs to this profile and may replace the whole workspace.
-            if(Files.exists(store.root.getParent().resolve("session-swap.properties"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Finish complete session recovery before deleting files");
+            if(Files.exists(store.root.getParent().resolve("session-swap.properties"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Finish profile restore recovery before deleting files");
             for(String name:new String[]{"content-quests.json","content-plugins.json","content-lua_modules.json","content-assets.json","ferry-change.json"})
                 if(store.exists("run/"+name))throw new IOException("Finish recovery of run/"+name+" before deleting files");
             for(String zone:new String[]{"backups/nektulos","backups/client-spell-test"}) {

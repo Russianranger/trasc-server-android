@@ -1,0 +1,586 @@
+"""Durable, profile-local setup evidence and reviewed, resumable work.
+
+Inspection never imports a seed, migrates SQL, resets rules, creates accounts,
+or installs bots. File presence is deliberately different from verification.
+Long operations run in Engine's worker, independent of the WebView lifecycle.
+"""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import time
+import threading
+import subprocess
+
+import custom_deployment as dep
+import update_checklist as checklist
+
+LOCK = threading.RLock()
+LEDGER = 'setup-progress.json'
+CHECKS = {
+    'server': ('server', 'Server binaries', 'matched-update-check'),
+    'database': ('imports', 'Database schema', 'database-deployment'),
+    'maps': ('imports', 'World maps', 'maps-git'),
+    'scripts': ('server', 'Quests, plugins and opcodes', 'quest-scan'),
+    'client_files': ('imports', 'Owned client files', 'client-import'),
+    'client_data': ('client', 'Generated client data', 'client-prepare'),
+    'compatibility': ('client', 'Client/server compatibility', 'client-spellbook-check'),
+    'connection': ('client', 'Local connection settings', 'client-connection-reload'),
+    'account': ('account', 'Local login account', 'takp-create-account'),
+    'bots': ('server', 'Offline companion support', 'bots'),
+    'rules': ('server', 'Saved gameplay rules', 'gameplay'),
+}
+ALL = set(CHECKS)
+MUTATIONS = {
+    'import_source': {'scripts'}, 'source_update_apply': {'scripts'},
+    'build': set(), 'build_update': set(),
+    'deploy': {'server','scripts','database','client_data','compatibility','bots','rules','connection'},
+    'deploy_update': {'server','scripts','database','client_data','compatibility','bots','rules','connection'},
+    'matched_release_apply': ALL - {'maps','client_files','account'},
+    'setup_matched_install': ALL - {'maps','client_files','account'},
+    'import_database': {'database','client_data','account','rules','bots'},
+    'restore_database': {'database','client_data','account','rules','bots'},
+    'import_maps': {'maps'}, 'fix_nektulos': {'maps'}, 'revert_nektulos': {'maps'},
+    'import_client_zip': {'client_files','client_data','compatibility','connection'},
+    'prepare_client': {'client_files','client_data','connection'},
+    'export_client': {'client_data'}, 'client_dll_deploy': {'compatibility'},
+    'client_spellbook_apply': {'compatibility','client_files'},
+    'client_spellbook_restore': {'compatibility','client_files'},
+    'client_4gb_apply': {'client_files','compatibility'},
+    'client_4gb_restore': {'client_files','compatibility'},
+    'client_host_save': {'connection'}, 'client_host_restore': {'connection'},
+    'quest_sync_apply': {'scripts'}, 'import_content': {'scripts','maps'},
+    'save_gameplay': {'rules'}, 'era_apply': {'rules','client_data'},
+    'era_restore': {'rules','client_data'}, 'network': {'connection'},
+    'takp_setup': {'scripts','maps'}, 'takp_initialize_database': {'database','bots','account'},
+    'takp_create_account': {'account'}, 'bots_storage_enable': {'bots'},
+    'player_restore': {'account','bots'}, 'sql': {'database','client_data','rules','bots','account'},
+    'spire_apply': {'client_data'}, 'edit_file': ALL,
+    'rollback': {'server','scripts','database','compatibility','bots'},
+    'lon_data_apply': {'scripts'},
+    'stop': {'database','rules','bots'},
+}
+WATCHES = {
+    'server': ['server/bin/build-info.json','server/bin/world','server/bin/zone','logs/matched-release.json'],
+    'database': ['server/bin/build-info.json','logs/matched-release.json'],
+    'maps': ['maps/.trasc-maps-import.json','maps/.trasc-takp-content.json','run/maps-import-pending.json'],
+    'scripts': ['logs/matched-release.json','sources/current/trasc-source.json','server/eqemu_config.json'],
+    'client_files': ['client/current/eqgame.exe'],
+    'client_data': ['logs/client-data-sync.json','client/current/spells_us.txt','client/current/dbstr_us.txt',
+                    'client/current/SkillCaps.txt','client/current/BaseData.txt','client/current/Resources/spells_us.txt',
+                    'client/current/Resources/dbstr_us.txt','client/current/Resources/SkillCaps.txt','client/current/Resources/BaseData.txt'],
+    'compatibility': ['client/current/eqgame.exe','client/current/dinput8.dll','logs/client-dll-deploy.json','server/bin/world'],
+    'connection': ['client/current/eqhost.txt','server/eqemu_config.json'],
+    'account': ['server/login.json'], 'bots': ['server/bin/build-info.json'], 'rules': [],
+}
+
+
+def _read(engine, relative, fallback=None):
+    path = dep.confined(engine, engine.work / relative)
+    if not path.exists():
+        return copy.deepcopy(fallback)
+    if not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError('Invalid setup evidence: ' + relative)
+    return json.loads(path.read_text())
+
+
+def _epoch(engine):
+    return engine.config.get('setup_restore_epoch', engine.config.get('bot_database_epoch', 'installed'))
+
+
+def _new(engine):
+    return {'format': 1, 'profile': engine.profile, 'epoch': _epoch(engine), 'rows': {},
+            'events': [], 'revision': 0, 'origin': 'restored' if engine.config.get('setup_restored_at') else 'installed',
+            'restored_at': engine.config.get('setup_restored_at'), 'plan': None}
+
+
+def load(engine):
+    record = _read(engine, LEDGER, {})
+    if not isinstance(record, dict) or record.get('format') != 1 or record.get('profile') != engine.profile or record.get('epoch') != _epoch(engine):
+        return _new(engine)
+    if not isinstance(record.get('rows'), dict) or not isinstance(record.get('events'), list):
+        raise ValueError('Invalid setup progress; run a new setup check')
+    return record
+
+
+def _save(engine, record):
+    record['revision'] = record.get('revision', 0) + 1
+    dep.atomic(engine, engine.work / LEDGER, record)
+
+
+def _event(record, text, state='complete'):
+    record['events'] = (record.get('events', []) + [{'at': time.time(), 'text': text, 'state': state}])[-40:]
+
+
+def initialize(engine):
+    with LOCK:
+        try:
+            record = load(engine)
+        except (ValueError, OSError, TypeError):
+            record = _new(engine)
+            _event(record, 'Saved verification could not be read. Run a fresh setup check.', 'attention')
+            _save(engine, record)
+        plan = record.get('plan') or {}
+        if record.get('checking') or plan.get('state') == 'running':
+            record['checking'] = False
+            if record.get('plan'):
+                record['plan']['state'] = 'interrupted'
+            for row in record['rows'].values():
+                if row['state'] == 'verifying':
+                    row.update(state='stale', detail='Check interrupted. Check again before continuing.')
+            _event(record, 'Interrupted work retained. Review remaining tasks before resuming.', 'attention')
+            _save(engine, record)
+
+
+def _signature(engine, key):
+    values = []
+    for relative in WATCHES[key]:
+        path = dep.confined(engine, engine.work / relative)
+        if relative.startswith('client/') and not path.exists() and path.parent.is_dir():
+            candidates=[item for item in path.parent.iterdir() if item.name.casefold()==path.name.casefold()]
+            if len(candidates)==1:path=dep.confined(engine,candidates[0])
+        try:
+            info = path.stat()
+            values.append([relative, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+        except FileNotFoundError:
+            values.append([relative, None])
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()
+
+
+def _row(key, state, detail, **more):
+    group, label, target = CHECKS[key]
+    result = dict(id=key, group=group, label=label, target=target, state=state, detail=detail)
+    result.update(more)
+    return result
+
+
+def status(engine):
+    with LOCK:
+        try:
+            record = load(engine)
+            for key, row in record['rows'].items():
+                if key in CHECKS and row['state'] == 'verified' and row.get('signature') != _signature(engine, key):
+                    row.update(state='stale', detail='A relevant file changed after verification. Run Check installed setup.')
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            record = _new(engine)
+            record['error'] = str(error)
+        record['rows'] = [record['rows'].get(key, _row(key, 'found' if _detected(engine, key) else 'pending',
+            'Found on this device; not verified yet.' if _detected(engine, key) else 'Not configured or not yet checked.')) for key in CHECKS]
+        record['verified'] = sum(row['state'] == 'verified' for row in record['rows'])
+        record['required'] = len(record['rows'])
+        record['ready'] = all(row['state'] in ('verified','optional') for row in record['rows'])
+        record['device_check'] = 'World entry and companion summoning require an in-game check.'
+        return record
+
+
+def _detected(engine, key):
+    paths = {'server':'server/bin/world','database':'database/mysql','maps':'maps',
+             'scripts':'server/quests','client_files':'client/current/trasc-client.json',
+             'client_data':'logs/client-data-sync.json','compatibility':'client/current/eqgame.exe',
+             'connection':'client/current/eqhost.txt','account':'database/mysql','bots':'server/bin/world','rules':'database/mysql'}
+    return (engine.work / paths[key]).exists()
+
+
+def affected(operation, args=None):
+    if operation == 'sql' and not (args or {}).get('write'):
+        return set()
+    return MUTATIONS.get(operation, set())
+
+
+def invalidate(engine, operation, args=None):
+    keys = affected(operation, args)
+    if not keys:
+        return
+    with LOCK:
+        record = load(engine)
+        for key in keys:
+            previous = record['rows'].get(key)
+            if previous:
+                previous.update(state='stale', detail='Work is changing this component; verification will follow.')
+        record.pop('device_checks', None)
+        record['plan'] = None if not record.get('plan') or record['plan'].get('state') != 'running' else record['plan']
+        _event(record, operation.replace('_',' ') + ' started', 'running')
+        _save(engine, record)
+
+
+def operation_finished(engine, operation, args=None, error=None):
+    keys = affected(operation, args)
+    if not keys:
+        return
+    with LOCK:
+        record = load(engine)
+        _event(record, operation.replace('_',' ') + (' failed: ' + str(error) if error else ' completed'), 'attention' if error else 'complete')
+        _save(engine, record)
+    if not error:
+        scan(engine, {'checks': sorted(keys), 'allow_database_start': False}, automatic=True)
+
+
+def _database_ready(engine, allow_start):
+    if not engine.config.get('database_imported'):
+        raise ValueError('Choose the database for a fresh installation. Existing databases are never replaced by a check.')
+    if engine.server_running():
+        raise ValueError('Stop the server for a consistent database and companion check. The game has not been stopped.')
+    if not getattr(engine, 'db', None) or engine.db.poll() is not None:
+        if not allow_start:
+            raise ValueError('Open the existing database with Check installed setup to verify this task.')
+        engine.ensure_db(existing_only=True)
+
+
+def client_fingerprint(engine):
+    """Read database content relevant to the exporter, not changing player rows."""
+    names = ['spells_new','skill_caps'] if engine.profile == 'takp' else ['spells_new','skill_caps','base_data','db_str']
+    lines = engine.mysql('CHECKSUM TABLE ' + ','.join('`'+n+'`' for n in names) + ' EXTENDED;', timeout=180).splitlines()[1:]
+    values = [line.split('\t') for line in lines]
+    if len(values) != len(names) or any(len(v) != 2 or not v[1].isdigit() for v in values):
+        raise ValueError('Database export inputs could not be fingerprinted')
+    return hashlib.sha256(json.dumps([engine.profile, engine.config.get('database'), _epoch(engine), values]).encode()).hexdigest()
+
+
+def export_fingerprint(engine):
+    try:
+        if engine.server_running():
+            return None
+        return client_fingerprint(engine)
+    except (OSError, ValueError, AttributeError, KeyError, subprocess.TimeoutExpired):
+        return None  # Older databases remain usable; an unknown result is never green.
+
+
+def _matched(engine):
+    receipt = _read(engine, 'logs/matched-release.json', {})
+    if not isinstance(receipt, dict) or not isinstance(receipt.get('installed'), dict) or not receipt['installed']:
+        return None
+    return receipt
+
+
+def _matched_files(engine, key):
+    receipt = _matched(engine)
+    if not receipt:
+        return None
+    count = 0
+    for relative, digest in receipt['installed'].items():
+        binary = relative.startswith('server/bin/')
+        client = relative.startswith('client/')
+        if (key == 'server' and not binary) or (key == 'scripts' and (binary or client)):
+            continue
+        engine.check_cancel()
+        path = dep.confined(engine, engine.work / relative)
+        if not re.fullmatch('[0-9a-f]{64}', str(digest)) or not path.is_file() or dep.digest(path, engine.check_cancel) != digest:
+            return _row(key, 'attention', 'Installed file differs from the matched release: '+relative+'. Review local edits before replacing it.')
+        count += 1
+    if not count:
+        raise ValueError('No complete installed-file inventory is available')
+    return _row(key, 'verified', str(count)+' files match the installed release '+str(receipt.get('source_commit',''))[:12]+'.', release=receipt.get('source_commit'))
+
+
+def _check(engine, key, allow_start, args):
+    if key == 'server':
+        matched = _matched_files(engine, key) if engine.profile == 'custom' else None
+        if matched:
+            return matched
+        info = _read(engine, 'server/bin/build-info.json', {})
+        source = {'tree_sha256': info.get('source_tree_sha256', info.get('input_sha256')), 'revision': (info.get('source') or {}).get('commit')}
+        result = checklist._build(engine, 'server/bin', source)
+        return _row(key, 'verified' if result['state'] == 'current' else 'attention', result['detail'], release=result.get('revision'))
+    if key == 'maps':
+        result = checklist._maps(engine)
+        return _row(key, 'verified' if result['state'] == 'current' else 'attention' if result['state'] == 'attention' else 'found', result['detail'], target=result['action']['target'])
+    if key == 'scripts':
+        matched = _matched_files(engine, key) if engine.profile == 'custom' else None
+        if matched:
+            return matched
+        values = checklist._custom_scripts(engine) if engine.profile == 'custom' else checklist._independent_content(engine)
+        values.append(checklist._assets(engine))
+        passed = all(row['state'] in ('current','not_applicable') for row in values)
+        return _row(key, 'verified' if passed else 'attention', 'Scripts and opcode files match their recorded source.' if passed else ' '.join(row['label']+': '+row['detail'] for row in values if row['state'] not in ('current','not_applicable')))
+    if key == 'client_files':
+        import client_connection
+        client, executable, identity = client_connection.local(engine)
+        client_connection.pe_info(client_connection.read(client_connection.lookup(client, executable), client_connection.MAX_EXE))
+        return _row(key, 'verified', 'Imported executable is a complete x86 PE application in: '+str(client.relative_to(engine.work))+'. Data and DLL compatibility are checked separately.')
+    if key == 'compatibility':
+        result = checklist._compatibility(engine, args)
+        if engine.profile != 'custom':
+            from client_connection import status as connection_status
+            engine._local_client()
+            if engine.profile == 'takp':
+                import takp_client
+                client = engine._local_client()
+                for name, digest in takp_client.PATCHES.items():
+                    if dep.digest(client / name, engine.check_cancel) != digest:
+                        raise ValueError('Prepare the client to install the matched TAKP helper: '+name)
+                return _row(key, 'verified', 'TAKP helpers match the bundled client dependencies. Confirm first login on device.')
+            return _row(key, 'optional', 'Traditional client compatibility is confirmed at first login; local generated files are checked separately.', target='client-connection-reload')
+        return _row(key, 'verified' if result['state'] == 'current' else 'attention', result['detail'])
+    if key == 'connection':
+        from client_connection import status as connection_status
+        value = connection_status(engine, {})
+        host = value.get('host', {})
+        if not host.get('exists') or host.get('warning') or not host.get('can_save'):
+            return _row(key, 'attention', host.get('warning') or 'Review the local login address and port in this panel.')
+        expected_port = engine.config.get('login_port',6000 if engine.profile=='takp' else 5999)
+        if host.get('host') not in ('127.0.0.1','localhost','::1') or host.get('port') != expected_port:
+            return _row(key,'attention','Client points to '+str(host.get('host'))+':'+str(host.get('port'))+'. Review it for this local server; the address was not changed.')
+        return _row(key, 'verified', 'Client targets the local login endpoint. Live login is confirmed at launch.')
+    _database_ready(engine, allow_start)
+    if key == 'client_data':
+        result = checklist._client_data(engine, {})
+        if not result.get('local_export_matches'):
+            return _row(key, 'attention', result['detail'])
+        receipt = _read(engine, 'logs/client-data-sync.json', {})
+        if receipt.get('database_fingerprint') != client_fingerprint(engine):
+            return _row(key, 'attention', 'Refresh generated client data to match the current database. Existing runtime, world and account are retained.')
+        return _row(key, 'verified', 'Exported files match the current database fingerprint and every required client location.')
+    if key == 'database':
+        required = {'account','character_data','rule_values','rule_sets','variables'}
+        tables = set(engine.mysql('SHOW TABLES;').splitlines()[1:])
+        if required - tables:
+            raise ValueError('Database is missing required tables: '+', '.join(sorted(required-tables)))
+        if engine.profile == 'custom':
+            receipt = _matched(engine)
+            if not receipt:
+                return _row(key, 'found', 'Database tables are readable. Review migrations against the installed server before declaring them verified.')
+            package = _read(engine, 'builds/matched-'+str(receipt.get('release_sha256',''))[:16]+'/release.json', {})
+            expected = receipt.get('database_versions', package.get('database_versions'))
+            actual = engine.mysql('SELECT version,bots_version,custom_version FROM db_version;').splitlines()[1:]
+            if not expected or actual != ['\t'.join(map(str,expected))]:
+                return _row(key, 'attention', 'Database versions do not match the installed matched-release evidence. Review the matched update; this check runs no migrations.')
+            return _row(key, 'verified', 'Database and bot migration versions match the installed release: '+', '.join(map(str,expected))+'.')
+        if engine.profile == 'takp':
+            versions = engine.mysql('SELECT version FROM takp_bot_schema ORDER BY version;').splitlines()[1:]
+            if versions != list(map(str, range(1,12))):
+                raise ValueError('TAKP bot migrations 001–011 are incomplete')
+        return _row(key, 'verified', 'Required profile tables are readable'+(' and all 11 TAKP bot migrations are installed.' if engine.profile=='takp' else '. Server-specific migration checks remain enforced at startup.'))
+    if key == 'account':
+        table = 'tblLoginServerAccounts' if engine.profile=='takp' else 'account'
+        values = engine.mysql('SELECT COUNT(*) FROM '+table+';').splitlines()[1:]
+        if len(values)!=1 or not values[0].isdigit():
+            raise ValueError('Cannot inspect local account availability')
+        count = int(values[0])
+        if count:
+            return _row(key, 'verified', str(count)+' existing account(s) retained. No account was recreated.', target='takp-create-account' if engine.profile=='takp' else 'server')
+        if engine.profile != 'takp':
+            config = _read(engine, 'server/login.json', {})
+            if config.get('account',{}).get('auto_create_accounts') is True:
+                return _row(key, 'verified', 'Local login is configured to create your account at first login. Existing accounts are retained.', target='server')
+        return _row(key, 'input', 'Create a local account in this step before first login.')
+    if key == 'bots':
+        import bots
+        shape = bots._schema(engine)  # Read-only: do not call context(), which initializes identity tables.
+        deployment = _read(engine, 'server/bin/build-info.json', {})
+        if engine.profile == 'takp':
+            import takp_build
+            takp_build.record(engine, 'server/bin')
+        else:
+            context = dict(engine=engine, profile=engine.profile, shape=shape, deployment=deployment)
+            bridge = bots._modern_bridge(context)
+            bridge._deployed(engine, context)  # Exact helper ABI and installed zone hash; no game process.
+            bridge._database_schema(context)
+            storage = bots.storage_status(context)
+            if storage.get('needed') or not storage.get('available'):
+                return _row(key, 'attention', storage.get('reason') or 'Review and enable transactional companion storage here; existing companions are retained.')
+        return _row(key, 'verified', 'Offline companion schema checked; existing roster retained. Create and summon in-game to confirm gameplay.', tables=len(shape['tables']))
+    if key == 'rules':
+        if engine.profile != 'custom':
+            count = engine.mysql('SELECT COUNT(*) FROM rule_values;').splitlines()[1:]
+            return _row(key, 'verified', 'Saved profile rules are readable and retained.', values=count)
+        names = ['Custom:AbsolutePetLimit','Custom:StarvationDeath','Custom:NPCWeaponModelProcs','Custom:BazaarExileUnauthedClients']
+        # Show the stored values, never replace them with UI defaults.
+        result = engine.mysql("SELECT ruleset_id,rule_name,rule_value FROM rule_values WHERE rule_name IN ("+','.join("'"+n+"'" for n in names)+') ORDER BY ruleset_id,rule_name;')
+        values = [line.split('\t') for line in result.splitlines()[1:]]
+        if any(len(value)!=3 for value in values) or set(names)-{value[1] for value in values}:
+            return _row(key,'found','Some preferred rules have no stored value. Review the active ruleset; no defaults were written.',values=values)
+        return _row(key, 'verified', 'Saved gameplay rules inspected. Inspection has not changed any rule.', values=values)
+    raise ValueError('Unknown setup check')
+
+
+def scan(engine, args=None, automatic=False):
+    args = args or {}
+    if args.get('__profile', engine.profile) != engine.profile:
+        raise ValueError('Profile changed. Reopen setup.')
+    keys = args.get('checks', list(CHECKS))
+    if not isinstance(keys, list) or not keys or set(keys)-ALL:
+        raise ValueError('Invalid setup checks')
+    if not isinstance(args.get('allow_database_start', False), bool):
+        raise ValueError('Invalid database check option')
+    with LOCK:
+        record = load(engine)
+        record['checking'] = True
+        _save(engine, record)
+    try:
+        for key in keys:
+            engine.check_cancel()
+            with LOCK:
+                record = load(engine)
+                record['rows'][key] = _row(key, 'verifying', 'Checking the installed component…')
+                _save(engine, record)
+            if getattr(engine, 'current_job', None) is not None:
+                engine.current_job['progress'] = {'message': 'Verifying '+CHECKS[key][1]}
+            try:
+                row = _check(engine, key, args.get('allow_database_start', False), args)
+            except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError, subprocess.TimeoutExpired) as error:
+                engine.check_cancel()
+                row = _row(key, 'attention' if _detected(engine,key) else 'input', str(error))
+            row.update(checked_at=time.time(), signature=_signature(engine, key))
+            with LOCK:
+                record = load(engine)
+                record['rows'][key] = row
+                _event(record, row['label']+': '+('verified' if row['state']=='verified' else row['detail']), row['state'])
+                _save(engine, record)
+    finally:
+        with LOCK:
+            record = load(engine)
+            record.update(checking=False, checked_at=time.time())
+            _save(engine, record)
+    return status(engine)
+
+
+def preview(engine, args):
+    """Prepare a concrete, bounded plan. Imports/overwrites require their own inputs."""
+    if engine.server_running():
+        raise ValueError('Stop the server before preparing setup work. No session was stopped.')
+    record = status(engine)
+    rows = {r['id']:r for r in record['rows']}
+    steps = []
+    requests = args.get('tasks', [])
+    allowed = {'import_source','import_maps','import_database','import_client_zip','build','deploy','prepare_client','takp_setup','takp_initialize_database','setup_matched_install'}
+    if not isinstance(requests, list) or len(requests)>9:
+        raise ValueError('Invalid setup task list')
+    seen = set()
+    for request in requests:
+        if not isinstance(request,dict) or request.get('operation') not in allowed or request['operation'] in seen:
+            raise ValueError('Invalid or repeated setup task')
+        operation = request['operation']; values = request.get('args', {})
+        if not isinstance(values,dict) or values.get('replace') or values.get('__profile',engine.profile)!=engine.profile:
+            raise ValueError('Replacement requires the component’s separate review')
+        seen.add(operation)
+        # Fresh setup never overwrites detected inputs, even if the UI is stale.
+        present = {'import_source': (engine.work/'sources/current').exists(),
+                   'import_maps': (engine.work/'maps').exists(),
+                   'import_database': bool(engine.config.get('database_imported')),
+                   'takp_initialize_database': bool(engine.config.get('database_imported')),
+                   'import_client_zip': bool(engine._local_client(required=False)),
+                   'build': (engine.work/'server/bin/world').exists(),
+                   'deploy': (engine.work/'server/bin/world').exists(),
+                   'takp_setup': (engine.work/'sources/current').exists()}
+        if present.get(operation):
+            continue
+        if operation == 'build' and (engine.work/'server/bin.staged/build-info.json').is_file():
+            continue
+        if operation == 'setup_matched_install':
+            if engine.profile != 'custom': raise ValueError('The matched Custom package cannot be used for this profile')
+            import matched_release
+            release = matched_release.pin()
+            values = {'release_sha256':release['sha256'], 'version':release['version']}
+        steps.append({'operation':operation,'args':copy.deepcopy(values),'label':('Install matched Custom release '+values['version']+'; preserve rules and companions' if operation=='setup_matched_install' else operation.replace('_',' ').capitalize())+(' · '+str(values.get('url') or values.get('selection') or values.get('file')) if any(values.get(k) for k in ('url','selection','file')) else '')})
+    if engine.config.get('database_imported') and engine._local_client(required=False) and (engine.work/'server/bin/export_client_files').is_file():
+        if rows['client_data']['state'] != 'verified' and 'prepare_client' not in seen:
+            steps.append({'operation':'export_client','args':{},'label':'Refresh generated client data from the current database'})
+    token = args.get('matched_token')
+    if token:
+        if engine.profile != 'custom' or not re.fullmatch('[0-9a-f]{32}',str(token)):
+            raise ValueError('Review this profile’s matched update first')
+        review = _read(engine, 'backups/matched-update/preview.json', {})
+        pending = _read(engine, 'backups/matched-update/pending.json', {})
+        if token not in (review.get('token'), pending.get('token')):
+            raise ValueError('Matched review expired. Review the update again.')
+        if requests:
+            raise ValueError('Finish first-install inputs before applying a matched update')
+        steps.insert(0, {'operation':'matched_release_apply','args':{'token':token,'confirmed':True},'label':'Install the reviewed matched release, migrate with saved rules retained, and verify companion support'})
+        steps = [step for step in steps if step['operation'] != 'export_client']
+    if args.get('resume') is True:
+        previous=record.get('plan') or {}
+        if previous.get('state') not in ('paused','interrupted'):
+            raise ValueError('No paused setup plan is available; review the current installation')
+        steps=copy.deepcopy(previous.get('steps',[])[previous.get('completed',0):])
+    if not steps or steps[-1]['operation'] != 'setup_scan':
+        steps.append({'operation':'setup_scan','args':{'allow_database_start':True},'label':'Verify the current installation and retain each result'})
+    plan = {'token':secrets.token_hex(16),'profile':engine.profile,'epoch':_epoch(engine),
+            'created_at':time.time(),'state':'reviewed','steps':steps,'completed':0,
+            'signature':{key:_signature(engine,key) for key in CHECKS},
+            'message':'Existing database, accounts and gameplay choices are retained. Only the listed tasks will run.'}
+    with LOCK:
+        saved = load(engine)
+        saved['plan'] = plan
+        _save(engine, saved)
+    return plan
+
+
+def run(engine, args):
+    if args.get('confirmed') is not True:
+        raise ValueError('Review the setup plan before continuing')
+    with LOCK:
+        record = load(engine)
+        plan = record.get('plan')
+        if not isinstance(plan,dict) or plan.get('token') != args.get('token') or plan.get('state') != 'reviewed' or plan.get('epoch') != _epoch(engine):
+            raise ValueError('This setup plan expired or already ran. Review remaining work again.')
+        if any(plan['signature'].get(key) != _signature(engine,key) for key in CHECKS):
+            raise ValueError('Installation changed after review. Review remaining tasks again.')
+        plan['state']='running'
+        _save(engine,record)
+    try:
+        for index, step in enumerate(plan['steps']):
+            with LOCK:
+                record=load(engine)
+                if record['plan'].get('pause_requested'):
+                    record['plan']['state']='paused'
+                    _event(record,'Paused after the completed task. Review remaining work to resume.','paused')
+                    _save(engine,record)
+                    return dict(status(engine),message='Paused safely. Completed tasks are retained; review the remaining tasks to resume.')
+            engine.check_cancel()
+            if engine.server_running():
+                raise ValueError('Server started while preparing setup. Stop it before resuming.')
+            if engine.current_job is not None:
+                engine.current_job['progress']={'message':step['label']}
+            invalidate(engine, step['operation'], step['args'])
+            if step['operation']=='setup_matched_install':
+                import matched_release
+                if matched_release.pin()['sha256'] != step['args']['release_sha256']:
+                    raise ValueError('Matched package changed after review. Review the plan again.')
+                reviewed=matched_release.preview(engine,{})
+                if reviewed.get('conflicts'):
+                    raise ValueError('Matched package has local file conflicts. Review the matched update in this step: '+', '.join(reviewed['conflicts'][:12]))
+                result=matched_release.apply(engine,{'token':reviewed['token'],'confirmed':True})
+            else:
+                result = scan(engine, step['args']) if step['operation']=='setup_scan' else engine.dispatch(step['operation'],step['args'])
+            with LOCK:
+                record=load(engine)
+                record['plan']['completed']=index+1
+                _event(record,step['label']+' completed')
+                _save(engine,record)
+        with LOCK:
+            record=load(engine)
+            record['plan']['state']='complete' if status(engine)['ready'] else 'needs_attention'
+            _save(engine,record)
+        return dict(status(engine), message='Listed setup tasks completed and checked. Review any remaining needs on this page.')
+    except Exception as error:
+        with LOCK:
+            record=load(engine)
+            if record.get('plan'):
+                record['plan'].update(state='interrupted',error=str(error))
+            _event(record,'Setup paused: '+str(error),'attention')
+            _save(engine,record)
+        raise
+
+
+def pause(engine,args):
+    with LOCK:
+        record=load(engine)
+        if (record.get('plan') or {}).get('state')!='running':
+            raise ValueError('No setup plan is running')
+        record['plan']['pause_requested']=True
+        _save(engine,record)
+    return {'message':'Pause requested. The current task will finish its safe checkpoint first.'}
+
+
+def confirm_device(engine,args):
+    scope=args.get('scope')
+    if args.get('confirmed') is not True or scope not in ('world_entry','companion_summon'):
+        raise ValueError('Explicitly confirm the device test you completed')
+    with LOCK:
+        record=load(engine)
+        record.setdefault('device_checks',{})[scope]={'at':time.time(),'state':'user_confirmed'}
+        _event(record,'User confirmed '+scope.replace('_',' '),'user_confirmed')
+        _save(engine,record)
+    return status(engine)

@@ -78,7 +78,7 @@ final class SessionArchive {
         Files.setPosixFilePermissions(path,set);
     }
     static void checkSpace(File destination,long needed)throws IOException {
-        if(needed<0||needed>destination.getUsableSpace()-RESERVE)throw new IOException("Not enough storage for the complete session. Free space and retry.");
+        if(needed<0||needed>destination.getUsableSpace()-RESERVE)throw new IOException("Not enough storage for the profile backup. Free space and retry.");
     }
     /** Delete owned staging/rollback trees without following guest links; read-only archive modes are valid. */
     static void removeTree(File file)throws IOException {
@@ -106,9 +106,9 @@ final class SessionArchive {
         WorldProfiles.valid(profile);
         try(ZipFile zip=openArchive(archive)) {
             ZipEntry entry=zip.getEntry(MANIFEST);
-            if(entry==null||entry.getSize()>16384)throw new IOException("This ZIP is not a supported TRASC complete session");
+            if(entry==null||entry.getSize()>16384)throw new IOException("This ZIP is not a supported TRASC profile backup");
             Properties info=new Properties();try(InputStream in=bounded(zip.getInputStream(entry),16384)){info.load(in);}
-            if(allProfiles(info))throw new IOException("Use Restore all worlds for this complete all-world backup");
+            if(allProfiles(info))throw new IOException("Use All Profile Restore for this All Profile Backup");
             if(!profile.equals(info.getProperty("profile","custom")))
                 throw new IOException("This backup belongs to a different world profile. Switch to that profile before restoring.");
         }
@@ -163,7 +163,7 @@ final class SessionArchive {
     }
     static Properties readManifest(File archive)throws IOException {
         try(ZipFile zip=openArchive(archive)) {
-            ZipEntry e=zip.getEntry(MANIFEST);if(e==null||e.getSize()<0||e.getSize()>16384)throw new IOException("This ZIP is not a supported TRASC complete session");
+            ZipEntry e=zip.getEntry(MANIFEST);if(e==null||e.getSize()<0||e.getSize()>16384)throw new IOException("This ZIP is not a supported TRASC profile backup");
             Properties p=new Properties();try(InputStream in=bounded(zip.getInputStream(e),16384)){p.load(in);}return p;
         }
     }
@@ -247,7 +247,7 @@ final class SessionArchive {
     }
     static void create(File rootfs,File work,File archive,String version,String profile,Progress progress)throws IOException {
         WorldProfiles.valid(profile);
-        if(!Files.isRegularFile(rootfs.toPath().resolve("etc/trasc-runtime.json"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Install the runtime before creating a complete session backup");
+        if(!Files.isRegularFile(rootfs.toPath().resolve("etc/trasc-runtime.json"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Install the runtime before creating a Single Profile Backup");
         Properties manifest=new Properties();manifest.setProperty("format","trasc-session-1");manifest.setProperty("profile",profile);
         createSources(sources(rootfs,work,""),archive,version,manifest,progress);
     }
@@ -317,7 +317,7 @@ final class SessionArchive {
         } catch(IOException e) {if(external==null)archive.delete();throw e;}
         finally {index.delete();}
         if(external==null)try(FileOutputStream out=new FileOutputStream(archive,true)){out.getFD().sync();}
-        progress.update("Complete session ZIP ready");
+        progress.update("Single Profile Backup ready");
     }
     static Path destination(Path stage,String name)throws IOException {
         if(name.equals("global/preferences.properties"))return confined(stage,name);
@@ -355,7 +355,7 @@ final class SessionArchive {
         Path stage=staging.toPath();Files.createDirectories(stage);MemoryBudget memory=new MemoryBudget();memory.check();
         try(ZipFile zip=openArchive(archive)) {
             ZipEntry manifestEntry=zip.getEntry(MANIFEST),indexEntry=zip.getEntry(INDEX);
-            if(manifestEntry==null||manifestEntry.getSize()>16384||indexEntry==null||indexEntry.getSize()>64L*1024*1024)throw new IOException("This ZIP is not a supported TRASC complete session");
+            if(manifestEntry==null||manifestEntry.getSize()>16384||indexEntry==null||indexEntry.getSize()>64L*1024*1024)throw new IOException("This ZIP is not a supported TRASC profile backup");
             Properties manifest=new Properties();try(InputStream in=bounded(zip.getInputStream(manifestEntry),16384)){manifest.load(in);}
             if((!"trasc-session-1".equals(manifest.getProperty("format"))&&!allProfiles(manifest))||!"arm64".equals(manifest.getProperty("architecture"))||!"clean_shutdown".equals(manifest.getProperty("database_state")))throw new IOException("Unsupported session format, architecture or database state");
             archiveProfiles(manifest);

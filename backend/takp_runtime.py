@@ -494,7 +494,9 @@ def start(engine, args):
 
 def export_client_data(engine):
     from engine import atomic_json
+    import setup_workflow
     require_client_data(engine)
+    database_before = setup_workflow.export_fingerprint(engine)
     write_config(engine)
     runtime = engine.work / 'server'
     export = runtime / 'export'
@@ -511,6 +513,8 @@ def export_client_data(engine):
     target = engine.work / 'exports' / ('takp-client-data-' + time.strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3) + '.zip')
     result = {'profile': 'takp', 'file': str(target.relative_to(engine.work)), 'files': list(CLIENT_FILES),
               'filter_applied': False, 'spell_filter': None, 'sha256': hashes}
+    database_after = setup_workflow.export_fingerprint(engine)
+    result['database_fingerprint'] = database_after if database_before == database_after else None
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as packed:
         for name in CLIENT_FILES:
             packed.write(export / name, name)

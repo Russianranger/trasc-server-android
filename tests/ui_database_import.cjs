@@ -102,8 +102,9 @@ const server=http.createServer((req,res)=>{
   assert(await page.isDisabled('#import-db'),'Split PEQ requires Traditional');
   assert((await page.textContent('#db-detail')).includes('Traditional EQEmu'));
   assert(await page.locator('#db-candidate option[value="sources/current/utils/sql/eqemu_release/release-peq.sql.gz"]').count()===1,'Custom release-peq full seed stays visible');
+  await page.evaluate(()=>refreshCollapsiblePanels());await revealControl(page,'db-candidate');
   await page.selectOption('#db-candidate','sources/current/utils/sql/eqemu_release/release-peq.sql.gz');assert(!(await page.isDisabled('#import-db')),'Custom full source seed remains importable');
-  await page.evaluate(()=>{activeProfile='traditional';document.body.dataset.profile='traditional';fixture.profile='traditional';});await page.selectOption('#db-candidate',selected);
+  await page.evaluate(()=>{activeProfile='traditional';document.body.dataset.profile='traditional';fixture.profile='traditional';refreshCollapsiblePanels();});await revealControl(page,'db-candidate');await page.selectOption('#db-candidate',selected);
   fs.mkdirSync('ui-reports',{recursive:true});
   await page.locator('#db-candidate').scrollIntoViewIfNeeded();await page.screenshot({path:'ui-reports/database-import-mobile.png',fullPage:true});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Database import fits mobile width');

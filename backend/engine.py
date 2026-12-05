@@ -44,6 +44,7 @@ import gameplay_rules
 import matched_release
 import quest_sync
 import update_checklist
+import setup_workflow
 import content_baseline
 import lon_data
 import player_data
@@ -64,7 +65,7 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.7.1-beta'
+VERSION = '0.7.2-beta'
 DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -243,6 +244,7 @@ class Engine(ManagedContent):
                 self.recover_takp_skeletons()
             except (ValueError, OSError) as error:
                 self.log('TAKP skeleton recovery needs attention: ' + str(error))
+        setup_workflow.initialize(self)
         threading.Thread(target=self.worker, daemon=True).start()
         self.log('Control service ready. Server remains stopped until Start is selected.')
         self.traditional_recovery_error = None
@@ -297,13 +299,21 @@ class Engine(ManagedContent):
             self.log('Starting ' + job['operation'])
             try:
                 rotate(self.work/'logs/operation.log')
+                setup_workflow.invalidate(self, job['operation'], args)
                 job['result'] = self.dispatch(job['operation'], args)
+                try:
+                    setup_workflow.operation_finished(self, job['operation'], args)
+                except Exception as verification_error:
+                    self.log('Setup verification requires attention: ' + str(verification_error))
+                    job['verification_error'] = str(verification_error)
                 job['status'] = 'done'
                 self.log('Completed ' + job['operation'])
             except Exception as e:
                 job['status'] = 'error'
                 job['error'] = str(e)
                 self.log('Failed ' + job['operation'] + ': ' + str(e))
+                try: setup_workflow.operation_finished(self, job['operation'], args, error=e)
+                except Exception as progress_error: self.log('Could not save setup failure: ' + str(progress_error))
             finally:
                 job['finished'] = time.time()
                 self.current_job = None
@@ -1233,6 +1243,7 @@ class Engine(ManagedContent):
         if self.profile == 'takp': return takp_runtime.export_client_data(self)
         if self.profile == 'traditional': traditional_runtime.require_client_data(self)
         self.ensure_db()
+        database_before = setup_workflow.export_fingerprint(self)
         self.write_config()
         runtime = self.work / 'server'
         for name in CLIENT_FILES: (runtime / 'export' / name).unlink(missing_ok=True)
@@ -1259,7 +1270,9 @@ class Engine(ManagedContent):
                 z.write(runtime / 'export' / name, name)
                 z.write(runtime / 'export' / name, 'Resources/' + name)
             z.writestr('client-data-export.json', json.dumps({'filter_applied': filtering, 'sha256': file_hashes, 'spell_filter': compatibility}, indent=2)+'\n')
+        database_after = setup_workflow.export_fingerprint(self)
         return {'file': str(target.relative_to(self.work)), 'files': list(CLIENT_FILES),
+                'database_fingerprint': database_after if database_before == database_after else None,
                 'filter_applied': filtering, 'sha256': file_hashes, 'spell_filter': compatibility}
 
     def files(self, args):
@@ -1355,7 +1368,7 @@ class Engine(ManagedContent):
         takp=takp_runtime.status(self) if self.profile=='takp' else None
         client=self.client_status()
         client['ui']=client_ui.status(self)
-        return {'version':VERSION,'profile':self.profile,'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,
+        return {'version':VERSION,'profile':self.profile,'setup':setup_workflow.status(self),'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,
             'runtime_ready':True,'database_running':bool(self.db and self.db.poll() is None),'database_imported':self.config['database_imported'],
             'maps_ready':takp['maps_ready'] if takp else (self.work/'maps/base').is_dir(),'binaries_ready':takp['build']['deployed_valid'] if takp else all((self.work/'server/bin'/x).exists() for x in BINARIES),
             'build_ready':takp['build']['staged_valid'] if takp else (traditional['build']['staged_valid'] if traditional else (self.work/'server/bin.staged/build-info.json').exists()), 'rollback_ready':takp['deployment']['rollback_allowed'] if takp else (self.work/'server/bin.previous').exists(),
@@ -1366,6 +1379,13 @@ class Engine(ManagedContent):
             'custom_deployment_recovery_error':getattr(self, 'custom_deployment_recovery_error', '') if self.profile == 'custom' else ''}
 
     def dispatch(self,op,args):
+        if op.startswith('setup_'):
+            if args.get('__profile', self.profile) != self.profile:
+                raise ValueError('World profile changed. Refresh before continuing.')
+            methods = {'setup_scan':setup_workflow.scan, 'setup_plan':setup_workflow.preview, 'setup_run':setup_workflow.run, 'setup_pause':setup_workflow.pause, 'setup_confirm':setup_workflow.confirm_device}
+            if op == 'setup_status': return setup_workflow.status(self)
+            if op not in methods: raise ValueError('Unknown setup operation')
+            return methods[op](self,args)
         if op == 'matched_release_preview': return matched_release.preview(self, args)
         if op == 'matched_release_apply': return matched_release.apply(self, args)
         if args.get('__profile', self.profile) != self.profile:
@@ -1482,7 +1502,7 @@ def serve(work, port, token, profile='custom'):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:

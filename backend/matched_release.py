@@ -360,6 +360,7 @@ def apply(engine, args):
                            matched_release_sha256=release['sha256'])
         dep.atomic(engine, engine.work/'logs/client-dll-deploy.json', dll_receipt)
         receipt = {'format': 1, 'source_commit': record['source_commit'], 'release_sha256': release['sha256'],
+                   'database_versions': record['database_versions'],
                    'installed': installed, 'finished': time.time(), 'backup': journal['backup'],
                    'file_backup': str(path.parent/journal['token']), 'rules': journal.get('rules'),
                    'export': exported}
