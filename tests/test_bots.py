@@ -97,9 +97,11 @@ class BotBuildCompatibilityTests(unittest.TestCase):
         header=bytearray(20); header[:4]=b'\x7fELF'; header[4]=2; header[18:20]=(183).to_bytes(2,'little')
         for name in engine.BINARIES: (build/name).write_bytes(header)
         (self.work/'server').mkdir()
+        (self.work/'logs').mkdir()
         class Harness:
             profile='custom'
             def __init__(inner): inner.work=self.work; inner.config={'jobs':1}; inner.commands=[]
+            def _build(inner,args): return engine.Engine._build(inner,args)
             def source_root(inner): return self.source
             def save(inner): pass
             def log(inner,message): pass

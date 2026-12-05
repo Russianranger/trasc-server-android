@@ -33,6 +33,7 @@ public final class RuntimeManager {
     private volatile String sessionRecoveryError;
     void requireRecovered()throws IOException {if(sessionRecoveryError!=null)throw new IOException(sessionRecoveryError);if(recoveryError!=null)throw new IOException(recoveryError);}
     private final Timer logMaintenance=new Timer("log-retention",true);
+    private final LogCatalog logCatalog=new LogCatalog();
 
     private RuntimeManager(Context c) {
         context=c;profiles=new WorldProfiles(c.getFilesDir());
@@ -261,9 +262,16 @@ public final class RuntimeManager {
         return new JSONObject().put("count",LogRetention.count(work)).put("removed_files",removed[0])
             .put("removed_bytes",removed[1]).put("message","Log retention saved. Removed "+removed[0]+" older logs; current logs are kept.");
     }
-    JSONObject logs(String name)throws Exception {
-        return new JSONObject().put("text",LocalLogs.tail(work,name))
-            .put("names",new org.json.JSONArray(LocalLogs.inventory(work).keySet()));
+    synchronized JSONObject logs(String name)throws Exception {
+        org.json.JSONArray entries=new org.json.JSONArray(),names=new org.json.JSONArray();
+        for(LogCatalog.Entry entry:logCatalog.scan(work,System.currentTimeMillis())) {
+            names.put(entry.name);
+            entries.put(new JSONObject().put("name",entry.name).put("category",entry.category)
+                .put("size",entry.size).put("modified_ms",entry.modified).put("active",entry.active));
+        }
+        return new JSONObject().put("text",name.isEmpty()?"":LocalLogs.tail(work,name))
+            .put("names",names).put("entries",entries).put("profile",boundProfile)
+            .put("active_window_ms",LogCatalog.ACTIVE_WINDOW_MS);
     }
     synchronized JSONObject clearLogs(JSONObject args,boolean clientActive)throws Exception {
         long[] cleared=LogCleanup.clear(work,args.optString("mode"),System.currentTimeMillis(),

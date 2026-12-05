@@ -294,10 +294,10 @@ action('save-log-retention',async()=>{
  try{const r=await write;$('log-retention-status').textContent=r.message+' Freed '+bytes(r.removed_bytes)+'.';await logs();}
  finally{if(request===logRetentionRead)select.disabled=false;}
 });
-async function logs(){const name=$('log-name').value;const r=await api('logs',{name});const view=$('log-output');view.textContent=r.text;if(r.names){$('log-name').replaceChildren();for(const entry of [...new Set([name,...r.names])].filter(Boolean)){const option=document.createElement('option');option.value=option.textContent=entry;$('log-name').append(option);}$('log-name').value=name;}if($('follow-log').checked)view.scrollTop=view.scrollHeight;}
-action('refresh-log',logs);$('log-name').addEventListener('change',()=>logs().catch(e=>notice(e.message,true)));
+async function logs(force=true){return window.refreshLogBrowser?.(force);}
+action('refresh-log',()=>logs(true));
 action('export-runtime-log',()=>api('export',{path:'logs/runtime.log'}));
-setInterval(()=>{poll();if(currentTab==='logs'&&$('follow-log').checked)logs().catch(()=>{});},2500);poll();
+setInterval(()=>{poll();if(currentTab==='logs')logs(false).catch(()=>{});},2500);poll();
 
 action('fix-nektulos',()=>job('fix_nektulos'));
 action('revert-nektulos',()=>job('revert_nektulos'));
