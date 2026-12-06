@@ -65,7 +65,7 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.7.2-beta'
+VERSION = '0.7.3-beta'
 DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -326,10 +326,11 @@ class Engine(ManagedContent):
 
     def run(self, args, cwd=None, timeout=7200, input_file=None, output_file=None, private=False):
         self.check_cancel()
+        log_name = getattr(self, 'command_log', 'operation.log')
         if not private:
             self.log('Run: ' + ' '.join(str(x) for x in args))
         with (open(input_file, 'rb') if input_file else contextlib.nullcontext(None)) as inp:
-            with (open(output_file, 'wb') if output_file else open(self.work / 'logs' / 'operation.log', 'ab')) as out, open(self.work / 'logs' / 'operation.log', 'ab') as errlog:
+            with (open(output_file, 'wb') if output_file else open(self.work / 'logs' / log_name, 'ab')) as out, open(self.work / 'logs' / log_name, 'ab') as errlog:
                 p = subprocess.Popen([str(x) for x in args], cwd=cwd or self.work, stdin=inp or subprocess.DEVNULL,
                                      stdout=out, stderr=errlog if output_file else out, start_new_session=True)
                 self.command = p
@@ -337,11 +338,11 @@ class Engine(ManagedContent):
                 try:
                     while p.poll() is None:
                         if self.cancel.is_set() or time.monotonic() - started > timeout:
-                            raise ValueError('Operation cancelled or timed out. See operation.log.')
+                            raise ValueError('Operation cancelled or timed out. See ' + log_name + '.')
                         time.sleep(0.2)
                     self.check_cancel()
                     if p.returncode:
-                        raise ValueError(f'Command failed ({p.returncode}): see operation.log')
+                        raise ValueError(f'Command failed ({p.returncode}): see {log_name}')
                 except BaseException:
                     # A wrapper can exit while an extractor/downloader child is still
                     # writing. Always stop the entire session before stage cleanup.
@@ -764,6 +765,25 @@ class Engine(ManagedContent):
         return result
 
     def build(self, args):
+        # Shared by Custom, Traditional, TAKP and setup/update plans. Keep compiler
+        # output separate from subsequent imports, backups and maintenance tasks.
+        log_path = self.work / 'logs/server-build.log'
+        rotate(log_path)
+        previous = getattr(self, 'command_log', 'operation.log')
+        self.command_log = 'server-build.log'
+        try:
+            with log_path.open('a') as output:
+                output.write(time.strftime('%Y-%m-%d %H:%M:%S ') + 'Building ' + self.profile + ' server\n')
+            result = self._build(args)
+            with log_path.open('a') as output: output.write('Server build completed.\n')
+            return result
+        except Exception as error:
+            with log_path.open('a') as output: output.write('Server build failed: ' + str(error) + '\n')
+            raise
+        finally:
+            self.command_log = previous
+
+    def _build(self, args):
         if self.profile == 'takp': return takp_build.build(self, args)
         if self.profile == 'traditional': return traditional_build.build(self, args)
         root = self.source_root()

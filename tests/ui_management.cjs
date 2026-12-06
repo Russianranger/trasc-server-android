@@ -160,7 +160,7 @@ async function verifyClientUiActivation(browser,address){
     }
     else if(op==='clear_logs'){if(window.__cleanupBlocked||window.__alive||clientRuntime.alive){window.nativeReply(id,{ok:false,error:'Stop the client and server runtime before clearing logs'});return;}result={cleared_files:4,cleared_bytes:4096,message:'Reset 4 diagnostic log files to 0 bytes.'};}
     else if(op==='log_retention'){if(args.count)logRetention=args.count;result={count:logRetention,removed_files:12,removed_bytes:4096,message:'Log retention saved. Removed 12 older logs; current logs are kept.'};}
-    else if(op==='logs')result={text:args.name==='app.log'?'session_backup failed: simulated storage error':'Saved output: '+args.name,names:['app.log','runtime.log','control.log','operation.log','server/zones/cabeast.log','client/Logs/dbg.txt','client/dinput8.log']};
+    else if(op==='logs')result={text:args.name==='app.log'?'session_backup failed: simulated storage error':'Saved output: '+args.name,entries:['app.log','runtime.log','control.log','operation.log','server/zones/cabeast.log','client/Logs/dbg.txt','client/dinput8.log'].map(name=>({name,category:name.startsWith('server/')?'server':name.startsWith('client/')?'client':'launcher',active:true,size:256,modified_ms:Date.now()}))};
     else if(op==='export_logs')result={file:'exports/logs-native.zip'};
     else if(op==='export'){window.__exports.push(args.path);if(window.__cancelExport){window.nativeReply(id,{ok:false,error:'File selection cancelled'});return;}result={message:'File exported'};}
     else if(op==='client_dll_status')result={compiler:true,runtime:true,sdk:true,build:null};
