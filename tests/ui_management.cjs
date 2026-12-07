@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -103,8 +103,9 @@ async function verifyClientUiActivation(browser,address){
   await page.locator('#client-ui-panel').scrollIntoViewIfNeeded();await page.screenshot({path:'ui-reports/ui-skin-activation-mobile.png',fullPage:true});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Skin activation fits the mobile viewport');
   const help=await page.textContent('#client-ui-panel');assert(help.includes('/loadskin StoneUI 0'));assert(help.includes('/loadskin StoneUI 1'));assert(help.includes('personal preferences'));
+  await openControls(page);
   await page.click('#runtime-close');await page.waitForFunction(()=>!lastNative?.alive&&!polling);
-  await page.selectOption('#world-profile','custom');await page.click('#switch-profile');await page.waitForFunction(()=>activeProfile==='custom'&&!polling&&lastClientNative);
+  await switchWorld(page,'custom');await page.waitForFunction(()=>activeProfile==='custom'&&!polling&&lastClientNative);
   await openTab(page,'appearance');
   assert.equal(await page.inputValue('#client-ui-skin'),'default');assert.equal(await page.inputValue('#client-ui-character'),'UI_Custom_Custom.ini');assert(!(await page.isChecked('#client-ui-layout')));
   assert(!(await page.textContent('#client-ui-current')).includes('Traditional'),'Switching profiles resets character and backup state');
@@ -195,6 +196,7 @@ async function verifyClientUiActivation(browser,address){
   },fixture);
   const clickDone=async id=>{await page.locator('#'+id).click();await page.waitForFunction(id=>!document.getElementById(id).disabled,id);};
   await page.goto('http://127.0.0.1:'+server.address().port);await openTab(page,'setup');
+  await openControls(page);
   await page.locator('#runtime-close').click();await page.waitForFunction(()=>!window.__alive);
   await page.locator('#runtime-open').click();await page.waitForFunction(()=>window.__alive);
   assert.equal(await page.locator('#setup #runtime-open').count(),0,'Runtime controls are outside Setup');
@@ -266,7 +268,9 @@ async function verifyClientUiActivation(browser,address){
   await page.evaluate(()=>{window.clientInputEvent({type:'button',action:'KeyT',down:true});window.clientInputEvent({type:'pointer',x:90,y:20});window.clientInputEvent({type:'layer',x:1,action:'Spell gems'});});
   assert((await page.locator('#client-input-status').textContent()).includes('KeyT'));
   assert((await page.locator('#controller-active-layer').textContent()).includes('2 · Spell gems'));
-  const toolbar=await page.locator('.runtime-toolbar').boundingBox();assert(toolbar.y>=0&&toolbar.y+toolbar.height<915,'Runtime controls remain in the viewport while scrolled');
+  const toolbar=await page.locator('.runtime-toolbar').boundingBox();
+  assert(toolbar.y+toolbar.height<0,'Expanded controls scroll away instead of covering the current settings');
+  assert(await page.locator('#controller-capture').evaluate(el=>{const r=el.getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('button')===el;}),'Scrolled controls remain reachable');
   await page.screenshot({path:'ui-reports/client-mobile.png',fullPage:true});
   await page.locator('#addons-scan').click();
   await page.waitForFunction(()=>document.getElementById('addons-status').textContent.includes('1 missing'));
@@ -451,6 +455,7 @@ async function verifyClientUiActivation(browser,address){
   assert.deepEqual(await page.evaluate(()=>window.__exports),['exports/logs-native.zip','exports/logs-native.zip'],'Both buttons save a native log bundle through Android');
   const calls=await page.evaluate(()=>window.__calls);
   assert(!calls.includes('state')&&!calls.includes('runtime_start'),'Offline log access must neither poll backend jobs nor start the runtime');
+  await openControls(page);
   await page.locator('#runtime-open').click();await page.waitForFunction(()=>window.__alive);
   await openTab(page,'files');
   await page.locator('#file-path').fill('client/current');await page.locator('#file-path').press('Enter');

@@ -10,22 +10,31 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   await page.addInitScript(()=>{
    window.fixture={profile:'custom',installed:true,alive:true,ready:true,running:false,client:false,jobs:[],calls:[],setup:{profile:'custom',rows:[],events:[],ready:false}};
    const f=fixture;
+   const fresh=location.hash.slice(1);
+   if(['custom','traditional','takp'].includes(fresh)){
+    Object.assign(f,{profile:fresh,installed:false,alive:false,ready:false,staging:true,setup:{profile:fresh,rows:[],ready:false}});
+   }
    const fields=[['server','server'],['database','imports'],['maps','imports'],['scripts','server'],['client_files','imports'],['client_data','client'],['compatibility','client'],['connection','client'],['account','account'],['bots','server'],['rules','server']];
    f.state=()=>({profile:f.profile,source:f.ready?{commit:'old'}:null,source_update:{deployed_revision:'old'},settings:{ip:'127.0.0.1',login_port:5999,repo:'https://github.com/Russianranger/Triptych-Triumvirate',ref:'main',workers:3,jobs:2},processes:{},jobs:f.jobs,client:{imported:f.ready,prepared:f.ready,files:1,bytes:200,spell_test:{state:'off'}},maps_ready:f.ready,database_imported:f.ready,binaries_ready:f.ready,build_ready:false,running:f.running,free_bytes:50e9,setup:f.setup});
    function finish(op,result){const job={id:'job-'+f.jobs.length,operation:op,status:'done',result};f.jobs.push(job);return {id:job.id};}
    window.Trasc={call(id,op,input){setTimeout(()=>{
     const a=JSON.parse(input);f.calls.push({op,a});let result={};
-    if(op==='native_state')result={profile:f.profile,installed:f.installed,alive:f.alive,status:'Ready',free_bytes:50e9,setup_profiles:{custom:{configured:true,saved:{...f.setup,rows:Object.fromEntries(f.setup.rows.map(r=>[r.id,r]))}},traditional:{configured:false},takp:{configured:false}}};
-    else if(op==='client_native_state')result={profile:f.profile,installed:f.ready,directx_installed:f.ready,alive:f.client,display_ready:f.client,busy:false,status:'Stopped',launch_options:{}};
+    if(op==='native_state')result={profile:f.profile,installed:f.installed,alive:f.alive,status:'Ready',free_bytes:50e9,setup_profiles:f.staging?{custom:{configured:false},traditional:{configured:false},takp:{configured:false}}:{custom:{configured:true,saved:{...f.setup,rows:Object.fromEntries(f.setup.rows.map(r=>[r.id,r]))}},traditional:{configured:false},takp:{configured:false}}};
+    else if(op==='client_native_state')result={profile:f.profile,installed:f.ready||!!f.clientRuntime,directx_installed:f.ready||!!f.helpers,alive:f.client,display_ready:f.client,busy:false,status:'Stopped',launch_options:{}};
     else if(op==='state')result=f.state();
+    else if(op==='runtime_install')f.installed=true;
+    else if(op==='client_runtime_online')f.clientRuntime=true;
+    else if(op==='client_directx_online')f.helpers=true;
+    else if(op==='databases')result={candidates:[{id:'incoming/seed.sql.gz',kind:'sql',size:1000}]};
+    else if(op==='pick'&&f.staging)result={file:a.kind==='client'?'game.zip':'seed.sql.gz',size:1000};
     else if(op==='runtime_start')f.alive=true;
     else if(op==='runtime_stop')f.alive=false;
     else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
     else if(op==='source_update_status')result={profile:f.profile,source_available:f.ready};
     else if(op==='setup_scan'){
      f.setup={profile:f.profile,checked_at:Date.now()/1000,required:11,ready:true,rows:fields.map(([id,group])=>({id,group,label:id,state:'verified',detail:'Verified existing '+id,checked_at:Date.now()/1000})),events:[{at:Date.now()/1000,text:'Existing installation verified'}]};result=finish(op,f.setup);
-    }else if(op==='setup_plan')result=finish(op,{profile:f.profile,token:'review-token',state:'reviewed',completed:0,steps:[{operation:'setup_scan',label:'Verify retained installation'}],message:'Existing database, accounts and rules retained.'});
-    else if(op==='setup_run'){result=finish(op,{...f.setup,message:'Reviewed work completed and verified.'});}
+    }else if(op==='setup_plan')result=finish(op,f.setup.plan={profile:f.profile,token:'review-token',state:'reviewed',completed:0,steps:[{operation:'setup_scan',label:'Verify retained installation'}],message:'Existing database, accounts and rules retained.'});
+    else if(op==='setup_run'){f.setup.plan.state='complete';f.setup.plan.completed=1;result=finish(op,{...f.setup,message:'Reviewed work completed and verified.'});}
     else if(op==='pick')result={cancelled:true};
     else if(op==='files'||op==='native_files')result={path:'.',items:[],total:0,offset:0,next_offset:null};
     else if(op==='logs')result={text:'Test log',names:['control.log']};
@@ -36,7 +45,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   const idle=()=>page.waitForFunction(()=>activeProfile==='custom'&&lastNative&&lastClientNative&&!polling&&busy===0);
   await idle();await page.evaluate(()=>tab('setup'));
-  assert.deepEqual(await page.locator('#setup-step-list>li').evaluateAll(r=>r.map(x=>x.dataset.key)),['runtime','imports','server','client','account','final']);
+  assert.deepEqual(await page.locator('#setup-step-list>li').evaluateAll(r=>r.map(x=>x.dataset.key)),['imports','runtime','server','client','final']);
   for(const id of ['runtime-close','stop-server','client-stop'])assert((await page.getAttribute('#'+id,'class')).includes('danger'));
   assert.equal(await page.locator('#setup-step-list #client-import').count(),1,'Real client import form is inline');
   assert.equal(await page.locator('#setup-step-list #source-updates-panel').count(),1,'Matched updates remain on setup');
@@ -63,6 +72,48 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   await page.setViewportSize({width:640,height:360});await page.evaluate(()=>document.getElementById('setup-group-runtime').open=true);
   await page.screenshot({path:'ui-reports/setup-072-compact.png',fullPage:true});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'No horizontal overflow');
+  for(const profile of ['custom','traditional','takp']){
+   await page.setViewportSize({width:393,height:852});
+   await page.goto('http://127.0.0.1:'+server.address().port+'/#'+profile);
+   await page.reload();
+   await page.waitForFunction(p=>activeProfile===p&&lastNative&&lastClientNative&&!polling&&!busy,profile);
+   await page.evaluate(()=>window.openGuidedSetup('existing'));
+   assert.match(await page.textContent('#setup-progress'),/No server runtime/);
+   assert.equal(await page.isVisible('#setup-next'),false);
+   assert.equal(await page.isVisible('#setup-check'),false);
+   await page.click('#setup-empty-action');
+   assert.equal(await page.isVisible('#guide-client-pick'),true);
+   assert.equal(await page.isVisible('#guide-database-pick'),profile!=='takp');
+   assert.equal(await page.isDisabled('#setup-next'),true,'Review waits for the required inputs');
+   await page.click('#guide-client-pick');
+   if(profile!=='takp')await page.click('#guide-database-pick');
+   await page.waitForFunction(()=>!busy&&!document.getElementById('setup-next').disabled);
+   await page.click('#setup-mode-existing');
+   assert(await page.isVisible('.setup-progress-bar #setup-install-runtimes'),'Partial setup offers missing services');
+   await page.click('#setup-mode-new');
+   assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>['runtime_install','setup_plan','setup_run','import_client_zip','import_database'].includes(c.op)).length),0,'Staging files does not install anything');
+   await page.screenshot({path:'ui-reports/setup-files-'+profile+'.png'});
+   await page.click('#setup-next');
+   await page.waitForFunction(()=>!busy&&!document.getElementById('setup-apply').disabled);
+   const order=await page.evaluate(()=>fixture.calls.find(c=>c.op==='setup_plan').a.tasks.map(task=>task.operation+(task.args.kind?'/'+task.args.kind:'')));
+   const expected=profile==='takp'?['takp_setup','takp_initialize_database','build','deploy']:profile==='traditional'?
+     ['import_database','import_source','import_content/quests','import_content/assets','import_maps','build','deploy']:
+     ['import_database','import_maps','setup_matched_install'];
+   assert.deepEqual(order,['import_client_zip',...expected,'prepare_client']);
+   assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>['setup_run','client_runtime_online','client_directx_online','start'].includes(c.op)).length),0,'Only the server runtime is installed before explicit review');
+   await page.click('#setup-apply');
+   await page.waitForFunction(()=>!busy&&fixture.calls.some(c=>c.op==='setup_run'));
+   assert.deepEqual(await page.evaluate(()=>fixture.calls.filter(c=>['client_runtime_online','client_directx_online','setup_run'].includes(c.op)).map(c=>c.op)),['client_runtime_online','client_directx_online','setup_run']);
+   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No phone layout overflow for '+profile);
+   if(profile==='traditional'){
+    await page.evaluate(()=>{
+     fixture.setup.rows=['server','scripts','database','maps','client_files','client_data','connection','account','bots','rules','compatibility'].map(id=>({id,group:'client',state:id==='compatibility'?'optional':'verified',label:id,detail:'Checked'}));
+     fixture.setup.ready=true;render(fixture.state());
+    });
+    assert((await page.textContent('#setup-progress')).includes('10 / 10 required checks passed'));
+    assert((await page.textContent('#setup-first-login')).includes('first login'));
+   }
+  }
   assert.deepEqual(errors,[]);
   console.log('Unified setup passed: real inline forms, exact restore names, red stop tiles, fresh checks, reviewed work, retained edits, saved evidence and isolated profiles.');
  }finally{await browser.close();server.close();}

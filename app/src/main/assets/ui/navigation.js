@@ -39,7 +39,9 @@ function launcherControlAvailable(element){
  return true;
 }
 function navigateToControl(id){
- const target=$(id);if(!launcherControlAvailable(target))return false;
+ const target=$(id);
+ if(target?.closest('#profile-drawer,#manual-drawer'))window.openLauncherDrawer?.(target.closest('section').id);
+ if(!launcherControlAvailable(target))return false;
  const panel=target.closest('.tab');
  if(panel){if(!launcherTabAllowed(panel.id))return false;if(currentTab!==panel.id)tab(panel.id);}
  // Opening an existing panel must not recreate controls or discard unsaved edits.
@@ -61,6 +63,7 @@ window.navigateLauncherArea=navigateLauncherArea;
 function renderImprovedUi(){
  if(typeof renderReadiness==='function')renderReadiness();
  if(typeof renderPreferences==='function')renderPreferences();
+ if(typeof window.renderLauncherHome==='function')window.renderLauncherHome();
 }
 document.querySelectorAll('.primary-nav [data-area]').forEach(button=>button.addEventListener('click',()=>navigateLauncherArea(button.dataset.area)));
 

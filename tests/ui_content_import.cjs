@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -123,8 +123,9 @@ const server=http.createServer((req,res)=>{
   await page.locator('#client-ui-panel').scrollIntoViewIfNeeded();await page.screenshot({path:'ui-reports/ui-skin-traditional-mobile.png',fullPage:true});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'UI skins fit mobile');
   // Switch through the real UI after closing the runtime: Custom starts with an independent skin list.
+  await openControls(page);
   await page.click('#runtime-close');await page.waitForFunction(()=>!lastNative?.alive&&!polling);
-  await page.selectOption('#world-profile','custom');await page.click('#switch-profile');await page.waitForFunction(()=>activeProfile==='custom'&&!polling);
+  await switchWorld(page,'custom');await page.waitForFunction(()=>activeProfile==='custom'&&!polling);
   await openTab(page,'appearance');
   assert(await page.locator('#client-ui-panel').isVisible());assert.equal(await page.locator('#client-ui-skins li').count(),0);
   assert(!(await page.locator('#plugins-import-panel').isVisible()));

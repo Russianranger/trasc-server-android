@@ -1,1 +1,55 @@
 .readiness-hero h2{margin-top:0}.readiness-shortcuts{margin:16px 0}.readiness-list{list-style:none;padding:0;margin:14px 0}.readiness-row{display:grid;grid-template-columns:110px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}.readiness-copy{min-width:0}.readiness-copy strong{display:block}.readiness-detail{display:block;color:var(--muted);font-size:13px;overflow-wrap:anywhere}.readiness-state{font-size:12px;color:var(--gold)}.readiness-row[data-state=current] .readiness-state{color:var(--green)}.readiness-row[data-state=not_applicable] .readiness-state{color:var(--muted)}.readiness-row button{min-height:44px}.readiness-list button[hidden]{display:none}.readiness-hero .buttons{margin:16px 0}#setup-guide,#update-checklist{padding:18px;border:1px solid var(--line);background:var(--panel);border-radius:8px;margin-bottom:20px}#setup-guide h2,#update-checklist h2{margin-top:0}#setup-guide button[aria-pressed=true]{color:var(--bg);background:var(--gold)}#update-checklist-revisions{overflow-wrap:anywhere}#setup-restore-actions[hidden],#setup-step-list[hidden],#setup-next[hidden]{display:none}@media(max-width:560px){.readiness-row{grid-template-columns:minmax(0,1fr) auto;gap:6px 12px}.readiness-state{grid-column:1/-1}.readiness-row .readiness-copy{grid-column:1}.readiness-row button{grid-column:2}.readiness-hero .buttons>*{flex:1 1 160px}#setup-guide,#update-checklist{padding:14px}}
+
+/* The primary action is always in view. Only supporting evidence folds away. */
+#play > .panel-tools{display:none}
+.guided-play{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(290px,1fr);align-items:start;gap:16px;margin-top:14px}
+.guided-play>div,.guided-play>details{min-width:0;border-radius:12px;background:var(--panel);border:1px solid var(--line);padding:22px;overflow-wrap:anywhere}
+.guided-play .eyebrow{font:700 12px/1.35 system-ui,sans-serif;color:var(--gold);letter-spacing:.12em;text-transform:uppercase}
+#play-title{margin:6px 0 10px;font-size:clamp(24px,3vw,34px);line-height:1.2}
+#play-checklist p{font:400 16px/1.48 system-ui,sans-serif;color:var(--text);margin:8px 0 12px}
+#play-checklist button{font:600 15px/1.35 system-ui,sans-serif;min-height:48px;white-space:normal;overflow-wrap:anywhere}
+#play-checklist #play-primary{min-width:165px;min-height:54px;font-size:17px;padding:12px 20px}
+#play-checklist .buttons{align-items:center}
+#play-checklist #play-login-note{padding-top:14px;border-top:1px solid var(--line);margin:16px 0 0;font-size:15px;color:var(--muted)}
+#play-checklist #play-error{color:var(--red)}
+#play-checklist [hidden]{display:none!important}
+#play-problem{margin-top:14px;padding-top:8px;border-top:1px solid var(--line)}
+#play-verification{padding:12px 20px}
+#play-verification>summary{font:600 16px/1.4 system-ui,sans-serif;min-height:48px;padding:12px 0;cursor:pointer;color:var(--gold)}
+#play-verification[data-state=verified]>summary{color:var(--green)}
+#play-checklist #play-checked-at{font-size:14px;color:var(--muted)}
+#play-bars{display:flex;gap:4px;margin:4px 0 14px}
+#play-bars i{height:5px;flex:1;background:var(--line);border-radius:4px}
+#play-bars i[data-state=verified]{background:var(--green)}
+#play-bars i[data-state=attention],#play-bars i[data-state=input]{background:var(--gold)}
+#play-checks{margin:0;padding:0;list-style:none}
+#play-checks li{border-top:1px solid var(--line);display:flex;align-items:baseline;gap:10px;justify-content:space-between;padding:9px 0;font:400 14px/1.4 system-ui,sans-serif}
+#play-checks strong{flex:none;color:var(--gold);font-size:13px}
+#play-checks [data-state=verified] strong{color:var(--green)}
+#play-verification[data-state=saved] #play-bars i[data-state=verified]{background:var(--muted)}
+#play-verification[data-state=saved] #play-checks strong{color:var(--muted)}
+@media(max-width:760px){
+ .guided-play{grid-template-columns:minmax(0,1fr);gap:12px}
+ .guided-play>div{padding:17px}
+ #play-checklist #play-primary{flex:1 1 100%}
+ #play-checklist #play-manage{flex:1}
+ #play-checklist .readiness-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #play-checklist .readiness-shortcuts button{padding:10px;font-size:14px}
+ #play-verification{padding:8px 16px}
+}
+@media(orientation:landscape) and (max-height:480px){
+ .guided-play{margin-top:8px}
+ #play-world{margin:0 0 5px}
+ #play-title{font-size:22px;margin:3px 0}
+ #play-checklist p{margin:5px 0;font-size:14px}
+ .guided-play>div{padding:12px 16px}
+ .guided-play .buttons{margin:12px 0 0}
+ #play-checklist #play-primary{flex:1;min-height:48px;font-size:16px}
+}
+@media(min-width:761px){
+ #play-checklist{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(290px,1fr);grid-template-rows:auto 1fr;align-items:start;gap:16px;margin-top:14px}
+ .guided-play{display:contents}
+ #play-verification{grid-area:1 / 2 / 3 / 3}
+ #play-checklist .readiness-shortcuts{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #play-checklist .readiness-shortcuts button{height:100%}
+}

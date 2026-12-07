@@ -44,6 +44,7 @@ public final class AllSessionHostTest {
             check(zip.stream().noneMatch(e->e.getName().contains("api-token")||e.getName().contains("recursive.zip")),"No process credentials or recursion");
         }
         Properties manifest=SessionArchive.readManifest(archive);check(SessionArchive.allProfiles(manifest),"New versioned format");
+        preview(tmp,base,manifest);
         Path stage=tmp.resolve("stage");SessionArchive.restore(archive,stage.toFile(),s->{});
         for(String id:SessionArchive.WORLDS)check(Files.readString(stage.resolve("worlds/"+id+"/work/database/world.ibd")).equals("before "+id+" database"),"Independent database staged");
         fixture(base,"old ");AllProfileSwap.activate(base.toFile(),stage.toFile(),"traditional",true);verify(base,"before ");check(WorldProfiles.read(base.toFile()).equals("traditional"),"Selected world restored");
@@ -92,12 +93,39 @@ public final class AllSessionHostTest {
         Path partialStage=tmp.resolve("partial-stage");SessionArchive.restore(partialArchive,partialStage.toFile(),s->{});
         check(Files.readString(partialStage.resolve("worlds/takp/work/client/current/eqgame.exe")).equals("partial client"),"Partial import survives");
         Properties partialInfo=SessionArchive.readManifest(partialArchive);check(SessionArchive.presentProfiles(partialInfo).equals(Collections.singletonList("takp")),"Absent profiles have no archive namespace");
+        SessionArchive.RestorePlan partialPlan=new SessionArchive.RestorePlan(partialInfo,new WorldProfiles(base.toFile()));
+        check("keep".equals(partialPlan.effects.get("traditional/work"))&&"keep".equals(partialPlan.effects.get("custom/rootfs")),"Omitted profiles are unchanged");
+        check("keep".equals(partialPlan.effects.get("takp/rootfs"))&&"replace".equals(partialPlan.effects.get("takp/work")),"Client-only restore replaces only TAKP work");
         String priorCustom=Files.readString(base.resolve("work/database/world.ibd")),priorTraditional=Files.readString(base.resolve("profiles/traditional/work/database/world.ibd")),priorTakpRuntime=Files.readString(base.resolve("profiles/takp/rootfs/etc/trasc-runtime.json"));
         String retained=AllProfileSwap.activate(base.toFile(),partialStage.toFile(),"custom",true,SessionArchive.includedComponents(partialInfo));
         check(Files.readString(base.resolve("work/database/world.ibd")).equals(priorCustom)&&Files.readString(base.resolve("profiles/traditional/work/database/world.ibd")).equals(priorTraditional),"Absent worlds preserve both prior destination trees");
         check(Files.readString(base.resolve("profiles/takp/rootfs/etc/trasc-runtime.json")).equals(priorTakpRuntime),"Client-only partial backup preserves destination runtime");
         check(Files.readString(base.resolve("profiles/takp/work/client/current/eqgame.exe")).equals("partial client"),"Included work replaces its snapshot");
         check(Files.readString(base.resolve(retained+"/0/database/world.ibd")).equals("old takp database"),"Prior included world tree retained in recovery copy");
+    }
+    static void preview(Path tmp,Path base,Properties manifest)throws Exception {
+        WorldProfiles existing=new WorldProfiles(base.toFile());
+        SessionArchive.RestorePlan existingPlan=new SessionArchive.RestorePlan(manifest,existing);
+        check(existingPlan.replaces()&&existingPlan.all&&"traditional".equals(existingPlan.selected),"All-profile review names the selected destination");
+        for(String id:SessionArchive.WORLDS)
+            check("replace".equals(existingPlan.effects.get(id+"/work"))&&"replace".equals(existingPlan.effects.get(id+"/rootfs")),"Review shows existing data and runtime for "+id);
+        existingPlan.validate(manifest,existing);
+        Properties changed=new Properties();changed.putAll(manifest);changed.setProperty("takp.runtime","false");
+        rejected(()->existingPlan.validate(changed,existing),"An archive changed after confirmation must not activate");
+        Path empty=tmp.resolve("empty-destination");
+        for(String folder:new String[]{"incoming","logs","run"})Files.createDirectories(empty.resolve("work/"+folder));
+        WorldProfiles fresh=new WorldProfiles(empty.toFile());
+        SessionArchive.RestorePlan add=new SessionArchive.RestorePlan(manifest,fresh);
+        check(!add.replaces()&&"add".equals(add.effects.get("custom/work")),"Empty initial launcher folders do not require replacement consent");
+        check(!Files.exists(empty.resolve("profiles")),"Review never creates a profile");
+        write(empty,"work/incoming/game.zip","keep");
+        rejected(()->add.validate(manifest,fresh),"New files after review cannot be replaced by an approved add");
+        Properties single=new Properties();single.putAll(manifest);single.setProperty("format","trasc-session-1");
+        SessionArchive.RestorePlan legacy=new SessionArchive.RestorePlan(single,fresh);
+        check(legacy.replaces()&&legacy.selected.equals("custom")&&"keep".equals(legacy.effects.get("takp/work")),"A legacy ZIP only affects Custom, including partially imported files");
+        rejected(()->new SessionArchive.RestorePlan(single,existing),"A mismatched active profile must be rejected");
+        single.setProperty("profile","traditional");
+        check(new SessionArchive.RestorePlan(single,existing).selected.equals("traditional"),"Named backup matches its active world");
     }
     static void boundedTransport()throws Exception {
         long length=48L*1024*1024;int[] maxRead={0};long[] remaining={length},written={0};

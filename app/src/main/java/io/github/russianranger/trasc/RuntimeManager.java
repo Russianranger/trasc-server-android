@@ -171,11 +171,58 @@ public final class RuntimeManager {
             .put("lon_input",SafLonImport.state()).put("session_busy",sessionBusy).put("session_cancellable",sessionBusy&&sessionCancellable)
             .put("session_phase",sessionPhase).put("session_bytes",sessionBytes).put("session_total",sessionTotal)
             .put("restored_activation",restoration.getString("activation",null)).put("launcher_preferences",launcher)
+            .put("last_restore",lastRestore(restoration))
             .put("setup_profiles",setupSnapshots()).put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
             .put("profile",profiles.current()).put("profile_label",WorldProfiles.label(profiles.current()))
             .put("runtime_build_ready",buildReady(profiles.current(),marker))
             .put("runtime_version",marker.optString("runtime"))
             .put("runtime_profile",marker.optString("profile","legacy"));
+    }
+    private JSONObject lastRestore(android.content.SharedPreferences preferences) {
+        try{return new JSONObject(preferences.getString("last_restore","{}"));}
+        catch(Exception invalid){return new JSONObject();}
+    }
+    /** Keep only the last outcome, outside every guest. Never copy SQL, settings, raw errors
+     * or the worker's detailed verification payload into device preferences. */
+    private JSONObject saveRestoreResult(SessionArchive.RestorePlan plan,JSONObject results,String recovery){
+        JSONObject receipt=new JSONObject();
+        try {
+            JSONObject profiles=new JSONObject();
+            receipt.put("at",System.currentTimeMillis()).put("all",plan.all).put("selected",plan.selected).put("profiles",profiles);
+            if(recovery!=null)receipt.put("recovery",recovery);
+            for(String id:SessionArchive.WORLDS) {
+                String work=plan.effects.get(id+"/work"),runtime=plan.effects.get(id+"/rootfs");
+                JSONObject row=new JSONObject().put("work",work).put("runtime",runtime);
+                profiles.put(id,row);
+                if("keep".equals(work)){
+                    row.put("state","keep".equals(runtime)?"retained":"runtime_only");
+                    continue;
+                }
+                JSONObject result=results.optJSONObject(id);
+                org.json.JSONArray checks=result==null?null:result.optJSONArray("rows");
+                if(checks==null){
+                    row.put("state",result==null?"unchecked":"not_configured".equals(result.optString("state"))?"not_configured":"attention");
+                    continue;
+                }
+                int required=0,verified=0;
+                for(int i=0;i<checks.length();i++){
+                    JSONObject check=checks.getJSONObject(i);
+                    String state=check.optString("state");
+                    if("optional".equals(state))continue;
+                    required++;
+                    if("verified".equals(state))verified++;
+                    else if(!row.has("issue")&&check.optString("id").matches("[a-z_]{1,48}"))row.put("issue",check.optString("id"));
+                }
+                row.put("required",required).put("verified",verified)
+                    .put("state",required>0&&required==verified&&result.optBoolean("ready")?"verified":"attention");
+            }
+            if(!context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).edit().putString("last_restore",receipt.toString()).commit())
+                android.util.Log.w("TRASC","Unable to save restore results on this device");
+        }catch(Exception error){
+            // The restore itself is already committed. A history failure must not report it as failed.
+            android.util.Log.w("TRASC","Could not record the restore summary",error);
+        }
+        return receipt;
     }
     private JSONObject setupSnapshots() throws Exception {
         JSONObject result=new JSONObject();
@@ -519,12 +566,12 @@ public final class RuntimeManager {
             }finally{Files.deleteIfExists(temp.toPath());}
         }
     }
-    JSONObject restoreAllSessions(File archive,boolean replace)throws Exception {
+    JSONObject restoreAllSessions(File archive,SessionArchive.RestorePlan approved)throws Exception {
         boolean own=!sessionBusy;if(own)beginSession();File staging=new File(context.getFilesDir(),"all-session-stage");
         String previous=profiles.current();boolean activated=false;
         try {
             Properties header=SessionArchive.readManifest(archive);if(!SessionArchive.allProfiles(header))throw new IOException("Choose an All Profile Backup, or use Single Profile Restore for a single-profile archive");
-            SessionArchive.archiveProfiles(header);ClientRuntime.get(context).stop();assertNoJobs();
+            approved.validate(header,profiles);ClientRuntime.get(context).stop();assertNoJobs();
             if(alive()){awaitJob("prepare_session_backup");stop();}
             SessionArchive.removeTree(staging);Files.createDirectories(staging.toPath());
             Properties manifest=SessionArchive.restore(archive,staging,sessionProgress("verify"));
@@ -532,13 +579,17 @@ public final class RuntimeManager {
             File preferences=new File(staging,"global/preferences.properties");Properties prefs=checkedPreferences(preferences);preserveOmittedControls(prefs,manifest);prefs.setProperty("activation",java.util.UUID.randomUUID().toString());
             try(FileOutputStream out=new FileOutputStream(preferences)){prefs.store(out,"Restored device settings");out.getFD().sync();}
             checkedPreferences(preferences);
-            SessionArchive.syncDirectories(staging,sessionProgress("verify"));sessionProgress("verify").check();sessionCancellable=false;sessionPhase="activate";status="Activating verified worlds…";
-            String recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,manifest.getProperty("selected_profile"),replace,SessionArchive.includedComponents(manifest));activated=true;
+            SessionArchive.syncDirectories(staging,sessionProgress("verify"));sessionProgress("verify").check();
+            approved.validate(manifest,profiles);
+            sessionCancellable=false;sessionPhase="activate";status="Activating verified worlds…";
+            String recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,manifest.getProperty("selected_profile"),approved.replaces(),SessionArchive.includedComponents(manifest));activated=true;
+            saveRestoreResult(approved,new JSONObject(),recoveryCopy);
             profiles.reload();bindProfile(profiles.current());ClientRuntime.get(context).bindProfile(profiles.current());JSONObject launcher=applyAllPreferences();
             List<String> restored=new ArrayList<>();for(String id:SessionArchive.WORLDS)if("true".equals(manifest.getProperty(id+".work")))restored.add(id);
             JSONObject setupResults=verifyRestoredProfiles(restored);
-            status="All Profile Restore completed. Fresh checks are saved separately for each profile; review Setup for any remaining tasks.";
-            return new JSONObject().put("message",status).put("source_version",manifest.getProperty("app_version")).put("active_profile",profiles.current()).put("launcher_preferences",launcher)
+            JSONObject receipt=saveRestoreResult(approved,setupResults,recoveryCopy);
+            status="All Profile Restore completed. Review each profile’s checks in Setup.";
+            return new JSONObject().put("last_restore",receipt).put("message",status).put("source_version",manifest.getProperty("app_version")).put("active_profile",profiles.current()).put("launcher_preferences",launcher)
                 .put("restored_activation",context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).getString("activation",null)).put("recovery_copy",recoveryCopy).put("setup_results",setupResults);
         } catch(Exception e) {
             if(activated){recoveryError="All profiles are restored; follow-up verification or device settings recovery could not finish. Force-stop and reopen the app, then use Check installed setup before starting a server.";sessionRecoveryError=recoveryError;status=recoveryError;throw new IOException(recoveryError,e);}
@@ -563,12 +614,13 @@ public final class RuntimeManager {
         if(!journal.delete())throw new IOException("Could not finish session recovery");
         status="Recovered the previous session after an interrupted restore.";
     }
-    JSONObject restoreSession(File archive,boolean replace)throws Exception {
+    JSONObject restoreSession(File archive,SessionArchive.RestorePlan approved)throws Exception {
         beginSession();
         File staging=new File(home,"session-stage");
         try {
             SessionArchive.requireProfile(archive,profiles.current());
-            if((installed()||new File(work,"settings.json").isFile())&&!replace)
+            approved.validate(SessionArchive.readManifest(archive),profiles);
+            if((installed()||new File(work,"settings.json").isFile())&&!approved.replaces())
                 throw new IOException("Select Replace this profile before restoring");
             ClientRuntime.get(context).stop();
             if(alive()) {
@@ -597,6 +649,7 @@ public final class RuntimeManager {
             settings.put("bot_database_epoch",java.util.UUID.randomUUID().toString().replace("-",""));
             settings.put("setup_restore_epoch",java.util.UUID.randomUUID().toString()).put("setup_restored_at",System.currentTimeMillis()/1000.0);
             write(new File(staging,"work/settings.json"),settings.toString(2));
+            approved.validate(manifest,profiles);
             sessionProgress("verify").check();sessionCancellable=false;sessionPhase="activate";
             Properties journal=new Properties();
             for(String name:new String[]{"rootfs","work"}) {
@@ -613,9 +666,11 @@ public final class RuntimeManager {
                 if(!sessionJournal().delete())throw new IOException("Cannot finish session activation");
             } catch(Exception e){recoverSessionSwap();throw e;}
             token=null;
+            saveRestoreResult(approved,new JSONObject(),null);
             JSONObject setupResults=verifyRestoredProfiles(java.util.Collections.singletonList(profiles.current()));
-            status="Single Profile Restore completed. Fresh checks are saved; review Setup for any remaining tasks.";
-            return new JSONObject().put("message",status).put("source_version",manifest.getProperty("app_version")).put("setup_results",setupResults);
+            JSONObject receipt=saveRestoreResult(approved,setupResults,null);
+            status="Single Profile Restore completed. Review this profile’s checks in Setup.";
+            return new JSONObject().put("last_restore",receipt).put("message",status).put("source_version",manifest.getProperty("app_version")).put("setup_results",setupResults);
         } finally {try{TarExtractor.remove(staging);}finally{sessionBusy=false;profiles.endMaintenance();}}
     }
     void installArchive(File archive) throws Exception {

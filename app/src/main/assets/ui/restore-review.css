@@ -1,0 +1,16 @@
+.restore-outcome {margin:15px 0;border:1px solid var(--line);background:var(--panel);border-radius:12px;min-width:0;overflow-wrap:anywhere;scroll-margin-top:12px}
+.restore-outcome>summary {padding:14px 17px;cursor:pointer;min-height:50px;color:var(--gold);font-weight:650}
+.restore-results {padding:0 17px 15px;font:15px/1.48 system-ui,sans-serif}
+.restore-results .restore-stamp,.restore-results .restore-kept {margin:0 0 10px;color:var(--muted);font-size:14px}
+.restore-results .restore-kept {margin:10px 0 0}
+.restore-profile {display:flex;gap:16px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:14px 0}
+.restore-profile strong {color:var(--gold)}
+.restore-profile[data-outcome=verified] strong {color:var(--green)}
+.restore-profile p {margin:3px 0 0;color:var(--text);line-height:1.45}
+.restore-profile button,#files-restore-backup {min-height:48px;flex:none;margin:0;max-width:100%}
+#files-restore-backup {margin:6px}
+@media(max-width:650px) {
+ .restore-profile {display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+ .restore-profile button {justify-self:start}
+ .restore-results {padding:0 14px 12px}
+}

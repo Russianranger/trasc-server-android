@@ -1,23 +1,94 @@
 'use strict';
 // One page, real controls and persisted backend evidence. No cloned forms or simulated completion.
 (()=>{
- const groups=[['runtime','Runtimes'],['imports','Database, maps & client files'],['server','Server, scripts & offline companions'],['client','Client preparation & connection'],['account','Local account'],['final','Final verification']];
- const labels={verified:'Verified',found:'Found · not verified',restored:'Restored · check needed',stale:'Check again',verifying:'Checking…',attention:'Needs attention',input:'Needs input',pending:'Not checked',optional:'Device check'};
+ const groups=[['imports','Your files'],['runtime','Game services'],['server','World & server'],['client','Client & login'],['final','Final checks']];
+ const labels={verified:'Verified',found:'Found',restored:'Restored · check needed',stale:'Check again',verifying:'Checking…',attention:'Needs attention',input:'Needs input',pending:'Not checked',optional:'At first login'};
  const names={custom:'TRASC Custom',traditional:'Traditional EQEmu',takp:'TAKP World'};
- let running=false,mode='existing',profile=null,plan=null,mounted=false;
+ const guide={
+  custom:{name:'Triptych',client:'Rain of Fear II client',zip:'A ZIP of your complete RoF2 game folder. The matched server package supplies the client add-on.',db:'Full Triptych database',seed:'Use one compatible SQL or SQL.GZ seed. Five-part PEQ archives belong to Traditional.',auto:'Install the matched server, scripts and client add-on. Download maps, prepare local login and check gameplay rules.'},
+  traditional:{name:'Traditional',client:'Clean Rain of Fear II client',zip:'A separate ZIP of an unmodified RoF2 game folder.',db:'PEQ world database',seed:'Use one full database or the complete five-part PEQ ZIP.',auto:'Fetch the server, maps, quests, plugins and assets. Build on this device and prepare the clean client.'},
+  takp:{name:'TAKP',client:'Windows TAKP client',zip:'Choose the complete 2.1 or 2.2 game ZIP with eqmac.exe, including zone and model files.',db:'Included TAKP database',seed:'No database file needed. You’ll create your own local account in Client & login.',auto:'Initialize the included database, download maps and quests, build the server and prepare your TAKP client.'}
+ };
+ const info=()=>guide[activeProfile]||guide.custom;
+ let running=false,mode='new',profile=null,plan=null,mounted=false,staged={},forcedMode=null,changingInputs=false;
+ let restored=false;
+ try{restored=!!sessionStorage.getItem('trasc.open-restored-setup');}catch{}
  const followed=new Set();let followJob=null;
  const docks=new Map(),renderOriginal=window.renderReadiness;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const named=(tag,id,text,cls)=>{const n=node(tag,text,cls);n.id=id;return n;};
  function button(id,label,handler){const n=node('button',label,'secondary');n.id=id;n.type='button';n.addEventListener('click',handler);return n;}
  function say(id,text){const n=$(id);if(n&&n.textContent!==text)n.textContent=text;}
- function state(){return lastState?.profile===activeProfile?lastState:null;}
+ function state(){return lastNative?.alive&&lastState?.profile===activeProfile?lastState:null;}
  function evidence(){
-  if(lastNative?.alive&&state()?.setup)return state().setup;
+  if(state()?.setup)return state().setup;
   const snapshot=lastNative?.setup_profiles?.[activeProfile],saved=snapshot?.saved;
-  return saved?{...saved,rows:Object.values(saved.rows||{}),ready:Object.values(saved.rows||{}).length===11&&Object.values(saved.rows||{}).every(r=>['verified','optional'].includes(r.state)),historical:true}: {profile:activeProfile,rows:[],origin:snapshot?.origin,configured:snapshot?.configured};
+  const rows=Object.values(saved?.rows||{});
+  if(saved&&(!saved.profile||saved.profile===activeProfile))return {...saved,rows,ready:rows.length===11&&rows.every(r=>['verified','optional'].includes(r.state)),historical:true};
+  return {profile:activeProfile,rows:[],origin:snapshot?.origin,configured:snapshot?.configured};
  }
- function locked(){return running||busy||sessionAction||lastNative?.installing||lastNative?.session_busy||lastClientNative?.busy||state()?.jobs?.some(j=>['queued','running'].includes(j.status));}
- function rememberMode(value){mode=value;try{localStorage.setItem('trasc.setup-mode.'+activeProfile,value);}catch{}render();}
+ function status(){
+  const e=evidence(),rows=e.rows||[],historical=!!e.historical;
+  const verified=rows.filter(r=>r.state==='verified').length,required=11-rows.filter(r=>r.state==='optional').length;
+  const runtimeReady=!!(lastNative?.installed&&lastClientNative?.installed&&lastClientNative?.directx_installed);
+  const resumable=['paused','interrupted'].includes(e.plan?.state);
+  return {mode,evidence:e,verified,required,historical,runtimeReady,resumable,
+   ready:!!(runtimeReady&&lastNative?.alive&&!historical&&e.ready&&!e.checking&&verified===required)};
+ }
+ function locked(){return !!(running||busy||sessionAction||lastNative?.installing||lastNative?.session_busy||lastNative?.lon_input?.busy||lastClientNative?.busy||state()?.jobs?.some(j=>['queued','running'].includes(j.status)));}
+ function rememberMode(value){
+  if(!['new','existing','restore'].includes(value))return;
+  forcedMode=value;mode=value;
+  try{if(activeProfile)localStorage.setItem('trasc.setup-mode.'+activeProfile,value);}catch{}
+  render();
+ }
+ function stepFor(r){
+  if(r.id==='maps')return 'server';
+  if(r.group==='account')return 'client';
+  return r.group;
+ }
+ function setupLog(row){
+  const details=node('details',undefined,'guide-log');
+  const log=node('pre','Open to view the latest entries for this profile.');
+  details.append(node('summary','View related log'),log);
+  details.addEventListener('toggle',async()=>{
+   if(!details.open)return;
+   const selected=activeProfile;
+   const area=['database','account','bots','rules'].includes(row.id)?'server':
+    row.id==='server'?'build':row.group==='client'||row.id==='client_files'?'client':'launcher';
+   log.textContent='Reading the local log…';
+   try{
+    const catalog=await api('logs',{name:''},10000);
+    if(selected!==activeProfile||!details.isConnected)return;
+    const entries=(catalog.entries||[]).filter(e=>e.size>0).sort((a,b)=>b.modified_ms-a.modified_ms);
+    const preferred=row.id==='database'?'mariadb.log':row.id==='account'?'loginserver.log':null;
+    const file=entries.find(e=>e.name===preferred)||entries.find(e=>e.category===area)||entries.find(e=>e.name==='control.log');
+    if(!file){log.textContent='No relevant log has been written for this profile yet.';return;}
+    const result=await api('logs',{name:file.name},10000);
+    if(selected===activeProfile&&details.isConnected)log.textContent=file.name+'\n'+(result.text||'No output yet.').trim().split('\n').slice(-14).join('\n').slice(-3500);
+   }catch(error){log.textContent=error.message;}
+  });
+  return details;
+ }
+ function repair(r){
+  const takp=activeProfile==='takp',trad=activeProfile==='traditional',custom=activeProfile==='custom';
+  const s=state();
+  const actions={
+   runtime:[lastNative?.installed?'setup-runtime-open':'setup-install-runtimes',lastNative?.installed?'Open runtime':'Install services'],
+   client_runtime:['setup-install-runtimes','Install missing helpers'],
+   client_files:[!s?.client?.imported&&mode==='new'?'guide-client-pick':'client-import','Choose client ZIP'],
+   database:takp?[s?.database_imported?'takp-setup':'takp-initialize','Review TAKP world']:custom&&s?.database_imported?['matched-update-check','Review migrations']:['database-deployment','Review database'],
+   server:custom?['matched-update-check','Review matched server']:[s?.build_ready?'deploy-build':'build-server','Review server build'],
+   maps:takp?['takp-setup','Review TAKP maps']:['maps-git','Review maps'],
+   scripts:custom?['quest-scan','Check scripts']:takp?['takp-setup','Review TAKP world']:[s?.traditional?.components?.quests?.imported?'assets-git':'content-git','Review quests & assets'],
+   compatibility:custom?['client-spellbook-check','Review client compatibility']:['client-prepare','Prepare client'],
+   connection:['client-connection-reload','Check login address'],
+   client_data:s?.client?.imported&&s?.database_imported&&s?.binaries_ready&&!s?.running?['review-client-data','Review file refresh']:['client-prepare','Review client preparation'],
+   account:takp?['takp-create-account','Create local account']:[trad?'deploy-build':'matched-update-check','Review login setup'],
+   bots:['bots','Review companion support'],rules:['gameplay','Review saved rules']
+  };
+  return actions[r.id]||[r.target,'Review '+r.label.toLowerCase()];
+ }
  function cardFor(id){const target=$(id);return target?.closest('article.card,details.card')||null;}
  function dock(card,group){
   if(!card||card.closest('#setup-step-list'))return;
@@ -26,9 +97,9 @@
    const inherited=[];for(const flag of ['data-custom-only','data-traditional-only','data-takp-only','data-takp-hide'])if(!card.hasAttribute(flag)&&card.parentElement?.closest('['+flag+']')){card.setAttribute(flag,'');inherited.push(flag);}
    docks.set(card,{anchor,inherited,group});
   }
-  $('setup-body-'+group).append(card);
+  ($('setup-manual-body-'+group)||$('setup-body-'+group)).append(card);
  }
- const mapping={runtime:['runtime-online','client-runtime-online','client-directx-online'],imports:['maps-git','database-deployment','client-import','takp-setup','takp-initialize','content-git','assets-git','plugins-import-panel','lua-modules-import-panel'],server:['source-updates-panel','custom-quest-sync','custom-lon-data'],advanced:['source-git','build-server','deploy-build'],client:['client-prepare','client-options','client-connection-reload','client-spellbook-check','export-client'],extras:['client-ui-panel','game-settings-tile','controller-layer','takp-skeleton-panel'],account:['takp-create-account','save-network']};
+ const mapping={runtime:['runtime-online','client-runtime-online','client-directx-online'],imports:['database-deployment','client-import'],server:['maps-git','takp-setup','takp-initialize','content-git','assets-git','plugins-import-panel','lua-modules-import-panel','source-updates-panel','custom-quest-sync','custom-lon-data'],advanced:['source-git','build-server','deploy-build'],client:['save-network','client-prepare','client-options','client-connection-reload','client-spellbook-check','export-client'],extras:['client-ui-panel','game-settings-tile','controller-layer','takp-skeleton-panel'],account:['takp-create-account'],};
  window.placeSetupTools=function(tabName){
   if(!mounted)return;
   if(tabName!=='setup'){
@@ -41,137 +112,373 @@
  };
  function openGroup(group){const panel=$('setup-group-'+group);if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary').focus({preventScroll:true});}}
  async function inline(id,group){
-  if(id==='gameplay'){for(const control of ['ruleset','save-rules','rule-categories'])dock(cardFor(control),'server');id='load-rules';}
+  if(id==='review-client-data'){rememberMode('existing');await review(true);return;}
+  if(id==='gameplay'){for(const control of ['ruleset','save-rules','rule-categories'])dock(cardFor(control),'server');id='ruleset';try{if(!rulesLoaded&&typeof loadRules==='function')await loadRules();}catch(e){notice(e.message,true);}}
   if(id==='server')id='save-network';
   if(id==='bots'){for(const card of [...$('bots').querySelectorAll('article.card')])dock(card,'server');try{await loadBots();}catch(e){notice(e.message,true);}id='bots-status';}
   if(currentTab!=='setup')tab('setup');
   const card=cardFor(id);if(card&&!card.closest('#setup-step-list'))dock(card,group||'server');
-  const target=$(id);if(!target)return;
+  const target=$(id);if(!target||typeof launcherControlAvailable==='function'&&!launcherControlAvailable(target)){openGroup(group);return;}
   if(target.closest('#setup-restore-panels'))rememberMode('restore');
   for(let p=target;p;p=p.parentElement){if(p.tagName==='DETAILS')p.open=true;if(p.matches('article.card')){p.dataset.controllerCardCollapsed='false';p.querySelectorAll('[data-controller-card-heading]').forEach(h=>h.setAttribute('aria-expanded','true'));}}
+  if(id==='matched-update-check'&&typeof loadSourceUpdates==='function')loadSourceUpdates().catch(e=>notice(e.message,true));
+  if(id==='client-connection-reload'&&typeof loadClientConnection==='function')loadClientConnection().catch(e=>notice(e.message,true));
   if(target.matches('.tab'))return;
   if(!target.matches('button,input,select,summary,[tabindex]'))target.tabIndex=-1;
   (target.disabled?target.closest('article.card,details')?.querySelector('h3,summary'):target)?.focus({preventScroll:true});target.scrollIntoView({block:'start'});
  }
- async function work(fn){if(locked())return;running=true;busy++;renderSessionControls();render();try{await fn();}catch(e){notice(e.message,true);say('setup-result',e.message);}finally{running=false;busy--;renderSessionControls();await poll().catch(()=>{});render();}}
- async function check(){await work(async()=>{
-  if(lastClientNative?.alive||state()?.running)throw Error('Stop the client and server using the red controls, then check the installed setup.');
-  if(!lastNative?.installed)throw Error('Install or restore the server runtime in step 1 first.');
-  if(!lastNative.alive)await api('runtime_start');
-  await job('setup_scan',{allow_database_start:true,client_options:{native_dinput8:$('client-native-dll')?.checked!==false}});
-  notice('Installation check completed. Each result below states what was verified and what remains.');
+ function feedback(message,error=false){
+  say('setup-result',message);$('setup-result').classList.toggle('error',error);
+  if(message)notice(message,error);
+ }
+ function saveFiles(){
+  try{if(activeProfile)localStorage.setItem('trasc.staged-setup.'+activeProfile,JSON.stringify(staged));}catch{}
+ }
+ async function work(fn,rethrow=false){
+  if(locked()){if(rethrow)throw Error('Finish the current action before starting another check.');return;}
+  running=true;busy++;renderSessionControls();render();
+  try{await fn();}
+  catch(e){feedback(e.message,true);if(rethrow)throw e;}
+  finally{running=false;busy--;renderSessionControls();await poll().catch(()=>{});render();}
+ }
+ async function openRuntime(install=false){
+  if(!activeProfile||!lastNative)throw Error('Wait for this world’s status before continuing.');
+  if(lastClientNative?.alive||state()?.running)throw Error('Stop the game and server in Controls first. Your files are unchanged.');
+  if(!lastNative.installed){
+   if(!install)throw Error('Install or restore the game services before checking this profile.');
+   feedback('Downloading and installing the server runtime…');await api('runtime_install');
+  }
+  if(!lastNative.alive){feedback('Opening the local runtime…');await api('runtime_start');}
+  const n=await api('native_state',{},10000);
+  if(!n.alive||n.profile&&n.profile!==activeProfile)throw Error('The selected runtime could not be opened. Check Game services.');
+  lastNative=n;
+  const live=await api('state',{},10000);
+  if(live.profile!==activeProfile||live.running)throw Error('Stop the active server before changing this world.');
+  lastState=live;
+ }
+ async function installHelpers(){
+  let c=await clientRuntimeState();
+  if(!c||c.alive||c.busy)throw Error('The client is active or its status is unavailable. Check Controls.');
+  if(!c.installed){feedback('Installing the client runtime…');await api('client_runtime_online');c=await clientRuntimeState();}
+  if(!c?.installed)throw Error('The client runtime was not installed. Retry in Game services.');
+  if(!c.directx_installed){feedback('Installing DirectX graphics helpers…');await api('client_directx_online');c=await clientRuntimeState();}
+  if(!c?.directx_installed)throw Error('Graphics helpers are missing. Retry in Game services.');
+ }
+ async function verify(){
+  await openRuntime();
+  feedback('Checking the installed world and local database…');
+  const result=await job('setup_scan',{allow_database_start:true,client_options:{native_dinput8:$('client-native-dll')?.checked!==false}});
+  if(result.profile!==activeProfile)throw Error('The active world changed. Verify this world again.');
+  feedback(result.ready?'Required world checks passed.':'Installation checked. Review the items that need attention.');
+ }
+ async function check(){await work(verify,true);return status();}
+ function invalidInput(c){
+  if(c?.kind==='unsupported_bundle')return c.reason||'Choose a complete database archive.';
+  if(c?.kind==='peq_bundle'&&activeProfile!=='traditional')return 'This five-part PEQ ZIP belongs to Traditional. Choose the full Triptych SQL database.';
+  return '';
+ }
+ function editInputs(){
+  changingInputs=true;plan=null;renderPlan();
+ }
+ async function pick(kind){await work(async()=>{
+  if(lastClientNative?.alive||state()?.running)throw Error('Stop the server and client before staging files.');
+  const f=await api('pick',{kind});
+  if(!f?.file||f.cancelled)return;
+  editInputs();
+  if(kind==='client'&&!/\.zip$/i.test(f.file))throw Error('Choose a ZIP of the complete game folder.');
+  if(kind==='database'&&!/\.(?:sql(?:\.gz)?|zip)$/i.test(f.file))throw Error('Choose SQL, SQL.GZ or a supported ZIP.');
+  staged[kind]={file:f.file,name:f.name||f.file,size:f.size};saveFiles();
+  if(kind==='database'&&state()){
+   await scanDB(f.file);const c=selectedDatabaseCandidate();
+   if(!c){await inline('database-deployment','imports');throw Error('Select a full database from the uploaded archive, then review setup.');}
+   if(invalidInput(c))throw Error(invalidInput(c));
+  }
+  feedback('Selected '+(f.name||f.file)+'. Review setup to check the file contents.');
  });}
  function freshTasks(){
   const s=state();if(mode!=='new'||!s)return [];
   const tasks=[],add=(operation,args={})=>tasks.push({operation,args});
+  if(!s.client?.imported){
+   if(!staged.client?.file)throw Error('Choose the complete '+info().client+' ZIP in Your files.');
+   add('import_client_zip',{file:staged.client.file});
+  }
   if(activeProfile==='takp'){
    if(!s.source)add('takp_setup');
    if(!s.database_imported)add('takp_initialize_database');
   }else{
-   if(activeProfile!=='custom'&&!s.source)add('import_source',sourceArgs());
+   if(!s.database_imported){
+    const c=selectedDatabaseCandidate();if(!c)throw Error('Choose a complete database in Your files.');
+    if(invalidInput(c))throw Error(invalidInput(c));
+    add('import_database',{selection:c.id,replace:false});
+   }
+   if(activeProfile==='traditional'){
+    if(!s.source)add('import_source',sourceArgs());
+    const components=s.traditional?.components||{};
+    if(!components.quests?.imported)add('import_content',{kind:'quests',url:$('content-kind').value==='quests'&&$('content-url').value.trim()||questContentRepository,ref:$('content-kind').value==='quests'?$('content-ref').value.trim():'',replace:false});
+    if(!components.assets?.imported)add('import_content',{kind:'assets',url:$('assets-url').value.trim()||serverAssetsRepository,ref:$('assets-ref').value.trim(),replace:false});
+   }
    if(!s.maps_ready)add('import_maps',{url:$('maps-url').value.trim(),ref:$('maps-ref').value.trim()});
-   if(!s.database_imported){const c=selectedDatabaseCandidate();if(!c)throw Error('Choose the full database in step 2 before reviewing first setup.');add('import_database',{selection:c.id,replace:false});}
   }
-  if(!s.client?.imported)throw Error('Import your owned client in step 2, then review the remaining setup tasks.');
   if(!s.binaries_ready){if(activeProfile==='custom')add('setup_matched_install');else{if(!s.build_ready)add('build',{jobs:Number($('build-jobs').value)});add('deploy');}}
   if(!s.client?.prepared||!s.binaries_ready)add('prepare_client',{resolution:$('client-resolution').value,fullscreen:$('client-fullscreen').checked});
   return tasks;
  }
- async function review(){await work(async()=>{
-  if(!lastNative?.alive)throw Error('Open or install the runtime in step 1, then check the existing setup.');
-  if(lastClientNative?.alive)throw Error('Stop the client before reviewing file changes.');
-  const resume=['paused','interrupted'].includes(evidence().plan?.state),tasks=resume?[]:freshTasks();
-  const args=resume?{resume:true}:{tasks};if(!resume&&!tasks.length&&typeof matchedUpdatePreview!=='undefined'&&matchedUpdatePreview?.token&&!matchedUpdatePreview.conflicts?.length)args.matched_token=matchedUpdatePreview.token;
-  plan=await job('setup_plan',args);renderPlan();openGroup('final');
+ async function review(filesOnly=false){await work(async()=>{
+  const resume=status().resumable&&!changingInputs;
+  if(filesOnly===true&&resume)throw Error('Resume the saved plan before preparing a separate file refresh.');
+  if(mode==='new'&&!resume&&!lastNative?.installed){
+   if(!staged.client?.file||activeProfile!=='takp'&&!staged.database?.file)throw Error('Choose your client and required database before installing game services.');
+  }
+  await openRuntime(mode==='new');
+  if(mode==='new'&&!resume&&activeProfile!=='takp'&&!state().database_imported&&staged.database?.file){
+   const chosen=selectedDatabaseCandidate(),path=chosen?.id?.split('!')[0];
+   if(path!=='incoming/'+staged.database.file&&path!==staged.database.file)await scanDB(staged.database.file);
+   if(!selectedDatabaseCandidate()){await inline('database-deployment','imports');throw Error('Select a complete database from this archive or choose another file.');}
+  }
+  if(resume)await verify();
+  const args=resume?{resume:true,guided:true}:{tasks:freshTasks(),guided:true};
+  if(filesOnly!==true&&!resume&&!args.tasks.length&&typeof matchedUpdatePreview!=='undefined'&&matchedUpdatePreview?.token&&!matchedUpdatePreview.conflicts?.length)args.matched_token=matchedUpdatePreview.token;
+  feedback('Reviewing selected files and remaining work…');
+  plan=await job('setup_plan',args);changingInputs=false;
+  feedback('Review complete. Confirm the listed work to install and verify it.');
+  renderPlan();$('setup-plan-wrap').scrollIntoView({block:'start'});
  });}
  async function apply(){await work(async()=>{
   if(!plan||plan.profile!==activeProfile)throw Error('Review the remaining tasks first.');
+  await openRuntime();
+  if(!status().runtimeReady)await installHelpers();
   const token=plan.token;plan=null;renderPlan();
+  feedback('Working through the reviewed tasks. You can pause after a task finishes.');
   const result=await job('setup_run',{token,confirmed:true});
-  say('setup-result',result.message||'Tasks completed. Check remaining items below.');
+  feedback(result.message||'Tasks completed. Check remaining items below.');
+  if(result.plan?.state==='paused')return;
+  if(result.ready){rememberMode('existing');$('setup-progress').scrollIntoView({block:'start'});}
+  const account=result.rows?.find(r=>r.id==='account'&&r.state==='input');
+  if(account&&activeProfile==='takp')await inline('takp-create-account','client');
+  else if(result.ready)$('setup-group-final').open=true;
  });}
  function renderPlan(){
-  const box=$('setup-plan');box.replaceChildren();const p=plan||evidence().plan;
-  if(!p){box.append(node('p','Review the remaining tasks to see exactly what will run. Existing verified work is retained.'));return;}
-  box.append(node('p',p.message||'Saved setup progress'));
-  const list=node('ol');for(const [i,step]of p.steps.entries())list.append(node('li',(i<(p.completed||0)?'Completed · ':'')+step.label));box.append(list);
+  const box=$('setup-plan'),p=plan||(!changingInputs&&evidence().plan);
+  const signature=JSON.stringify([p,status().runtimeReady]);
+  if(box.dataset.signature===signature)return;
+  box.dataset.signature=signature;box.replaceChildren();
+  $('setup-plan-wrap').hidden=!p;
+  if(!p)return;
+  const reviewed=p.state==='reviewed';
+  const titles={reviewed:'Review your setup',complete:'Setup completed',needs_attention:'Setup needs attention',interrupted:'Setup interrupted',paused:'Setup paused',running:'Setup in progress'};
+  box.append(node('h3',titles[p.state]||'Saved progress'));
+  if(reviewed&&!status().runtimeReady)box.append(node('p','TRASC will install missing client services and graphics helpers first.','hint'));
+  if(reviewed&&p.space?.client_bytes)box.append(node('p',bytes(p.space.free_bytes)+' free · '+bytes(p.space.client_bytes)+' for extracted game files. The server, database and build need additional space.','hint'));
+  const list=node('ol');
+  for(const [i,step]of (p.steps||[]).entries()){
+   const done=i<(p.completed||0),active=p.state==='running'&&i===(p.completed||0);
+   const item=node('li',undefined,done?'done':active?'active':'');
+   item.append(node('span',done?'✓ Done':active?'Working':'Pending'),node('span',step.label));list.append(item);
+  }
+  box.append(list);
   if(p.error)box.append(node('p',p.error,'error'));
-  box.append(node('p','Plan: '+p.state.replaceAll('_',' ')+' · '+(p.completed||0)+' / '+p.steps.length+' tasks completed.','hint'));
+  box.append(node('p',reviewed?p.message:(p.completed||0)+' / '+p.steps.length+' tasks completed.','hint'));
  }
  function mount(){if(mounted)return;mounted=true;const root=$('setup-guide');
-  root.append(node('h2','Set up & verify your profile'),node('p','Server and client setup in one place. Checks reuse installed or restored files and retain your accounts, gameplay rules and offline companions.','hint'));
-  const modes=node('div',undefined,'buttons');for(const [key,label]of [['new','New setup'],['existing','Check installed setup'],['restore','Restore a backup']])modes.append(button('setup-mode-'+key,label,()=>rememberMode(key)));root.append(modes);
-  const help=node('p');help.id='setup-path-help';root.append(help);
-  const profileList=node('div');profileList.id='setup-profile-summary';profileList.setAttribute('aria-label','Profile verification');root.append(profileList);
-  const restore=node('div');restore.id='setup-restore-panels';root.append(restore);
-  const progress=node('p');progress.id='setup-progress';progress.setAttribute('role','status');root.append(progress);
-  const actions=node('div',undefined,'buttons');actions.append(button('setup-check','Check installed setup',check),button('setup-next','Review remaining tasks',review),button('setup-pause','Pause after current task',async()=>{try{const result=await api('setup_pause');notice(result.message);}catch(e){notice(e.message,true);}}));root.append(actions);const bar=node('div',undefined,'setup-progress-bar');progress.before(bar);bar.append(progress,actions);
-  const follow=node('label',undefined,'check'),toggle=node('input');toggle.type='checkbox';toggle.id='setup-follow';toggle.checked=true;toggle.addEventListener('change',()=>{try{localStorage.setItem('trasc.setup-follow.'+activeProfile,String(toggle.checked));}catch{}});follow.append(toggle,document.createTextNode('Follow the active setup task'));root.append(follow);
-  const list=node('ol',undefined,'setup-steps');list.id='setup-step-list';root.append(list);
+  root.append(named('p','setup-world',undefined,'guide-kicker'),named('h2','setup-title','Prepare your files'));
+  const modes=node('div',undefined,'guide-modes');modes.setAttribute('role','group');modes.setAttribute('aria-label','Setup path');
+  for(const [key,label]of [['new','New setup'],['existing','Use existing files'],['restore','Restore a backup']])modes.append(button('setup-mode-'+key,label,()=>{rememberMode(key);if(key==='new')$('setup-group-imports').open=true;}));
+  root.append(modes,named('p','setup-path-help'));
+  const profileList=node('details');profileList.append(node('summary','Saved checks for all worlds'),named('div','setup-profile-summary'));
+  root.append(named('div','setup-restore-panels'));
+  const progress=named('p','setup-progress');progress.setAttribute('role','status');
+  const actions=node('div',undefined,'buttons');
+  actions.append(button('setup-check','Verify this world',()=>check().catch(()=>{})),button('setup-next','Review setup',()=>review()),button('setup-pause','Pause after current task',async()=>{try{const result=await api('setup_pause');feedback(result.message);}catch(e){feedback(e.message,true);}}));
+  const route=button('setup-empty-action','Choose setup files',()=>window.openGuidedSetup('new'));
+  route.className='';actions.append(route);
+  const bar=node('div',undefined,'setup-progress-bar');
+  const result=named('p','setup-result');result.setAttribute('role','status');
+  const meter=named('progress','setup-meter');meter.setAttribute('aria-label','Required checks verified');
+  bar.append(progress,meter,actions,result);
+  const planWrap=named('div','setup-plan-wrap');planWrap.hidden=true;
+  const install=button('setup-apply','Install & verify',apply);install.className='';
+  planWrap.append(named('div','setup-plan'),install);
+  const follow=node('label',undefined,'check'),toggle=node('input');toggle.type='checkbox';toggle.id='setup-follow';toggle.checked=true;toggle.addEventListener('change',()=>{try{localStorage.setItem('trasc.setup-follow.'+activeProfile,String(toggle.checked));}catch{}});follow.append(toggle,document.createTextNode('Follow the active setup task'));
+  const list=named('ol','setup-step-list',undefined,'setup-steps');root.append(list);
+  const manualLabels={imports:'Database catalog & manual imports',runtime:'Offline archives & individual downloads',server:'Server components & advanced tools',client:'Client settings & connection'};
   for(const [i,[id,label]]of groups.entries()){
-   const item=node('li');item.dataset.key=id;const d=node('details',undefined,'setup-group');d.id='setup-group-'+id;d.open=i===0;d.dataset.persistPanel='setup-'+id;
-   const summary=node('summary');summary.addEventListener('click',()=>{delete d.dataset.autoOpened;});summary.append(node('span',String(i+1).padStart(2,'0'),'setup-number'),node('strong',label));const badge=node('span','Not checked','setup-badge');badge.id='setup-status-'+id;summary.append(badge);d.append(summary);
-   const body=node('div',undefined,'setup-body');body.id='setup-body-'+id;const results=node('div',undefined,'setup-evidence');results.id='setup-evidence-'+id;body.append(results);d.append(body);item.append(d);list.append(item);
+   const item=node('li');item.dataset.key=id;const d=named('details','setup-group-'+id,undefined,'setup-group');d.open=i===0;d.dataset.persistPanel='setup-'+id;
+   const summary=node('summary');summary.addEventListener('click',()=>{delete d.dataset.autoOpened;});summary.append(node('span',String(i+1),'setup-number'),node('strong',label),named('span','setup-status-'+id,'Not checked','setup-badge'));d.append(summary);
+   const body=named('div','setup-body-'+id,undefined,'setup-body');body.append(named('div','setup-evidence-'+id,undefined,'setup-evidence'));
+   if(id!=='final'){
+    const manual=named('details','setup-manual-'+id,undefined,'guide-manual');
+    manual.append(node('summary',manualLabels[id]),named('div','setup-manual-body-'+id,undefined,'setup-manual-content'));body.append(manual);
+   }
+   d.append(body);item.append(d);list.append(item);
   }
-  const extras=node('details');extras.id='setup-client-extras';extras.dataset.persistPanel='setup-client-extras';extras.append(node('summary','Optional: appearance, models & controller bindings'));const extrasBody=node('div');extrasBody.id='setup-body-extras';extras.append(extrasBody);$('setup-body-client').append(extras);
-  const advanced=node('details');advanced.id='setup-advanced-build';advanced.dataset.persistPanel='setup-advanced-build';advanced.append(node('summary','Advanced: source import, manual compilation & recovery'));const advancedBody=node('div');advancedBody.id='setup-body-advanced';advanced.append(advancedBody);$('setup-body-server').append(advanced);
-  $('setup-body-runtime').prepend(button('setup-runtime-open','Open installed runtime',()=>work(async()=>{await api('runtime_start');})),button('setup-install-runtimes','Install missing runtimes & helpers',()=>work(async()=>{
-   if(lastClientNative?.alive||state()?.running)throw Error('Stop the current game before installing missing components.');
-   if(!lastNative?.installed)await api('runtime_install');
-   if(!lastNative?.alive)await api('runtime_start');
-   if(!lastClientNative?.installed)await api('client_runtime_online');
-   const c=await api('client_native_state');if(!c.directx_installed)await api('client_directx_online');
-   await job('setup_scan',{allow_database_start:true});
+  const picker=named('div','guide-inputs'),files=node('div',undefined,'guide-files'),auto=node('div',undefined,'guide-services');
+  files.append(node('h3','You provide'));
+  for(const [key,label]of [['client','Choose ZIP'],['database','Choose file']]){
+   const item=named('div','guide-'+key+'-row',undefined,'guide-input');
+   const copy=node('div');copy.append(named('strong','guide-'+key+'-name'),named('p','guide-'+key+'-hint'),named('p','guide-'+key+'-chosen'));
+   item.append(copy,button('guide-'+key+'-pick',label,()=>pick(key)));files.append(item);
+  }
+  auto.append(node('h3','TRASC handles'),named('p','guide-automatic'),named('p','guide-space'),node('p','Internet is used for downloads. Play offline once setup is complete.','hint'));
+  picker.append(files,auto);$('setup-body-imports').prepend(picker);
+  const extras=named('details','setup-client-extras');extras.dataset.persistPanel='setup-client-extras';extras.append(node('summary','Appearance, models & controller bindings'),named('div','setup-body-extras'));$('setup-manual-body-client').append(extras);
+  const advanced=named('details','setup-advanced-build');advanced.dataset.persistPanel='setup-advanced-build';advanced.append(node('summary','Source import, manual compilation & recovery'),named('div','setup-body-advanced'));$('setup-manual-body-server').append(advanced);
+  $('setup-body-runtime').prepend(button('setup-runtime-open','Open installed runtime',()=>work(()=>openRuntime())),button('setup-install-runtimes','Install missing services & helpers',()=>work(async()=>{
+   await openRuntime(true);await installHelpers();feedback('Game services installed. Continue with your files or check the existing installation.');
   })));
-  $('setup-body-account').append(node('p','Existing accounts are retained. Custom and Traditional local login can create an account at first login when enabled. TAKP account creation stays in this step.','hint'));
-  const planBox=node('div');planBox.id='setup-plan';$('setup-body-final').append(planBox,button('setup-apply','Run reviewed tasks & verify',apply),node('p','World entry, zoning and companion summoning still need one in-game test. These checks never launch the game automatically.','hint'));
-  $('setup-body-final').append(button('setup-launch','Start server & launch client',()=>work(async()=>{
-   if(!evidence().ready)throw Error('Finish the required installation checks first. The top controls remain available for manual launch.');
-   if(!state()?.running)await job('start');
-   await launchEmbeddedClient('client');
-  })));
-  for(const [scope,label]of [['world_entry','I confirmed world entry'],['companion_summon','I confirmed companion summoning']])$('setup-body-final').append(button('setup-confirm-'+scope,label,()=>work(async()=>{await api('setup_confirm',{scope,confirmed:true});})));
-  const manual=node('p');manual.id='setup-device-checks';$('setup-body-final').append(manual);
-  const result=node('p');result.id='setup-result';result.setAttribute('role','status');$('setup-body-final').append(result);
-  const history=node('details');history.dataset.persistPanel='setup-history';history.append(node('summary','Activity & verification history'));const events=node('ol');events.id='setup-events';history.append(events);root.append(history);
-  const update=node('article',undefined,'card');update.id='installation-verification';update.append(node('h3','Installed profile verification'),node('p','Completed operations automatically refresh affected checks. Source update availability is separate.','hint'));
-  const status=node('p');status.id='installation-verification-summary';status.setAttribute('role','status');update.append(status,button('installation-recheck','Check installed setup',()=>{tab('setup');check();}));$('update-checklist').before(update);
+  $('setup-body-client').prepend(named('div','setup-body-account'));
+  $('setup-body-account').append(named('p','guide-account-help',undefined,'hint'));
+  const launch=button('setup-launch','Play',()=>window.launchGuidedGame());launch.className='';actions.prepend(launch);
+  $('setup-body-final').append(named('p','setup-first-login',undefined,'hint'));
+  const confirm=node('details');confirm.append(node('summary','Record in-game checks'));
+  for(const [scope,label]of [['world_entry','I confirmed world entry'],['companion_summon','I confirmed companion summoning']])confirm.append(button('setup-confirm-'+scope,label,()=>work(async()=>{await api('setup_confirm',{scope,confirmed:true});})));
+  confirm.append(named('p','setup-device-checks'));$('setup-body-final').append(confirm);
+  const history=node('details');history.dataset.persistPanel='setup-history';history.append(node('summary','Activity & verification history'),named('ol','setup-events'),follow);
+  root.append(bar,planWrap,list,history,profileList);
+  const update=named('article','installation-verification',undefined,'card');update.append(node('h3','Installed profile verification'),node('p','Completed operations refresh affected checks. Source update availability is separate.','hint'));
+  const status=named('p','installation-verification-summary');status.setAttribute('role','status');update.append(status,button('installation-recheck','Verify installed profile',()=>window.openGuidedSetup('existing',true).catch(()=>{})));$('update-checklist').before(update);
+  for(const id of ['db-candidate','source-url','source-ref','maps-url','maps-ref','content-url','content-ref','assets-url','assets-ref','client-resolution','client-fullscreen','build-jobs']){
+   $(id)?.addEventListener('change',()=>{if(currentTab==='setup'){if(id==='db-candidate'){delete staged.database;saveFiles();}editInputs();render();}});
+  }
   renderPlan();window.placeSetupTools(currentTab);
  }
+ function renderFiles(s){
+  const v=info(),takp=activeProfile==='takp',c=selectedDatabaseCandidate();
+  const detected={client:!!s?.client?.imported,database:!!s?.database_imported};
+  const seed=c?invalidInput(c)||c.id:'';
+  say('guide-client-name',v.client);say('guide-client-hint',v.zip);
+  say('guide-database-name',v.db);say('guide-database-hint',v.seed);
+  for(const key of ['client','database']){
+   const f=staged[key],picked=key==='database'&&seed||f?.name||'';
+   const b=$('guide-'+key+'-pick');
+   b.hidden=detected[key]||key==='database'&&takp;
+   b.disabled=locked()||!!lastClientNative?.alive||!!state()?.running;
+   b.classList.toggle('secondary',!!picked);
+   say(b.id,picked?'Change':key==='database'?'Choose file':'Choose ZIP');
+   const hint=$('guide-'+key+'-chosen');
+   hint.classList.toggle('error',key==='database'&&!!invalidInput(c)&&!detected[key]);
+   say(hint.id,detected[key]?'Installed · keep existing files':key==='database'&&takp?'Included':picked+(f?.size?' · '+bytes(f.size):''));
+  }
+  say('guide-automatic',v.auto);
+  say('guide-space',bytes(s?.free_bytes??lastNative?.free_bytes)+' free on this device. Review setup to check extraction space.');
+  say('guide-account-help',takp?'Use an existing local account or create one here when the database is ready.':'Existing accounts are kept. This world can create a local account at first login when enabled.');
+  say('setup-first-login',activeProfile==='traditional'?'Confirm compatibility at first login by entering a zone. This in-game check is separate from installation.':'Sign in and enter a zone to confirm gameplay. Companion summoning can be checked in the game.');
+  $('guide-inputs').hidden=mode!=='new';
+  return !!((detected.client||staged.client?.file)&&(takp||detected.database||staged.database?.file||c));
+ }
+ function currentGroup(e){
+  const p=e.plan,op=p?.state==='running'?p.steps?.[p.completed]?.operation:null;
+  if(op&&op!=='setup_scan')return op==='prepare_client'||op==='export_client'?'client':op==='import_client_zip'||op==='import_database'?'imports':'server';
+  const checking=e.rows?.find(r=>r.state==='verifying');
+  return checking?stepFor(checking):op==='setup_scan'?'final':null;
+ }
  function render(){mount();
-  if(profile!==activeProfile){profile=activeProfile;plan=null;try{mode=localStorage.getItem('trasc.setup-mode.'+profile)||'existing';}catch{mode='existing';}renderPlan();}
-  const e=evidence(),rows=e.rows||[],isHistorical=!!e.historical;
-  if(plan&&e.plan?.token===plan.token&&e.plan.state!=='reviewed')plan=null;
-  if(!plan&&!running&&!busy&&e.plan?.state==='reviewed'&&e.plan.profile===activeProfile){plan=e.plan;renderPlan();}
-  const activeJob=state()?.jobs?.find(j=>['queued','running'].includes(j.status));
+  if(profile!==activeProfile){
+   profile=activeProfile;plan=null;changingInputs=false;staged={};
+   const fresh=!lastNative?.installed&&!lastNative?.setup_profiles?.[profile]?.configured;
+   let previous;
+   try{
+    previous=localStorage.getItem('trasc.setup-mode.'+profile);
+    staged=JSON.parse(localStorage.getItem('trasc.staged-setup.'+profile)||'{}')||{};
+   }catch{}
+   if(typeof staged!=='object'||Array.isArray(staged))staged={};
+   mode=forcedMode||(fresh?'new':previous==='new'&&!evidence().ready?'new':'existing');
+  }
+  const g=status(),e=g.evidence,s=state(),rows=e.rows||[],isHistorical=g.historical;
+  if(s?.client?.imported&&staged.client){delete staged.client;saveFiles();}
+  if(s?.database_imported&&staged.database){delete staged.database;saveFiles();}
+  if(plan&&s?.setup&&!running&&(!e.plan||e.plan.token!==plan.token||e.plan.state!=='reviewed'))plan=null;
+  if(!plan&&!changingInputs&&!running&&!busy&&e.plan?.state==='reviewed'&&e.plan.profile===activeProfile&&!isHistorical)plan=e.plan;
+  const activeJob=s?.jobs?.find(j=>['queued','running'].includes(j.status));
   if(followJob!==activeJob?.id){followJob=activeJob?.id;followed.clear();}
   try{$('setup-follow').checked=localStorage.getItem('trasc.setup-follow.'+activeProfile)!=='false';}catch{}
-  const activeGroup=rows.find(r=>r.state==='verifying')?.group;
-  if(activeGroup&&$('setup-follow').checked&&!followed.has(activeGroup)){followed.add(activeGroup);const panel=$('setup-group-'+activeGroup);if(!panel.open){panel.dataset.autoOpened='true';panel.open=true;}}
-  $('setup-pause').disabled=e.plan?.state!=='running'||!!e.plan?.pause_requested;
-  $('setup-launch').disabled=!!locked()||!e.ready||isHistorical||!!lastClientNative?.alive;
-  for(const scope of ['world_entry','companion_summon'])$('setup-confirm-'+scope).disabled=!!locked()||!lastNative?.alive;
-  say('setup-device-checks',Object.entries(e.device_checks||{}).map(([scope,value])=>'User confirmed '+scope.replaceAll('_',' ')+' · '+new Date(value.at*1000).toLocaleString()).join(' · ')||'Device gameplay checks have not been confirmed.');
+  const activeGroup=currentGroup(e);
+  if(activeGroup&&$('setup-follow').checked&&!followed.has(activeGroup)){followed.add(activeGroup);const panel=$('setup-group-'+activeGroup);if(panel&&!panel.open){panel.dataset.autoOpened='true';panel.open=true;}}
+  const filesReady=renderFiles(s),fresh=mode==='new',restore=mode==='restore';
+  const missingRuntime=mode==='existing'&&lastNative&&!lastNative.installed&&!lastNative.installing;
+  const partial=!!(lastNative?.setup_profiles?.[activeProfile]?.configured||lastClientNative?.installed||rows.length||staged.client||staged.database);
+  const firstIssue=rows.find(r=>['attention','input','stale'].includes(r.state));
+  const launch=window.guidedPlayDecision?.();
+  const canPlay=g.ready&&(!launch||launch.kind==='play');
+  const title=restore?'Restore a backup':e.plan?.state==='running'?'Installing your world':plan?'Review your setup':g.resumable?'Resume setup':canPlay?'Ready to play':e.checking?'Checking this world':fresh?'Prepare your files':firstIssue?'Review your setup':'Check what’s installed';
+  say('setup-world',info().name+' · '+(restore?'Backups':fresh?'New setup':'Existing setup'));
+  say('setup-title',missingRuntime?(partial?'Finish game services':'No installation found'):title);
+  $('setup-empty-action').hidden=!missingRuntime||partial;
+  $('setup-empty-action').disabled=locked();
+  const services=$('setup-install-runtimes');
+  const offerServices=missingRuntime&&partial;
+  const serviceTarget=offerServices?$('setup-empty-action').parentElement:$('setup-body-runtime');
+  if(services.parentElement!==serviceTarget)serviceTarget.prepend(services);
+  services.classList.toggle('secondary',!offerServices);
+  $('setup-runtime-open').hidden=!lastNative?.installed||!!lastNative.alive;
+
+  $('setup-pause').hidden=e.plan?.state!=='running';$('setup-pause').disabled=!!e.plan?.pause_requested;
+  $('setup-launch').disabled=locked()||!canPlay||!!lastClientNative?.alive;
+  $('setup-launch').hidden=!canPlay;
+  say('setup-launch','Play '+info().name);
+  for(const scope of ['world_entry','companion_summon'])$('setup-confirm-'+scope).disabled=locked()||!lastNative?.alive;
+  say('setup-device-checks',Object.entries(e.device_checks||{}).map(([scope,value])=>'User confirmed '+scope.replaceAll('_',' ')+' · '+new Date(value.at*1000).toLocaleString()).join(' · ')||'No in-game checks confirmed yet.');
   for(const key of ['new','existing','restore'])$('setup-mode-'+key).setAttribute('aria-pressed',String(mode===key));
-  $('setup-restore-panels').hidden=mode!=='restore';
-  say('setup-path-help',mode==='restore'?'Choose Single Profile Restore or All Profile Restore. Review the archive before replacing anything; fresh checks run automatically afterward.':mode==='new'?'Select your inputs below. Review remaining tasks, then run the listed work in order on this page.':'Check what is already installed. Found or restored files become Verified only after the relevant check passes.');
-  const good=rows.filter(r=>r.state==='verified').length,detail=(isHistorical?'Saved results · ':'')+good+' / '+(e.required||11)+' checks verified'+(e.checked_at?' · '+new Date(e.checked_at*1000).toLocaleString():'')+'.';
-  say('setup-progress',(names[activeProfile]||'Profile')+' · '+(e.origin==='restored'?'Restored':'Installed')+' · '+detail+(isHistorical?' Open runtime for a fresh check.':''));say('installation-verification-summary',detail+(e.checking?' Checking…':e.ready?' Installed profile verified.':' Review remaining needs in Setup.'));
-  say('play-sync-summary',detail+' Update availability is checked separately.');
-  $('setup-check').disabled=!!locked()||!lastNative?.installed;$('setup-next').disabled=!!locked()||!lastNative?.alive;$('setup-apply').disabled=!!locked()||!lastNative?.alive||!plan||plan.profile!==activeProfile;
-  $('setup-runtime-open').disabled=!!locked()||!lastNative?.installed||lastNative?.alive;
-  $('setup-install-runtimes').disabled=!!locked();
-  $('installation-recheck').disabled=!!locked()||!lastNative?.installed;
-  const runtimeRows=[{id:'runtime',label:'Server runtime',state:lastNative?.alive?'verified':lastNative?.installed?'found':'input',detail:lastNative?.alive?'Control service responded.':lastNative?.installed?'Installed; open it to verify.':'Download the runtime or choose an offline archive.',target:'runtime-online'},{id:'client_runtime',label:'Client runtime & DirectX',state:lastClientNative?.installed&&lastClientNative?.directx_installed?'found':'input',detail:lastClientNative?.installed&&lastClientNative?.directx_installed?'Installed components detected; first client launch is the runtime test.':'Install the missing client runtime and model helpers.',target:'client-runtime-online'}];
+  $('setup-restore-panels').hidden=!restore;
+  const help=restore?'Review the archive before replacing any profiles. TRASC will check each world after restoration.':canPlay?'All required checks passed. Confirm first login on your device.':g.resumable?'Completed tasks are saved. Review the remaining work to resume.':fresh?'Choose your files. TRASC uses the local runtime to check them before you confirm installation.':'Verify the files on this device. This may open the runtime and database. No files, characters or rules are replaced by a check.';
+  say('setup-path-help',missingRuntime?(partial?
+   'Some files are present. Install the missing services to verify them, or choose Restore a backup to recover an archived profile.':
+   'Choose New setup to import your client and world files, or Restore a backup if you have a TRASC profile ZIP.'):help);
+  const detail=(isHistorical?'Saved results · ':'')+g.verified+' / '+g.required+' required checks passed'+(e.checked_at?' · '+new Date(e.checked_at*1000).toLocaleString():'');
+  const empty=!lastNative?.installed&&(!rows.length||missingRuntime);
+  const bar=$('setup-progress').parentElement;
+  const inFiles=fresh&&empty&&!plan&&!running&&!g.resumable;
+  if(inFiles&&bar.parentElement!==$('setup-body-imports'))$('guide-inputs').after(bar);
+  if(!inFiles&&bar.parentElement!==$('setup-guide'))$('setup-plan-wrap').before(bar);
+  if(inFiles&&!$('setup-group-imports').open&&!$('setup-group-imports').dataset.initialized)$('setup-group-imports').open=true;
+  if(inFiles)$('setup-group-imports').dataset.initialized='true';
+  const stateLabel=e.origin==='restored'?'Restored':empty?'New profile':e.checking?'Checking':canPlay?'Verified':isHistorical?'Last checked':'Current installation';
+  say('setup-progress',empty?(fresh?(filesReady?'Files selected · Ready for review':'Step 1 of 5 · Choose your files'):'No server runtime found for this world.'):stateLabel+' · '+detail);
+  $('setup-meter').max=g.required;$('setup-meter').value=g.verified;$('setup-meter').hidden=empty;
+  say('installation-verification-summary',detail+(e.checking?' · Checking…':canPlay?' · Ready to play':isHistorical?' · Verify for current results':' · Review remaining needs in Setup'));
+  $('setup-check').hidden=!lastNative?.installed;
+  $('setup-check').disabled=locked()||!lastNative?.installed;
+  say('setup-check','Verify '+info().name+' now');
+  $('setup-check').classList.toggle('secondary',canPlay||fresh||!!firstIssue);
+  const resume=g.resumable&&!changingInputs;
+  const stalled=!lastNative?.installed&&!fresh;
+  $('setup-next').hidden=restore||!!plan||stalled||e.plan?.state==='running';
+  $('setup-next').disabled=locked()||stalled||(!resume&&fresh&&!filesReady&&!lastNative?.installed);
+  $('setup-next').classList.toggle('secondary',!fresh&&!resume);
+  say('setup-next',resume?'Review & resume':fresh&&!lastNative?.installed?'Install runtime & review':fresh?'Review setup':'Review remaining work');
+  $('setup-apply').disabled=locked()||!plan||plan.profile!==activeProfile;
+  $('setup-apply').hidden=!plan||restore;
+  say('setup-apply',plan?.steps?.length===1&&plan.steps[0].operation==='setup_scan'&&g.runtimeReady?'Run final checks':'Install & verify');
+  $('setup-runtime-open').disabled=locked()||!lastNative?.installed||!!lastNative?.alive;
+  $('setup-install-runtimes').disabled=locked()||g.runtimeReady;
+  $('installation-recheck').disabled=locked()||!lastNative?.installed;
+  const runtimeRows=[{id:'runtime',label:'Server runtime',state:lastNative?.alive&&s?'verified':lastNative?.installed?'found':'input',detail:lastNative?.alive&&s?'Local service responded.':lastNative?.installed?'Installed. Open it to verify.':'Install online or choose an offline archive.',target:'runtime-online'},{id:'client_runtime',label:'Client runtime & DirectX',state:lastClientNative?.installed&&lastClientNative?.directx_installed?'verified':'input',detail:lastClientNative?.installed&&lastClientNative?.directx_installed?'Both components are installed. Confirm first launch in the game.':'Install the missing client runtime and graphics helpers.',target:'client-runtime-online'}];
   for(const [id]of groups){
-   const values=id==='runtime'?runtimeRows:id==='final'?[{id:'overall',label:'Installation checks',state:e.ready&&!isHistorical?'verified':e.checking?'verifying':'pending',detail:e.ready?(isHistorical?'Saved installation checks passed. Open the runtime for a fresh check.':'Installation checks passed. Confirm gameplay on your device.'):'Run Check installed setup after the listed work finishes.'}]:rows.filter(r=>r.group===id);
-   const content=$('setup-evidence-'+id),signature=JSON.stringify(values);if(content.dataset.signature!==signature){content.dataset.signature=signature;content.replaceChildren();
-    if(!values.length)content.append(node('p',e.origin==='restored'?'Restored · awaiting fresh verification.':'Not checked. Existing files will be inspected before work is proposed.','hint'));
-    for(const r of values){const box=node('div',undefined,'setup-check-row');box.dataset.state=r.state;box.append(node('strong',r.label),node('span',labels[r.state]||r.state,'setup-badge'),node('p',r.detail));if(r.id==='rules'&&Array.isArray(r.values)){const table=node('table');for(const value of r.values){if(!Array.isArray(value))continue;const tr=node('tr');for(const item of value)tr.append(node('td',String(item)));table.append(tr);}box.append(table);}if(r.checked_at)box.append(node('small','Checked '+new Date(r.checked_at*1000).toLocaleString()));if(r.target&&r.state!=='verified')box.append(button('setup-fix-'+r.id,'Review here',()=>inline(r.target,id)));content.append(box);}
+   const values=id==='runtime'?runtimeRows:id==='final'?[{id:'overall',label:'Installation checks',state:canPlay?'verified':e.checking?'verifying':'pending',detail:canPlay?'All required checks passed.':isHistorical?'Saved results only. Verify this world for current checks.':firstIssue?firstIssue.label+' needs attention.':!g.runtimeReady?'Finish Game services before launching.':launch?.detail||'Verify this profile before starting the game.'}]:rows.filter(r=>stepFor(r)===id);
+   const content=$('setup-evidence-'+id),signature=JSON.stringify([values,activeProfile,mode,isHistorical,s?.database_imported,s?.binaries_ready,s?.client?.imported,s?.build_ready,s?.traditional?.components?.quests?.imported]);
+   if(content.dataset.signature!==signature){
+    content.dataset.signature=signature;content.replaceChildren();
+    if(!values.length&&!(fresh&&id==='imports'))content.append(node('p',id==='server'?info().auto:e.origin==='restored'?'Restored · awaiting fresh verification.':'This step will be checked during setup.','hint'));
+    for(const r of values){
+     if(fresh&&id==='imports'&&!r.checked_at&&['pending','found'].includes(r.state))continue;
+     const box=node('div',undefined,'setup-check-row');box.dataset.state=r.state;
+     box.append(node('strong',r.label),node('span',isHistorical&&r.state==='verified'&&id!=='runtime'?'Previously verified':labels[r.state]||r.state,'setup-badge'),node('p',r.detail));
+     if(r.id==='rules'&&Array.isArray(r.values)){const table=node('table');for(const value of r.values){if(!Array.isArray(value))continue;const tr=node('tr');for(const item of value)tr.append(node('td',String(item)));table.append(tr);}box.append(table);}
+     if(r.checked_at)box.append(node('small','Checked '+new Date(r.checked_at*1000).toLocaleString()));
+     if(r.target&&!['verified','optional','verifying'].includes(r.state)){
+      const [target,label]=repair(r);
+      if(target==='review-client-data')box.append(node('p','Refresh only the generated game data from the current database. Your world and characters stay in place.','hint'));
+      box.append(button('setup-fix-'+r.id,label,()=>inline(target,id)));
+      if(['attention','input','stale'].includes(r.state)&&r.checked_at)box.append(setupLog(r));
+     }
+     content.append(box);
+    }
    }
-   const all=values.length&&values.every(r=>['verified','optional'].includes(r.state));const checking=values.some(r=>r.state==='verifying');say('setup-status-'+id,checking?'Checking…':all?'Verified':values.some(r=>['attention','stale'].includes(r.state))?'Needs attention':values.some(r=>r.state==='input')?'Needs input':values.length?'Review':'Not checked');
+   const all=values.length&&values.every(r=>['verified','optional'].includes(r.state));
+   const checking=values.some(r=>r.state==='verifying');
+   const badge=checking?'Checking…':activeGroup===id?'Working…':all?isHistorical?'Saved':'Verified':values.some(r=>['attention','stale'].includes(r.state))?'Needs attention':id==='imports'&&fresh&&filesReady?'Selected':values.some(r=>r.state==='input')?'Needs input':values.length?'Review':'Not checked';
+   say('setup-status-'+id,badge);
    const panel=$('setup-group-'+id),previous=panel.dataset.state;
-   panel.dataset.state=all?'verified':checking?'verifying':'pending';
+   panel.dataset.state=all&&!isHistorical?'verified':checking?'verifying':'pending';
    if(all&&!isHistorical&&previous!=='verified'){
     let expanded=false;try{expanded=localStorage.getItem('trasc.panels.'+activeProfile+'.setup-'+id)==='true';}catch{}
     if((!expanded||panel.dataset.autoOpened==='true')&&!panel.contains(document.activeElement)){delete panel.dataset.autoOpened;panel.open=false;}
@@ -179,12 +486,25 @@
   }
   const summaries=$('setup-profile-summary');const ps=lastNative?.setup_profiles||{};const text=Object.entries(names).map(([id,label])=>{const p=ps[id],r=p?.saved?.rows||{};return label+': '+(p?.configured?Object.values(r).filter(v=>v.state==='verified').length+' saved checks verified':p?'Not configured':'Not inspected');}).join(' · ');if(summaries.textContent!==text)summaries.textContent=text;
   const events=$('setup-events'),eventText=JSON.stringify(e.events||[]);if(events.dataset.signature!==eventText){events.dataset.signature=eventText;events.replaceChildren();for(const v of [...(e.events||[])].reverse())events.append(node('li',new Date(v.at*1000).toLocaleTimeString()+' · '+v.text));}
-  if(!plan&&e.plan)renderPlan();
+  renderPlan();
   if(typeof window.refreshCollapsiblePanels==='function')window.refreshCollapsiblePanels();
  }
  window.renderReadiness=function(){renderOriginal();render();};
+ window.guidedSetupState=status;
+ window.verifyGuidedSetup=check;
+ window.openGuidedSetup=async function(value='existing',runCheck=false){
+  rememberMode(value);tab('setup');
+  const g=status();
+  const target=value==='new'?'imports':!g.runtimeReady?'runtime':g.ready?'final':null;
+  if(value==='existing'&&!lastNative?.installed)$('setup-group-imports').open=false;
+  if(target)$('setup-group-'+target).open=true;
+  $('setup-guide').scrollIntoView({block:'start'});
+  return runCheck?check():g;
+ };
  Object.assign(operationLabels,{setup_scan:'Verifying installed setup',setup_plan:'Reviewing remaining setup tasks',setup_run:'Completing setup and verification'});
- // Restore returns here after native verification, including when the runtime was closed.
- try{if(sessionStorage.getItem('trasc.open-restored-setup')){sessionStorage.removeItem('trasc.open-restored-setup');tab('setup');}}catch{}
  render();
+ if(restored){
+  try{sessionStorage.removeItem('trasc.open-restored-setup');}catch{}
+  window.openGuidedSetup('restore');
+ }
 })();

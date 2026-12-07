@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const {execFileSync}=require('child_process');
@@ -78,6 +78,7 @@ const server=http.createServer((req,res)=>{
     await page.evaluate(()=>{activeProfile='custom';lastClientNative={...fixture.nativeStates.custom.stopped,compatibility_warnings_enabled:true};renderClientCompatibilityWarnings();});
     await page.evaluate(()=>{fixture.cancelLaunch=true;});
     const views=await page.evaluate(()=>fixture.calls.filter(c=>c.op==='client_view').length);
+    await openControls(page);
     await page.click('#client-launch');await idle();
     assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>c.op==='client_view').length),views,'Cancelled native confirmation does not open the client display');
     assert.equal(await page.textContent('#notice'),'Client launch cancelled.');
@@ -90,6 +91,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>c.op==='client_view').length),views+1,'A stale launch response never opens another profile');
    }else{
     assert(await page.isDisabled('#client-compatibility-warnings'),'Custom warning preference is disabled for other profiles');
+    await openControls(page);
     await page.click('#client-launch');await idle();
     assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>c.op==='client_view').length),1,'Other profiles retain normal client launch');
    }

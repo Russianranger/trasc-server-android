@@ -1,0 +1,92 @@
+// Real scripts, mock Android responses. Navigation must never import, build or launch.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const root=path.resolve('app/src/main/assets/ui');
+(async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({viewport:{width:393,height:852}});
+  page.setDefaultTimeout(8000);
+  const errors=[];
+  page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message)});
+  await page.route('http://launcher.local/**',async route=>{
+   const file=new URL(route.request().url()).pathname.slice(1)||'index.html';
+   if(!/^[\w.-]+$/.test(file)||!fs.existsSync(path.join(root,file)))return route.fulfill({status:404,body:''});
+   await route.fulfill({path:path.join(root,file)});
+  });
+  await page.addInitScript(()=>{
+   const profile=sessionStorage.getItem('native.active')||'custom';
+   let history=JSON.parse(sessionStorage.getItem('native.history')||'[]');
+   window.FirstRun={profile,history,configured:{},reject:false};
+   window.Trasc={call(id,op,raw){
+    const args=JSON.parse(raw);
+    history.push({op,args});
+    sessionStorage.setItem('native.history',JSON.stringify(history));
+    const configured=!!FirstRun.configured[profile];
+    let result={};
+    if(op==='native_state')result={profile,installed:configured,alive:false,status:'Stopped',free_bytes:48e9,
+     setup_profiles:Object.fromEntries(['custom','traditional','takp'].map(k=>[k,{configured:!!FirstRun.configured[k]}]))};
+    if(op==='client_native_state')result={profile,installed:configured,alive:false,busy:false,directx_installed:configured,launch_options:{}};
+    if(op==='profile_switch'){
+     if(FirstRun.reject){queueMicrotask(()=>window.nativeReply(id,{ok:false,error:'Transfer in progress'}));return;}
+     sessionStorage.setItem('native.active',args.profile);
+    }
+    if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
+    // Even a very fast native callback must find the profile guard installed.
+    queueMicrotask(()=>window.nativeReply(id,{ok:true,result}));
+   }};
+  });
+  await page.goto('http://launcher.local/');
+  const idle=()=>page.waitForFunction(()=>window.renderLauncherHome&&lastNative&&lastClientNative&&!polling&&!busy);
+  await idle().catch(async e=>{console.error(errors,await page.evaluate(()=>[typeof window.renderLauncherHome,typeof activeProfile,!!lastNative,!!lastClientNative,polling,busy,window.FirstRun?.history?.slice(-4),document.getElementById('runtime-status')?.textContent]));throw e});await page.evaluate(()=>document.fonts.ready);
+  const visible=id=>page.locator('#'+id).isVisible();
+  assert(await visible('welcome'));assert(!await visible('manual-drawer'));assert(!await visible('profile-drawer'));
+  assert(!await visible('play-primary'));assert.equal(await page.locator('#welcome .world-card').count(),3);
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.evaluate(()=>document.activeElement.dataset.world),'custom');
+  await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+  assert.equal(await page.textContent('#welcome-start'),'Set up Traditional');
+  await page.click('#controls-toggle');await page.keyboard.press('Escape');
+  assert(!await visible('manual-drawer'));assert.equal(await page.evaluate(()=>document.activeElement.id),'controls-toggle');
+  for(const [width,height] of [[320,640],[360,740],[393,852],[640,360],[720,480],[850,490],[1024,600],[1280,720]]){
+   await page.setViewportSize({width,height});
+   for(const profile of ['custom','traditional','takp']){
+    await page.locator('[data-world="'+profile+'"]').click();
+    const dims=await page.evaluate(()=>{scrollTo(0,0);const c=document.getElementById('welcome-start'),r=c.getBoundingClientRect();return [document.documentElement.scrollWidth,Math.ceil(r.bottom),r.height];});
+    assert(dims[0]<=width,'No horizontal scroll on '+profile+' at '+width+' ('+dims+')');
+    assert(dims[1]<=height,'First action fully visible on '+profile+' at '+width+' ('+dims+')');
+    assert(dims[2]>=48);
+   }
+  }
+  assert.equal(await page.evaluate(()=>FirstRun.history.filter(h=>h.op==='profile_switch').length),0);
+  await page.click('#welcome-help');assert(await visible('welcome-hints'));await page.click('#welcome-help');
+  await page.click('#controls-toggle');assert(await visible('manual-drawer'));await page.click('#controls-toggle');
+  await page.click('#world-toggle');assert(await visible('profile-drawer'));await page.click('#world-toggle');
+  await page.evaluate(async()=>{FirstRun.configured.traditional=true;await poll()});
+  await page.click('[data-world=traditional]');assert.equal(await page.textContent('#welcome-start'),'Open Traditional');
+  await page.evaluate(()=>FirstRun.reject=true);
+  await page.click('#welcome-start');await idle();assert((await page.textContent('#notice')).includes('Transfer in progress'));
+  assert.equal(await page.evaluate(()=>activeProfile),'custom');
+  await page.evaluate(()=>FirstRun.reject=false);
+  if(process.env.TRASC_CAPTURE){await page.click('[data-world=custom]');await page.evaluate(()=>document.getElementById('notice').hidden=true);
+   for(const [width,height] of [[393,852],[1280,720],[640,360]]){
+    await page.setViewportSize({width,height});await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:process.env.TRASC_CAPTURE+'/first-'+width+'.png'});
+   }
+  }
+  await page.click('[data-world=custom]');
+  await page.click('#welcome-existing');await page.waitForFunction(()=>currentTab==='setup'&&window.guidedSetupState?.().mode==='existing');
+  await page.click('#launcher-home');await page.click('#welcome-restore');await page.waitForFunction(()=>currentTab==='setup'&&window.guidedSetupState?.().mode==='restore');
+  await page.click('#launcher-home');await page.click('[data-world=takp]');
+  await Promise.all([page.waitForEvent('load'),page.click('#welcome-start')]);await idle();
+  await page.waitForFunction(()=>activeProfile==='takp'&&currentTab==='setup'&&window.guidedSetupState?.().mode==='new');
+  assert(!await visible('welcome'));
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('trasc.pending-setup-route')),null);
+  assert(await page.evaluate(()=>FirstRun.history.filter(h=>h.op==='profile_switch').every(h=>h.args.__profile==='custom')));
+  assert.deepEqual(await page.evaluate(()=>FirstRun.history.filter(h=>/^(start|client_start|pick|setup_run|runtime_install|profile_delete|save_gameplay|import_.+)$/.test(h.op))),[]);
+  await page.click('#launcher-home');await page.evaluate(async()=>{FirstRun.configured.takp=true;await poll()});
+  assert(!await visible('welcome'));assert(await visible('play-primary'));
+  await page.click('.primary-nav [data-area=settings]');await page.click('#settings-theme');assert(await visible('launcher-theme'));
+  assert.deepEqual(errors,[]);
+  console.log('PASS: first run, responsive choices, safe native transition, known profile and restore paths');
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

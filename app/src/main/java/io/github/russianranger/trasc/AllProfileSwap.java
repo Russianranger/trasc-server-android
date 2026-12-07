@@ -84,9 +84,8 @@ final class AllProfileSwap {
             String part=parts.get(i);File current=live(base,part),next=new File(staging,part.startsWith("global/")?part:"worlds/"+part);
             if(Files.isSymbolicLink(current.toPath())||Files.isSymbolicLink(next.toPath()))throw new IOException("A restored world component cannot be a symbolic link");
             if(!exists(next))throw new IOException("Missing staged world component: "+part);
-            if(!replace&&!part.startsWith("global/")&&exists(current)) {
-                File[] children=current.listFiles();if(children==null||children.length>0)throw new IOException("Select Replace all worlds before restoring existing sessions");
-            }
+            if(!replace&&!part.startsWith("global/")&&SessionArchive.hasLocalData(current))
+                throw new IOException("Review the backup and approve replacement before restoring existing profiles.");
             journal.setProperty("had."+i,String.valueOf(exists(current)));
         }
         store(base,journal);

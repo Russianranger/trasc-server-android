@@ -10,6 +10,9 @@ import json
 from pathlib import Path
 import re
 import secrets
+import shutil
+import stat
+import zipfile
 import time
 import threading
 import subprocess
@@ -143,7 +146,12 @@ def _signature(engine, key):
             if len(candidates)==1:path=dep.confined(engine,candidates[0])
         try:
             info = path.stat()
-            values.append([relative, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+            # Launch rewrites these two small generated configs on every start.
+            # A byte-identical rewrite must not invalidate the preceding live scan.
+            if relative in ('server/eqemu_config.json', 'server/login.json') and info.st_size <= 1024**2 and stat.S_ISREG(info.st_mode):
+                values.append([relative, hashlib.sha256(path.read_bytes()).hexdigest()])
+            else:
+                values.append([relative, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
         except FileNotFoundError:
             values.append([relative, None])
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()
@@ -169,7 +177,10 @@ def status(engine):
         record['rows'] = [record['rows'].get(key, _row(key, 'found' if _detected(engine, key) else 'pending',
             'Found on this device; not verified yet.' if _detected(engine, key) else 'Not configured or not yet checked.')) for key in CHECKS]
         record['verified'] = sum(row['state'] == 'verified' for row in record['rows'])
-        record['required'] = len(record['rows'])
+        # Traditional's compatibility row becomes optional only after the local
+        # client checks have actually run. Missing files still block launch.
+        record['required'] = sum(row['state'] != 'optional' for row in record['rows'])
+        record['first_login'] = [row['label'] for row in record['rows'] if row['state'] == 'optional']
         record['ready'] = all(row['state'] in ('verified','optional') for row in record['rows'])
         record['device_check'] = 'World entry and companion summoning require an in-game check.'
         return record
@@ -206,6 +217,12 @@ def invalidate(engine, operation, args=None):
 
 
 def operation_finished(engine, operation, args=None, error=None):
+    if operation == 'start' and not error:
+        changed = [row['id'] for row in status(engine)['rows']
+                   if row['id'] in ('scripts', 'connection') and row['state'] == 'stale']
+        if changed:
+            scan(engine, {'checks': changed, 'allow_database_start': False}, automatic=True)
+        return
     keys = affected(operation, args)
     if not keys:
         return
@@ -436,6 +453,94 @@ def scan(engine, args=None, automatic=False):
     return status(engine)
 
 
+def _client_preview(engine, filename):
+    """Inspect only the staged ZIP. No installation or world mutation here."""
+    from engine import MAX_EXTRACT_BYTES, MAX_FILES
+    from pathlib import PurePosixPath
+    if not isinstance(filename, str) or not filename or Path(filename).name != filename:
+        raise ValueError('Choose the client ZIP again using the file picker')
+    archive = dep.confined(engine, engine.work / 'incoming' / filename)
+    if not archive.is_file():
+        raise ValueError('The selected client ZIP is missing. Choose it again in Your files.')
+    try:
+        with zipfile.ZipFile(archive) as source:
+            total = 0
+            executables = []
+            members = set()
+            for index, item in enumerate(source.infolist(), 1):
+                total += item.file_size
+                if index > MAX_FILES or total > MAX_EXTRACT_BYTES:
+                    raise ValueError('The client ZIP exceeds the supported import size')
+                path = PurePosixPath(item.filename)
+                if (path.is_absolute() or '..' in path.parts or '\\' in item.filename
+                        or (path.parts and ':' in path.parts[0])
+                        or stat.S_ISLNK(item.external_attr >> 16) or item.flag_bits & 1):
+                    raise ValueError('Choose an unencrypted game ZIP containing only ordinary files and folders')
+                if item.is_dir() or not item.file_size:
+                    continue
+                members.add(path)
+                if path.name.casefold() == 'eqgame.exe':
+                    executables.append(item)
+            if len(executables) != 1:
+                raise ValueError('Choose a complete client ZIP with exactly one eqgame.exe')
+            exe = executables[0]
+            with source.open(exe) as stream:
+                if stream.read(2) != b'MZ':
+                    raise ValueError('The selected eqgame.exe is not a Windows executable')
+            root = PurePosixPath(exe.filename).parent
+            files = {path.name.casefold() for path in members if path.parent == root}
+            if engine.profile == 'takp':
+                if not {'eqmac.exe', 'eqmain.dll', 'eqgfx_dx8.dll', 'eqstr_en.txt'} <= files:
+                    raise ValueError('Choose the complete Windows TAKP 2.1 or 2.2 ZIP, including eqmac.exe')
+            elif 'eqmac.exe' in files and 'eqgfx_dx8.dll' in files:
+                raise ValueError('This is a TAKP client. Choose a Rain of Fear II client ZIP instead.')
+            if not any(name.endswith(('.s3d', '.eqg')) for name in files):
+                raise ValueError('Choose a complete game ZIP including the zone and model files')
+    except (zipfile.BadZipFile, NotImplementedError, EOFError) as error:
+        raise ValueError('Choose a readable ZIP of your complete game directory') from error
+    free = shutil.disk_usage(engine.work).free
+    if free < total + 64 * 1024**2:
+        raise ValueError('Insufficient free space to extract the client. Free storage and review again.')
+    return {'client_bytes': total, 'free_bytes': free}
+
+
+def _input_stamps(engine, steps):
+    """Require a new review if a private staged input was replaced."""
+    result = {}
+    for step in steps:
+        args = step['args']
+        if step['operation'] == 'import_client_zip':
+            name = 'incoming/' + args['file']
+        elif step['operation'] == 'import_database' and args.get('selection', '').startswith('incoming/'):
+            name = args['selection'].split('!', 1)[0]
+        else:
+            continue
+        path = dep.confined(engine, engine.work / name)
+        if path.parent != engine.work / 'incoming' or not path.is_file():
+            raise ValueError('A selected file is missing. Choose it again in Your files.')
+        st = path.stat()
+        result[name] = [st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+    return result
+
+
+def _task_label(operation, values):
+    if operation == 'setup_matched_install':
+        return 'Install matched Custom release ' + values['version'] + ' and preserve gameplay rules and companions'
+    if operation == 'import_content':
+        return 'Download quests, plugins and Lua modules' if values['kind'] == 'quests' else 'Download server assets and opcodes'
+    return {
+        'import_client_zip': 'Import your game client',
+        'import_database': 'Import the selected database into this new world',
+        'import_source': 'Download server source',
+        'import_maps': 'Download maps',
+        'build': 'Compile the server on this device',
+        'deploy': 'Deploy the staged server',
+        'prepare_client': 'Prepare the client and refresh game data',
+        'takp_setup': 'Download TAKP source, maps, quests and server assets',
+        'takp_initialize_database': 'Initialize the included TAKP database'
+    }[operation]
+
+
 def preview(engine, args):
     """Prepare a concrete, bounded plan. Imports/overwrites require their own inputs."""
     if engine.server_running():
@@ -444,8 +549,8 @@ def preview(engine, args):
     rows = {r['id']:r for r in record['rows']}
     steps = []
     requests = args.get('tasks', [])
-    allowed = {'import_source','import_maps','import_database','import_client_zip','build','deploy','prepare_client','takp_setup','takp_initialize_database','setup_matched_install'}
-    if not isinstance(requests, list) or len(requests)>9:
+    allowed = {'import_content','import_source','import_maps','import_database','import_client_zip','build','deploy','prepare_client','takp_setup','takp_initialize_database','setup_matched_install'}
+    if not isinstance(requests, list) or len(requests)>11:
         raise ValueError('Invalid setup task list')
     seen = set()
     for request in requests:
@@ -454,13 +559,26 @@ def preview(engine, args):
         operation = request['operation']; values = request.get('args', {})
         if not isinstance(values,dict) or values.get('replace') or values.get('__profile',engine.profile)!=engine.profile:
             raise ValueError('Replacement requires the component’s separate review')
-        seen.add(operation)
+        if operation == 'import_content':
+            kind = values.get('kind')
+            if engine.profile != 'traditional' or kind not in ('quests', 'assets') or ('content', kind) in seen:
+                raise ValueError('Choose each Traditional quest or asset package only once')
+            if not values.get('url') or values.get('file'):
+                raise ValueError('Select an online Traditional content source or use the manual ZIP importer')
+            seen.add(('content', kind))
+            if (engine.work / 'server' / kind).exists():
+                continue
+        else:
+            seen.add(operation)
         # Fresh setup never overwrites detected inputs, even if the UI is stale.
         present = {'import_source': (engine.work/'sources/current').exists(),
-                   'import_maps': (engine.work/'maps').exists(),
+                   # Engine creates an empty maps directory for every new world.
+                   # Keep any existing content for explicit manual review.
+                   'import_maps': (engine.work/'maps').exists() and (
+                       not (engine.work/'maps').is_dir() or any((engine.work/'maps').iterdir())),
                    'import_database': bool(engine.config.get('database_imported')),
                    'takp_initialize_database': bool(engine.config.get('database_imported')),
-                   'import_client_zip': bool(engine._local_client(required=False)),
+                   'import_client_zip': bool(engine._local_client(required=False)) or (engine.work/'client/current').exists(),
                    'build': (engine.work/'server/bin/world').exists(),
                    'deploy': (engine.work/'server/bin/world').exists(),
                    'takp_setup': (engine.work/'sources/current').exists()}
@@ -473,7 +591,11 @@ def preview(engine, args):
             import matched_release
             release = matched_release.pin()
             values = {'release_sha256':release['sha256'], 'version':release['version']}
-        steps.append({'operation':operation,'args':copy.deepcopy(values),'label':('Install matched Custom release '+values['version']+'; preserve rules and companions' if operation=='setup_matched_install' else operation.replace('_',' ').capitalize())+(' · '+str(values.get('url') or values.get('selection') or values.get('file')) if any(values.get(k) for k in ('url','selection','file')) else '')})
+        label = _task_label(operation, values)
+        source = values.get('url') or values.get('selection') or values.get('file')
+        if source:
+            label += ' · ' + str(source)
+        steps.append({'operation': operation, 'args': copy.deepcopy(values), 'label': label})
     if engine.config.get('database_imported') and engine._local_client(required=False) and (engine.work/'server/bin/export_client_files').is_file():
         if rows['client_data']['state'] != 'verified' and 'prepare_client' not in seen:
             steps.append({'operation':'export_client','args':{},'label':'Refresh generated client data from the current database'})
@@ -496,7 +618,19 @@ def preview(engine, args):
         steps=copy.deepcopy(previous.get('steps',[])[previous.get('completed',0):])
     if not steps or steps[-1]['operation'] != 'setup_scan':
         steps.append({'operation':'setup_scan','args':{'allow_database_start':True},'label':'Verify the current installation and retain each result'})
+    space = {}
+    for step in steps:
+        if step['operation'] == 'import_client_zip':
+            space = _client_preview(engine, step['args'].get('file'))
+        if step['operation'] == 'import_database' and args.get('guided'):
+            selection = step['args'].get('selection')
+            seed = next((c for c in engine.database_catalog() if c['id'] == selection), None)
+            if not seed or seed['kind'] not in ('sql', 'peq_bundle'):
+                raise ValueError('Choose a full database or a complete supported bundle in Your files.')
+            if seed['kind'] == 'peq_bundle' and engine.profile != 'traditional':
+                raise ValueError('A five-part PEQ archive belongs to Traditional. Choose the full Triptych SQL database.')
     plan = {'token':secrets.token_hex(16),'profile':engine.profile,'epoch':_epoch(engine),
+            'space':space, 'input_stamps':_input_stamps(engine, steps),
             'created_at':time.time(),'state':'reviewed','steps':steps,'completed':0,
             'signature':{key:_signature(engine,key) for key in CHECKS},
             'message':'Existing database, accounts and gameplay choices are retained. Only the listed tasks will run.'}
@@ -505,6 +639,37 @@ def preview(engine, args):
         saved['plan'] = plan
         _save(engine, saved)
     return plan
+
+
+def _after_task(engine, plan, step, index):
+    """Keep running work across the database identity change of a fresh seed.
+
+    A restored or unrelated database must never inherit a prior plan or green
+    checks. Only the same in-flight import can carry its progress into the new
+    identity. Read the latest ledger so a pause requested during import survives.
+    """
+    record = load(engine)
+    if record['epoch'] != plan['epoch']:
+        previous = _read(engine, LEDGER, {})
+        latest = previous.get('plan') or {}
+        if not (step['operation'] == 'import_database'
+                and 'setup_restore_epoch' not in engine.config
+                and engine.config.get('database_imported')
+                and engine.config.get('database_source') == step['args'].get('selection')
+                and previous.get('profile') == engine.profile == plan['profile']
+                and previous.get('epoch') == plan['epoch']
+                and latest.get('token') == plan['token']
+                and latest.get('state') == 'running'
+                and latest.get('completed') == index):
+            raise ValueError('The selected database changed. Verify this profile and review setup again.')
+        record = _new(engine)
+        plan['epoch'] = record['epoch']
+        record['plan'] = dict(latest, epoch=record['epoch'])
+        record['events'] = previous.get('events', [])[-39:]
+    active = record.get('plan') or {}
+    if active.get('token') != plan['token'] or active.get('state') != 'running':
+        raise ValueError('Setup changed during this task. Verify this profile and review setup again.')
+    return record
 
 
 def run(engine, args):
@@ -517,6 +682,8 @@ def run(engine, args):
             raise ValueError('This setup plan expired or already ran. Review remaining work again.')
         if any(plan['signature'].get(key) != _signature(engine,key) for key in CHECKS):
             raise ValueError('Installation changed after review. Review remaining tasks again.')
+        if plan.get('input_stamps', {}) != _input_stamps(engine, plan['steps']):
+            raise ValueError('A selected file changed after review. Review setup again.')
         plan['state']='running'
         _save(engine,record)
     try:
@@ -533,6 +700,8 @@ def run(engine, args):
                 raise ValueError('Server started while preparing setup. Stop it before resuming.')
             if engine.current_job is not None:
                 engine.current_job['progress']={'message':step['label']}
+            if step['operation'] == 'import_client_zip' and (engine.work / 'client/current').exists():
+                raise ValueError('A client is already installed. Verify the profile or review replacement separately.')
             invalidate(engine, step['operation'], step['args'])
             if step['operation']=='setup_matched_install':
                 import matched_release
@@ -545,7 +714,7 @@ def run(engine, args):
             else:
                 result = scan(engine, step['args']) if step['operation']=='setup_scan' else engine.dispatch(step['operation'],step['args'])
             with LOCK:
-                record=load(engine)
+                record=_after_task(engine, plan, step, index)
                 record['plan']['completed']=index+1
                 _event(record,step['label']+' completed')
                 _save(engine,record)
@@ -557,7 +726,7 @@ def run(engine, args):
     except Exception as error:
         with LOCK:
             record=load(engine)
-            if record.get('plan'):
+            if (record.get('plan') or {}).get('token') == plan['token']:
                 record['plan'].update(state='interrupted',error=str(error))
             _event(record,'Setup paused: '+str(error),'attention')
             _save(engine,record)

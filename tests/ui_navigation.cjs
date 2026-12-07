@@ -1,4 +1,5 @@
 const {chromium}=require('playwright');
+const {openControls}=require('./launcher-ui-helper.cjs');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,'');
@@ -16,7 +17,7 @@ const server=http.createServer((req,res)=>{
   const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.addScriptTag({content:`const $=id=>document.getElementById(id);let currentTab='play',activeProfile='custom';
+  await page.addScriptTag({content:`const $=id=>document.getElementById(id);let currentTab='play',activeProfile='custom',lastNative=null,lastClientNative=null;
    function renderOverview(){}function api(){return Promise.resolve({});}function notice(){}
    function browse(){return Promise.resolve();}function logs(){return Promise.resolve();}function loadLogRetention(){return Promise.resolve();}
    window.fixture={mutations:0};${actualTab}
@@ -24,6 +25,7 @@ const server=http.createServer((req,res)=>{
    document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>tab(button.dataset.tab)));
    document.getElementById('source-git').addEventListener('click',()=>fixture.mutations++);`});
   await page.addScriptTag({path:path.join(root,'navigation.js')});
+  await page.addScriptTag({path:path.join(root,'launcher-home.js')});
   await page.addScriptTag({path:path.join(root,'controller-menu.js')});
   const activeTab=()=>page.locator('.tab.active').getAttribute('id');
   const area=()=>page.locator('.primary-nav [aria-current=page]').getAttribute('data-area');
@@ -36,7 +38,8 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('.secondary-nav:visible').count(),0,'Play opens without a secondary menu');
   await command('nextTab');assert.equal(await area(),'manage');assert.equal(await activeTab(),'setup');
   assert.equal(await page.locator('#setup-tools').getAttribute('open'),null,'Setup guide leads before advanced tools');
-  await page.click('.secondary-nav [data-tab=server]');assert.equal(await activeTab(),'server');
+  await page.click('.secondary-nav [data-tab=server]');
+  assert.equal(await activeTab(),'server','The first tap after gamepad navigation must reach the intended button');
   await command('nextTab');assert.equal(await area(),'customize');assert.equal(await activeTab(),'gameplay');
   await command('nextTab');assert.equal(await area(),'settings');assert.equal(await activeTab(),'client');
   await command('nextTab');assert.equal(await area(),'play');
@@ -67,6 +70,7 @@ const server=http.createServer((req,res)=>{
   await command('back');assert.equal(await page.evaluate(()=>document.activeElement.closest('article')?.id),'takp-skeleton-panel');
   await command('back');assert.equal(await page.evaluate(()=>document.activeElement.dataset.area),'customize');
   await command('back');assert.equal(await activeTab(),'play','B returns to Play after collapsing local controls');
+  await openControls(page);
   for(const width of [375,720,1280]){
    await page.setViewportSize({width,height:width===720?1280:812});
    assert(await page.locator('.primary-nav').evaluate(element=>element.getBoundingClientRect().right<=innerWidth),'Main navigation fits '+width);
@@ -75,6 +79,6 @@ const server=http.createServer((req,res)=>{
   }
   const duplicates=await page.evaluate(()=>{const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return ids.filter((id,i)=>ids.indexOf(id)!==i);});
   assert.deepEqual(duplicates,[]);assert.deepEqual(errors,[]);
-  console.log('Improved navigation passed: four areas, six persistent controls, server restart, remembered subpages, setup/build disclosure routing, preserved actions and edits, profile guards, focus stability, controller back and responsive layout.');
+  console.log('Improved navigation passed: four areas, six manual controls, server restart, remembered subpages, setup/build disclosure routing, preserved actions and edits, profile guards, focus stability, controller back and responsive layout.');
  }finally{await browser.close();server.close();}
 })().catch(error=>{console.error(error);server.close();process.exitCode=1;});

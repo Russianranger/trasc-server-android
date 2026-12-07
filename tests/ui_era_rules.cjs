@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -55,8 +55,9 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   await openTab(page,'gameplay');
   assert(!(await page.locator('#era-rules-panel').isVisible()),'Custom hides era controls');
   assert.equal(await page.evaluate(()=>fixture.calls.filter(call=>call.operation.startsWith('era_')).length),0,'Custom does not probe Traditional database');
-  await page.selectOption('#world-profile','traditional');await page.click('#switch-profile');await page.waitForFunction(()=>typeof activeProfile!=='undefined'&&activeProfile==='traditional');
+  await switchWorld(page,'traditional');await page.waitForFunction(()=>typeof activeProfile!=='undefined'&&activeProfile==='traditional');
   await openTab(page,'gameplay');assert(await page.locator('#era-rules-panel').isVisible());assert(await page.isDisabled('#era-velious'),'Closed runtime blocks era changes');
+  await openControls(page);
   await page.click('#runtime-open');await page.waitForFunction(()=>lastNative?.alive&&!document.getElementById('era-velious').disabled);
   await page.waitForFunction(()=>document.getElementById('era-current').textContent.includes('default (7)'));
   await page.click('#load-rules');await page.waitForFunction(()=>busy===0&&loadedRuleset===3);

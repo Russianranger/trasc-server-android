@@ -35,7 +35,6 @@ public final class MainActivity extends Activity {
     private ClientRuntime clientRuntime;
     private final ExecutorService tasks=Executors.newFixedThreadPool(3);
     private String pickerId,pickerKind,exportPath;
-    private boolean pickerReplace;
     private JSONObject pickerLauncher;
     private WorldProfiles.Lease pickerLease;
     private static final int IMPORT=10,EXPORT=11;
@@ -204,71 +203,79 @@ public final class MainActivity extends Activity {
         void cancelPending(){if(pending!=null)resolve(pending,false,null,runtime.profiles.current());}
     }
     private final RestoreReview restoreReview=new RestoreReview();
-    private boolean reviewRestore(File archive,boolean all,boolean replace)throws Exception {
+    private SessionArchive.RestorePlan reviewRestore(File archive,boolean all)throws Exception {
         java.util.Properties manifest=SessionArchive.readManifest(archive);
         if(SessionArchive.allProfiles(manifest)!=all)throw new IOException(all?"Use Single Profile Restore for this archive.":"Use All Profile Restore for this archive.");
-        if(!all)SessionArchive.requireProfile(archive,runtime.profiles.current());
-        StringBuilder message=new StringBuilder(all?"All Profile Restore\n":"Single Profile Restore\n");
-        message.append("Created: ").append(manifest.getProperty("created_utc","Unknown")).append("\nLauncher: ").append(manifest.getProperty("app_version","Unknown"));
-        message.append("\nUnpacked bytes: ").append(manifest.getProperty("uncompressed_bytes","Unknown")).append("\nProfiles:");
-        for(String profile:SessionArchive.archiveProfiles(manifest)) {
-            message.append("\n• ").append(WorldProfiles.label(profile));
-            if(all)message.append(" — ").append("true".equals(manifest.getProperty(profile+".work"))?"profile data included":"no profile data; existing data retained");
+        SessionArchive.RestorePlan plan=new SessionArchive.RestorePlan(manifest,runtime.profiles);
+        StringBuilder message=new StringBuilder();
+        for(String id:SessionArchive.WORLDS) {
+            message.append(SessionArchive.RestorePlan.label(id)).append("\n").append(plan.describe(id)).append("\n\n");
         }
-        message.append("\n\nIncludes the archived runtime, database, client files and settings where present.\n");
-        message.append(replace?"Included components will replace their matching installed components after full archive validation. Recovery copies are retained.":"Replacement is disabled. Existing installed profiles cannot be overwritten.");
-        if(all)message.append("\nShared launcher appearance and archived controller settings are also applied. Settings for omitted profiles are retained.");
-        message.append("\n\nFresh setup checks run after restore. Verification results from the backup are discarded.");
-        return restoreReview.confirm(runtime.profiles.current(),message.toString());
+        if(plan.replaces())message.append("Replacing profile data restores the archived characters, settings and game files. More recent progress may be lost. Prior files are kept as recovery copies.\n\n");
+        if(all)message.append("The launcher will open ").append(SessionArchive.RestorePlan.label(plan.selected)).append(" and restore the backed-up theme and controls. Omitted profiles keep their controls.\n\n");
+        String version=manifest.getProperty("app_version","");
+        if(version.matches("[a-zA-Z0-9. _+-]{1,48}"))message.append("TRASC ").append(version).append("  ·  ");
+        String created=manifest.getProperty("created_utc","");
+        if(created.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z"))message.append(created.substring(0,10)).append(" UTC  ·  ");
+        message.append(android.text.format.Formatter.formatFileSize(this,plan.bytes)).append(" unpacked\n")
+               .append(android.text.format.Formatter.formatFileSize(this,getFilesDir().getUsableSpace())).append(" available\n\n")
+               .append("TRASC validates the archive before applying it, then checks each restored world again.");
+        return restoreReview.confirm(runtime.profiles.current(),plan,message.toString())?plan:null;
     }
     private final class RestoreReview {
         private AlertDialog dialog;
         private CompletableFuture<Boolean> pending;
-        boolean confirm(String profile,String message)throws Exception {
+        boolean confirm(String profile,SessionArchive.RestorePlan plan,String message)throws Exception {
             CompletableFuture<Boolean> request=new CompletableFuture<>();
-            runOnUiThread(()->show(profile,message,request));
+            runOnUiThread(()->show(profile,plan,message,request));
             try{return request.get();}
-            catch(InterruptedException interrupted){request.complete(false);runOnUiThread(()->resolve(request,false,null,profile));Thread.currentThread().interrupt();return false;}
+            catch(InterruptedException interrupted){request.complete(false);runOnUiThread(()->resolve(request,false,profile));Thread.currentThread().interrupt();return false;}
         }
-        private void show(String profile,String message,CompletableFuture<Boolean> request){
+        private void show(String profile,SessionArchive.RestorePlan plan,String message,CompletableFuture<Boolean> request){
             if(request.isDone()||pending!=null||!clientReviewAllowed(profile)){request.complete(false);return;}
             pending=request;
             try {
-                android.widget.CheckBox suppress=new android.widget.CheckBox(MainActivity.this);
-                suppress.setVisibility(android.view.View.GONE);
+                android.widget.CheckBox consent=new android.widget.CheckBox(MainActivity.this);
+                consent.setText("Replace the local data or runtimes listed above");
+                consent.setChecked(false);
                 if(launcherController!=null)launcherController.reset();
-                dialog=new AlertDialog.Builder(MainActivity.this)
-                    .setTitle(WorldProfiles.label(profile)+" — Restore review")
-                    .setMessage(message).setView(suppress)
-                    .setPositiveButton("Continue",(ignored,which)->resolve(request,clientReviewAllowed(profile),suppress,profile))
-                    .setNegativeButton(android.R.string.cancel,(ignored,which)->resolve(request,false,null,profile))
-                    .setOnCancelListener(ignored->resolve(request,false,null,profile)).create();
-                dialog.setOnDismissListener(ignored->resolve(request,false,null,profile));
+                AlertDialog.Builder builder=new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(plan.all?"All Profile Restore":"Single Profile Restore")
+                    .setMessage(message)
+                    .setPositiveButton("Confirm restore",(ignored,which)->resolve(request,!plan.replaces()||consent.isChecked(),profile))
+                    .setNegativeButton(android.R.string.cancel,(ignored,which)->resolve(request,false,profile))
+                    .setOnCancelListener(ignored->resolve(request,false,profile));
+                if(plan.replaces())builder.setView(consent);
+                dialog=builder.create();
+                dialog.setOnDismissListener(ignored->resolve(request,false,profile));
                 dialog.setOnKeyListener((ignored,key,event)->{
                     if(key==KeyEvent.KEYCODE_BUTTON_B||key==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP)cancelPending();return true;}
                     if(key==KeyEvent.KEYCODE_BUTTON_A){
                         if(event.getAction()==KeyEvent.ACTION_UP&&dialog!=null){
                             android.view.View focused=dialog.getCurrentFocus();
-                            if(focused==suppress||focused==dialog.getButton(AlertDialog.BUTTON_POSITIVE)||focused==dialog.getButton(AlertDialog.BUTTON_NEGATIVE))focused.performClick();
+                            if(focused==consent||focused==dialog.getButton(AlertDialog.BUTTON_POSITIVE)||focused==dialog.getButton(AlertDialog.BUTTON_NEGATIVE))
+                                if(focused!=null&&focused.isEnabled())focused.performClick();
                         }
                         return true;
                     }
                     return false;
                 });
                 dialog.show();
+                android.widget.Button apply=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                apply.setEnabled(!plan.replaces()||consent.isChecked());
+                consent.setOnCheckedChangeListener((view,checked)->apply.setEnabled(checked));
                 dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setFocusableInTouchMode(true);
                 dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
-            }catch(RuntimeException error){resolve(request,false,null,profile);runtime.recordFailure("client_compatibility_warning",error);}
+            }catch(RuntimeException error){resolve(request,false,profile);runtime.recordFailure("restore_review",error);}
         }
-        private void resolve(CompletableFuture<Boolean> request,boolean accepted,android.widget.CheckBox suppress,String profile){
+        private void resolve(CompletableFuture<Boolean> request,boolean accepted,String profile){
             if(pending!=request)return;
             accepted=accepted&&!request.isDone()&&clientReviewAllowed(profile);
             AlertDialog previous=dialog;dialog=null;pending=null;
-
             request.complete(accepted);
             if(previous!=null)previous.dismiss();
         }
-        void cancelPending(){if(pending!=null)resolve(pending,false,null,runtime.profiles.current());}
+        void cancelPending(){if(pending!=null)resolve(pending,false,runtime.profiles.current());}
     }
     private String restoredActivation(){return getSharedPreferences("session-restoration",MODE_PRIVATE).getString("activation","");}
     private ControllerManager createController(){controllerProfile=runtime.profiles.current();controllerActivation=restoredActivation();File selectedWork;
@@ -373,7 +380,7 @@ public final class MainActivity extends Activity {
                         case "controller_state": profileUi(id,profile,()->controller.state());return;
                         case "controller_save": profileUi(id,profile,()->{controller.configure(args,true);return controller.state();});return;
                         case "controller_capture": profileUi(id,profile,()->{controller.capture(args.optBoolean("active")&&hasWindowFocus());return controller.state();});return;
-                        case "pick": runOnUiThread(()->pick(id,args.optString("kind","file"),args.optBoolean("replace"),profile,args.optJSONObject("launcher_preferences")));return;
+                        case "pick": runOnUiThread(()->pick(id,args.optString("kind","file"),profile,args.optJSONObject("launcher_preferences")));return;
                         case "export": runOnUiThread(()->export(id,args.optString("path"),profile));return;
                         case "era_apply": case "era_restore":
                             synchronized(clientRuntime) {
@@ -437,13 +444,13 @@ public final class MainActivity extends Activity {
             throw new IOException("Expected an HTTPS Microsoft license link");
         startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
     }
-    private void pick(String id,String kind,boolean replace,String profile,JSONObject launcher){
+    private void pick(String id,String kind,String profile,JSONObject launcher){
         if(pickerId!=null){reply(id,null,new IOException("Finish the open file picker first"));return;}
         if(SafLonImport.busy()){reply(id,null,new IOException("Finish or cancel the Legends of Norrath input transfer first"));return;}
         boolean lonFolder=kind.equals("lon-data-folder"),lonZip=kind.equals("lon-data-zip");
         if((lonFolder||lonZip)&&!"custom".equals(profile)){reply(id,null,new IOException("Legends of Norrath data belongs to the Triptych Custom profile"));return;}
         try{pickerLease=runtime.profiles.enter(profile);}catch(Exception e){reply(id,null,e);return;}
-        pickerId=id;pickerKind=kind;pickerReplace=replace;pickerLauncher=launcher;
+        pickerId=id;pickerKind=kind;pickerLauncher=launcher;
         boolean allExport=kind.equals("session-export-all");
         Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(allExport?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":"*/*");
         if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -469,7 +476,7 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request!=IMPORT&&request!=EXPORT)return;
-        String id=pickerId,kind=pickerKind,path=exportPath;boolean replace=pickerReplace;JSONObject launcher=pickerLauncher;pickerId=null;pickerKind=null;pickerLauncher=null;
+        String id=pickerId,kind=pickerKind,path=exportPath;JSONObject launcher=pickerLauncher;pickerId=null;pickerKind=null;pickerLauncher=null;
         WorldProfiles.Lease transferLease=pickerLease;pickerLease=null;
         if(id==null){if(transferLease!=null)transferLease.close();return;}
         if(code!=RESULT_OK||data==null||data.getData()==null){if(transferLease!=null)transferLease.close();reply(id,new JSONObjectSafeCancelled().value,null);return;}
@@ -537,15 +544,17 @@ public final class MainActivity extends Activity {
                     }
                     archiveSource=temp;
                     }
-                    if(!reviewRestore(archiveSource,true,replace)){reply(id,new JSONObjectSafeCancelled().value,null);return;}
-                    JSONObject result=runtime.restoreAllSessions(archiveSource,replace);
+                    SessionArchive.RestorePlan approved=reviewRestore(archiveSource,true);
+                    if(approved==null){reply(id,new JSONObjectSafeCancelled().value,null);return;}
+                    JSONObject result=runtime.restoreAllSessions(archiveSource,approved);
                     runOnUiThread(()->{if(!isDestroyed()){controller.close();controller=createController();}});reply(id,result,null);return;
                 }
                 try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot read file");RuntimeManager.copy(in,temp);}
                 if("session".equals(kind)){
                     try {
-                        if(!reviewRestore(temp,false,replace)){reply(id,new JSONObjectSafeCancelled().value,null);return;}
-                        JSONObject result=runtime.restoreSession(temp,replace);
+                        SessionArchive.RestorePlan approved=reviewRestore(temp,false);
+                        if(approved==null){reply(id,new JSONObjectSafeCancelled().value,null);return;}
+                        JSONObject result=runtime.restoreSession(temp,approved);
                         runOnUiThread(()->controller.reload());
                         reply(id,result,null);
                     } finally {temp.delete();}
@@ -556,7 +565,7 @@ public final class MainActivity extends Activity {
                 }else if("runtime".equals(kind)){
                     runtime.beginInstall();try{runtime.installArchive(temp);}finally{runtime.installing=false;temp.delete();}
                     reply(id,runtime.nativeState(),null);
-                }else {runtime.status="File imported: "+name;reply(id,new JSONObject().put("file",unique).put("path","incoming/"+unique).put("name",name),null);}
+                }else {runtime.status="File imported: "+name;reply(id,new JSONObject().put("file",unique).put("path","incoming/"+unique).put("name",name).put("size",temp.length()),null);}
             }catch(Exception e){if(temp!=null)temp.delete();runtime.status=e.getMessage();runtime.recordFailure(request==EXPORT?"save_export":"import_"+kind,e);if(e instanceof InterruptedIOException)reply(id,new JSONObjectSafeCancelled().value,null);else reply(id,null,e);}
             finally{
                 if(allImport&&temp!=null)temp.delete();

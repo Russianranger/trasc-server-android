@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openControls,openWorldDrawer,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -42,6 +42,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   await page.goto(url);await openTab(page,'setup');await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
   assert.equal(await page.getAttribute('body','data-launcher-theme'),'default');
   assert.equal(await page.locator('.launcher-appearance').count(),0,'Appearance has no duplicate separate bar');
+  await openWorldDrawer(page);
   assert(await page.evaluate(()=>document.getElementById('launcher-theme').closest('.profile-bar')===document.getElementById('world-profile').closest('.profile-bar')),'World and theme selectors share the same bar');
   assert.equal(await page.getAttribute('#launcher-theme','aria-describedby'),'launcher-theme-status');
   const worldBox=await page.locator('#world-profile').boundingBox(),themeBox=await page.locator('#launcher-theme').boundingBox();
@@ -56,10 +57,11 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),'necromancer');
   await page.reload();await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
   assert.equal(await page.inputValue('#launcher-theme'),'necromancer');
-  await page.selectOption('#world-profile','traditional');await page.click('#switch-profile');
+  await switchWorld(page,'traditional');
   await page.waitForFunction(()=>document.body.dataset.profile==='traditional');
   assert.equal(await page.inputValue('#launcher-theme'),'necromancer','Theme survives real profile-switch reload');
   for(const theme of ['necromancer','monk','1999']){
+   await openWorldDrawer(page);
    const selection=await page.evaluate(value=>{
     const snapshot=()=>({calls:fixture.calls.length,resolution:document.getElementById('client-resolution').value,d3dx:document.getElementById('client-native-models').checked});
     const before=snapshot(),select=document.getElementById('launcher-theme');
@@ -75,6 +77,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
    const loaded=await page.evaluate(files=>Promise.all(files.map(file=>new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve({file,width:image.naturalWidth,height:image.naturalHeight});image.onerror=()=>reject(Error(`Artwork failed to load: ${file}`));image.src=file;}))),artwork);
    assert(loaded.every(image=>image.width>0&&image.height>0),'Referenced artwork is packaged and decodes in Chromium');
    await openTab(page,'setup');
+   await openWorldDrawer(page);await openControls(page);
    const frames=await page.evaluate(()=>['.card','.runtime-toolbar','.profile-selector','.primary-nav','.secondary-nav','#setup-guide'].map(selector=>{
     const element=document.querySelector(selector),frame=getComputedStyle(element,'::after'),box=element.getBoundingClientRect();
     return {selector,source:frame.borderImageSource,pointerEvents:frame.pointerEvents,width:frame.borderImageWidth,radius:getComputedStyle(element).borderTopLeftRadius,borderColor:getComputedStyle(element).borderTopColor,shadow:getComputedStyle(element).boxShadow,boxWidth:box.width};
@@ -111,10 +114,11 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
    for(const profile of ['traditional','custom','takp']){
     await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
     if(await page.getAttribute('body','data-profile')!==profile){
-     await page.selectOption('#world-profile',profile);await page.click('#switch-profile');
+     await switchWorld(page,profile);
      await page.waitForFunction(p=>document.body.dataset.profile===p,profile);
      await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
     }
+    await openWorldDrawer(page);
     assert.equal(await page.inputValue('#launcher-theme'),theme,'Art theme persists across all profiles');
     for(const scene of scenes.filter(scene=>profile!=='takp'||scene!=='spire')){
      await openTab(page,scene);
@@ -153,10 +157,10 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   await page.selectOption('#launcher-theme','default');
   await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
   if(await page.getAttribute('body','data-profile')!=='custom'){
-   await page.selectOption('#world-profile','custom');await page.click('#switch-profile');
+   await switchWorld(page,'custom');
    await page.waitForFunction(()=>document.body.dataset.profile==='custom');
   }
-  await openTab(page,'setup');
+  await openTab(page,'setup');await openWorldDrawer(page);
   assert.deepEqual(await appearance(),original,'Default restores the original artwork and component appearance');
   if(screenshotRoot){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:path.join(screenshotRoot,'default-custom-desktop.png')});}
   assert.equal(await page.evaluate(()=>localStorage.getItem('unrelated.preference')),'keep me');
@@ -164,7 +168,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   assert.equal(await page.inputValue('#launcher-theme'),'default','Unknown saved choices fall back safely');
   const blocked=await browser.newPage();
   await blocked.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw Error('Storage blocked');}}));
-  await blocked.goto(url);await blocked.selectOption('#launcher-theme','monk');
+  await blocked.goto(url);await openWorldDrawer(blocked);await blocked.selectOption('#launcher-theme','monk');
   assert.equal(await blocked.getAttribute('body','data-launcher-theme'),'monk');
   assert((await blocked.textContent('#launcher-theme-status')).includes('this session'),'Blocked storage still allows session-only choice');
   await blocked.close();

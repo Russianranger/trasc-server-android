@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openControls,openWorldDrawer,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -62,7 +62,7 @@ const server=http.createServer((req,res)=>{
   const profiles=await page.locator('#world-profile option').allTextContents();
   assert(profiles.some(label=>label.includes('TAKP')),'TAKP appears alongside Custom and Traditional');
   assert.equal(profiles.length,3);
-  await page.selectOption('#world-profile','takp');await page.click('#switch-profile');
+  await switchWorld(page,'takp');
   await page.waitForFunction(()=>activeProfile==='takp'&&document.body.dataset.profile==='takp'&&!polling);
   assert.equal(await page.inputValue('#source-url'),'https://github.com/Russianranger/Servertakp');
   assert.equal(await page.inputValue('#source-ref'),'03e934d0fdf460e2e6ce34c0a25a3e05d9f7e167');
@@ -87,6 +87,7 @@ const server=http.createServer((req,res)=>{
   assert(!(await page.locator('nav [data-tab=spire]').isVisible()),'PEQ Spire editing is hidden for TAKP');
   await openTab(page,'gameplay');
   assert(!(await page.locator('#era-rules-panel').isVisible()),'Traditional PEQ era rules stay hidden for TAKP');
+  await openControls(page);
   await openTab(page,'setup');await page.click('#runtime-open');
   await page.waitForFunction(()=>lastNative?.alive&&!polling);
   assert(await page.isDisabled('#world-profile'),'Active TAKP runtime blocks profile switching');
@@ -161,6 +162,7 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(async()=>{while(polling)await new Promise(r=>setTimeout(r,10));fixture.busy=false;await poll();});
   fs.mkdirSync('ui-reports',{recursive:true});
   for(const theme of ['default','necromancer','monk','1999']){
+   await openWorldDrawer(page);
    await page.selectOption('#launcher-theme',theme);
    for(const viewport of [{width:1280,height:720},{width:393,height:852}]){
     await page.setViewportSize(viewport);
@@ -173,7 +175,7 @@ const server=http.createServer((req,res)=>{
   }
   await openTab(page,'setup');await page.click('#runtime-close');
   await page.waitForFunction(()=>!lastNative?.alive&&!document.getElementById('world-profile').disabled&&!polling);
-  await page.selectOption('#world-profile','custom');await page.click('#switch-profile');
+  await switchWorld(page,'custom');
   await page.waitForFunction(()=>activeProfile==='custom'&&!polling);
   assert.equal(await page.inputValue('#source-url'),'https://github.com/Russianranger/Triptych-Triumvirate');
   assert(!(await page.locator('#takp-setup').isVisible()),'TAKP controls are scoped to TAKP');

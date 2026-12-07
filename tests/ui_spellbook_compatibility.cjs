@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const {execFileSync}=require('child_process');
@@ -144,6 +144,7 @@ async function fullUi(browser){
     await page.goto(`http://127.0.0.1:${server.address().port}/`);await openTab(page,'setup');
     await page.waitForFunction(p=>activeProfile===p&&lastNative&&lastClientNative&&!polling,profile);
     assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>c.op==='client_spellbook_status').length),0,'Closed runtime makes no backend compatibility request');
+    await openControls(page);
     await page.click('#runtime-open');
     await page.waitForFunction(()=>!busy&&!polling&&lastNative.alive);
     if(profile==='custom'){

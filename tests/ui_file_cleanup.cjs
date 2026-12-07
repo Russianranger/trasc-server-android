@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -96,7 +96,7 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(flag=>{fixture[flag]=false;return poll();},flag);await page.waitForFunction(()=>!lastNative?.alive&&!lastNative?.installing&&!lastNative?.session_busy&&!lastClientNative?.alive&&!lastClientNative?.busy);
   }
   await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
-  await page.selectOption('#world-profile','traditional');await page.locator('#switch-profile').click();await page.waitForFunction(()=>document.body.dataset.profile==='traditional');
+  await switchWorld(page,'traditional');await page.waitForFunction(()=>document.body.dataset.profile==='traditional');
   await openTab(page,'files');await page.locator('#cleanup-exports').click();await page.waitForFunction(()=>document.getElementById('file-list').textContent.includes('session-export.zip'));
   assert.equal(await checked().count(),0,'Profile switch discards prior selection');assert(await page.locator('#cleanup-confirm').isHidden());
   await page.locator('#cleanup-select-page').click();await review();
@@ -118,7 +118,7 @@ const server=http.createServer((req,res)=>{
   // Empty collections are meaningful, profile-scoped results rather than private path errors.
   for(const profile of ['traditional','takp']){
    if(profile!==await page.evaluate(()=>activeProfile)){
-    await page.selectOption('#world-profile',profile);await page.locator('#switch-profile').click();await page.waitForFunction(p=>activeProfile===p,profile);
+    await switchWorld(page,profile);await page.waitForFunction(p=>activeProfile===p,profile);
    }
    await page.evaluate(()=>fixture.emptyPrefixes=true);
    await openTab(page,'files');await page.locator('#cleanup-prefix').click();

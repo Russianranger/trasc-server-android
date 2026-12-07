@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {openControls,openWorldDrawer,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -47,6 +47,12 @@ const server=http.createServer((req,res)=>{
   await page.goto('http://127.0.0.1:'+server.address().port);await openTab(page,'setup');
   const waitIdle=()=>page.waitForFunction(()=>!busy&&!polling);
   await waitIdle();
+  assert(await page.locator('.runtime-toolbar').isHidden(),'Manual controls start collapsed');
+  assert.equal(await page.getAttribute('#controls-toggle','aria-expanded'),'false');
+  await openControls(page);
+  await page.click('#controls-toggle');
+  assert(await page.locator('.runtime-toolbar').isHidden(),'A second tap collapses the drawer');
+  await openControls(page);
   assert(await page.locator('#start-server').isDisabled());
   assert(await page.locator('#client-stop').isDisabled(),'Stop client requires an active client runtime');
   for(const id of ['runtime-open','runtime-close','start-server','stop-server','client-launch','client-stop']){
@@ -128,26 +134,36 @@ const server=http.createServer((req,res)=>{
    await page.evaluate(profile=>localStorage.sessionProfile=profile,profile);await page.reload();await waitIdle();
    await page.waitForFunction(profile=>document.body.dataset.profile===profile,profile);
    for(const theme of ['default','necromancer','monk','1999']){
+    await openWorldDrawer(page);await openControls(page);
     await page.selectOption('#launcher-theme',theme);
-    for(const [width,height] of [[1280,720],[1024,600],[854,480],[680,480],[393,852],[360,740]]){
+    for(const [width,height] of [[1280,720],[1024,600],[854,480],[681,480],[680,480],[640,360],[393,852],[360,740],[320,640]]){
      await page.setViewportSize({width,height});await page.evaluate(()=>scrollTo(0,0));
      const layout=await page.evaluate(()=>{
       const box=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height,center:r.left+r.width/2};};
       const groups=['.runtime-controls','.server-controls','.client-controls'].map(selector=>{const style=getComputedStyle(document.querySelector(selector)),divider=getComputedStyle(document.querySelector(selector),'::before');return {...box(selector),borderTop:parseFloat(style.borderTopWidth),dividerWidth:parseFloat(divider.borderLeftWidth),dividerVisible:divider.display!=='none'};});
-      return {bar:box('.runtime-toolbar'),actions:box('.runtime-actions'),groups,buttons:['#runtime-open','#runtime-close','#start-server','#stop-server','#client-launch','#client-stop'].map(selector=>{const e=document.querySelector(selector);return {...box(selector),labelClipped:e.scrollWidth>e.clientWidth||e.scrollHeight>e.clientHeight};}),overflow:document.documentElement.scrollWidth>innerWidth+1};
+      return {bar:box('.runtime-toolbar'),actions:box('.runtime-actions'),groups,buttons:['#runtime-open','#runtime-close','#start-server','#stop-server','#client-launch','#client-stop'].map(selector=>{const e=document.querySelector(selector);return {...box(selector),background:getComputedStyle(e).backgroundImage,labelClipped:e.scrollWidth>e.clientWidth||e.scrollHeight>e.clientHeight};}),overflow:document.documentElement.scrollWidth>innerWidth+1};
      });
      assert(!layout.overflow,`${profile}/${theme}/${width}: toolbar does not overflow`);
      assert(Math.abs(layout.actions.center-layout.bar.center)<1,`${profile}/${theme}/${width}: all lifecycle groups are centered together`);
      for(const b of layout.buttons){
-      assert(b.height>=44&&b.width>=44,`${profile}/${theme}/${width}: lifecycle controls have touch targets`);
+      assert(b.height>=48&&b.width>=48,`${profile}/${theme}/${width}: lifecycle controls have touch targets`);
       assert.equal(b.height,layout.buttons[0].height,`${profile}/${theme}/${width}: all six tiles have equal height`);
       assert(!b.labelClipped,`${profile}/${theme}/${width}: stacked labels fit each tile`);
       assert(b.left>=layout.bar.left&&b.right<=layout.bar.right&&b.top>=layout.bar.top&&b.bottom<=layout.bar.bottom,`${profile}/${theme}/${width}: launch button remains inside the toolbar`);
      }
-     for(const b of layout.buttons)assert(Math.abs(b.top-layout.buttons[0].top)<1,`${profile}/${theme}/${width}: all six tiles line up in one row`);
+     const stopBackground=layout.buttons[5].background;
+     assert([1,3,5].every(i=>layout.buttons[i].background===stopBackground),`${profile}/${theme}/${width}: all Stop buttons use the same treatment`);
+     assert.notEqual(layout.buttons[0].background,stopBackground,'Stop actions are distinct from Start');
+     if(width<=680){
+      for(let i=0;i<6;i+=2){
+       const [start,stop]=layout.buttons.slice(i,i+2);
+       assert(Math.abs(start.left-stop.left)<1&&start.bottom<=stop.top,`${profile}/${theme}/${width}: each Stop sits below its matching Start`);
+       assert(Math.abs(start.top-layout.buttons[0].top)<1&&Math.abs(stop.top-layout.buttons[1].top)<1,`${profile}/${theme}/${width}: corresponding rows line up`);
+      }
+     }else for(const b of layout.buttons)assert(Math.abs(b.top-layout.buttons[0].top)<1,`${profile}/${theme}/${width}: all six tiles line up in one row`);
      for(let i=1;i<layout.groups.length;i++){
       assert(layout.groups[i-1].right<layout.groups[i].left,`${profile}/${theme}/${width}: lifecycle groups remain separated without overlapping`);
-      if(width>=540)assert(layout.groups[i].dividerVisible&&layout.groups[i].dividerWidth>=1,`${profile}/${theme}/${width}: visible dividers separate lifecycle groups`);
+      if(width>680)assert(layout.groups[i].dividerVisible&&layout.groups[i].dividerWidth>=1,`${profile}/${theme}/${width}: visible dividers separate lifecycle groups`);
       else assert.equal(layout.groups[i].top,layout.groups[0].top,`${profile}/${theme}/${width}: compact groups share the same top edge`);
      }
      if(theme==='monk'&&(width===1280||width===854||width===393))await page.screenshot({path:`ui-reports/runtime-launch-${profile}-${width}.png`});

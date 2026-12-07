@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const {execFileSync}=require('child_process');
@@ -49,6 +49,7 @@ async function checkFullUiPolling(browser){
     assert(await page.isDisabled('#client-4gb-download'),'Closed runtime blocks download');
     // Click the shipped runtime action. Its normal poll/finally hook must fetch
     // the file status; this test never calls loadClientConnection directly.
+    await openControls(page);
     await page.click('#runtime-open');
     await page.waitForFunction(()=>!busy&&!polling&&!clientConnectionLoading&&clientConnectionData?.profile===activeProfile&&!document.getElementById('client-host-save').disabled);
     assert((await page.evaluate(()=>fixture.calls)).some(c=>c.op==='client_connection_status'&&c.a.__profile===profile),'Runtime opening automatically inspects the current world');

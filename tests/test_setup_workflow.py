@@ -1,5 +1,6 @@
 """Check isolation, evidence freshness and durable reviewed work."""
 import json
+import zipfile
 from pathlib import Path
 import sys, tempfile, types, unittest
 from unittest.mock import Mock, patch
@@ -147,6 +148,86 @@ class SetupTests(unittest.TestCase):
         self.assertFalse(result['ready']);self.assertEqual(result['device_checks']['world_entry']['state'],'user_confirmed')
         self.engine.mysql.assert_not_called()
         setup.invalidate(self.engine,'client_spellbook_apply');self.assertNotIn('device_checks',setup.load(self.engine))
+    def test_traditional_first_login_excluded_from_required_total(self):
+        engine=self.make('traditional')
+        def checked(e,key,*args):
+            return setup._row(key,'optional' if key=='compatibility' else 'verified','ok')
+        with patch.object(setup,'_check',side_effect=checked):
+            result=setup.scan(engine)
+        self.assertTrue(result['ready'])
+        self.assertEqual((result['verified'],result['required']),(10,10))
+        self.assertEqual(result['first_login'],['Client/server compatibility'])
+        setup.invalidate(engine,'client_dll_deploy')
+        self.assertFalse(setup.status(engine)['ready'])
+
+    def test_identical_startup_configs_keep_checks_and_real_changes_invalidate(self):
+        for name in ('login.json','eqemu_config.json'):
+            self.put('server/'+name,'{}')
+        self.verified()
+        for name in ('login.json','eqemu_config.json'):
+            self.put('server/'+name,'{}')
+        self.assertTrue(setup.status(self.engine)['ready'])
+        self.put('server/eqemu_config.json','{"other":1}')
+        self.assertEqual(self.rows()['connection']['state'],'stale')
+        with patch.object(setup,'_check',side_effect=lambda e,k,*a:setup._row(k,'verified','ok')) as check:
+            setup.operation_finished(self.engine,'start')
+        self.assertEqual({call.args[1] for call in check.call_args_list},{'scripts','connection'})
+        self.assertTrue(setup.status(self.engine)['ready'])
+        self.put('server/login.json','{"account":{}}')
+        self.assertEqual(self.rows()['account']['state'],'stale')
+
+    def test_staged_client_checked_before_any_world_changes(self):
+        self.put('incoming/game.zip','not a ZIP')
+        files=self.engine.work/'incoming/game.zip'
+        args={'guided':True,'tasks':[{'operation':'import_client_zip','args':{'file':'game.zip'}}]}
+        with self.assertRaisesRegex(ValueError,'readable ZIP'):
+            setup.preview(self.engine,args)
+        with zipfile.ZipFile(files,'w') as z:
+            z.writestr('game/EQGAME.EXE',b'MZ123')
+            z.writestr('game/common.eqg',b'data')
+        plan=setup.preview(self.engine,args)
+        self.assertEqual(plan['space']['client_bytes'],9)
+        self.assertTrue(files.exists())
+        with zipfile.ZipFile(files,'a') as z:z.writestr('game/changed','1')
+        with self.assertRaisesRegex(ValueError,'file changed'):
+            setup.run(self.engine,{'token':plan['token'],'confirmed':True})
+        self.engine.dispatch.assert_not_called()
+        with patch('setup_workflow.shutil.disk_usage',return_value=types.SimpleNamespace(free=10)):
+            with self.assertRaisesRegex(ValueError,'Insufficient'):
+                setup.preview(self.engine,args)
+
+    def test_wrong_client_and_cross_profile_paths_rejected(self):
+        self.put('incoming/game.zip','')
+        with zipfile.ZipFile(self.engine.work/'incoming/game.zip','w') as z:
+            for name in ('eqgame.exe','eqmac.exe','eqgfx_dx8.dll','game.s3d'):
+                z.writestr(name,b'MZ')
+        with self.assertRaisesRegex(ValueError,'TAKP client'):
+            setup._client_preview(self.engine,'game.zip')
+        with self.assertRaisesRegex(ValueError,'picker'):
+            setup._client_preview(self.engine,'../incoming/game.zip')
+        self.engine.dispatch.assert_not_called()
+
+    def test_traditional_plan_includes_only_missing_components(self):
+        engine=self.make('traditional')
+        tasks=[{'operation':'import_content','args':{'kind':kind,'url':'https://github.com/owner/'+kind,'replace':False}}
+               for kind in ('quests','assets')]
+        p=setup.preview(engine,{'tasks':tasks})
+        self.assertEqual([v['args'].get('kind') for v in p['steps']],['quests','assets',None])
+        (engine.work/'server/quests').mkdir(parents=True)
+        p=setup.preview(engine,{'tasks':tasks})
+        self.assertEqual([v['args'].get('kind') for v in p['steps']],['assets',None])
+        with self.assertRaises(ValueError):setup.preview(engine,{'tasks':tasks+tasks})
+        with self.assertRaises(ValueError):setup.preview(self.engine,{'tasks':tasks})
+
+    def test_wrong_database_front_loaded_before_client_import(self):
+        self.engine.config['database_imported']=False
+        self.engine.database_catalog=lambda:[{'id':'incoming/peq.zip!bundle','kind':'peq_bundle'}]
+        task={'operation':'import_database','args':{'selection':'incoming/peq.zip!bundle','replace':False}}
+        with self.assertRaisesRegex(ValueError,'Traditional'):
+            setup.preview(self.engine,{'guided':True,'tasks':[task]})
+        self.engine.ensure_db.assert_not_called()
+        self.engine.dispatch.assert_not_called()
+
     def test_rules_and_accounts_read_only(self):
         names=['Custom:AbsolutePetLimit','Custom:StarvationDeath','Custom:NPCWeaponModelProcs','Custom:BazaarExileUnauthedClients']
         self.engine.mysql.return_value='ruleset_id\trule_name\trule_value\n'+'\n'.join('1\t'+k+'\t'+v for k,v in zip(names,['9','false','false','false']))

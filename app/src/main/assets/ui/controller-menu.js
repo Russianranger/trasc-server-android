@@ -74,7 +74,11 @@
  }
  function modal(){return [...document.querySelectorAll('dialog[open],[role="dialog"][aria-modal="true"]')].filter(visible).at(-1)||null;}
  function candidates(root=modal()||document){return [...root.querySelectorAll(focusable)].filter(element=>visible(element)&&(!element.matches('.primary-nav [data-area],nav:not(.secondary-nav) [data-tab]')||element.classList.contains('active')));}
- function tabButton(){return [...document.querySelectorAll('.primary-nav [data-area].active,nav [data-tab].active')].find(visible);}
+ function tabButton(){
+  const world=document.querySelector('#welcome .world-card[aria-pressed="true"]');
+  if(visible(world))return world;
+  return [...document.querySelectorAll('.primary-nav [data-area].active,nav [data-tab].active')].find(visible);
+ }
  function mark(element){
   if(focused!==element)focused?.classList.remove('controller-menu-focus');
   focused=element;if(element)element.classList.add('controller-menu-focus');
@@ -132,6 +136,9 @@
   // cards, and those cards can themselves contain nested details.
   if(detail&&(!expandedCard||card.contains(detail))){detail.open=false;focus(detail.querySelector(':scope > summary'));return true;}
   if(expandedCard){setCard(card,true);focus(cardHeading(card));return true;}
+  const drawer=document.activeElement?.closest('#manual-drawer,#profile-drawer');
+  const toggle=drawer?document.querySelector('[aria-controls="'+drawer.id+'"]'):document.activeElement?.closest('#world-toggle,#controls-toggle');
+  if(toggle?.getAttribute('aria-expanded')==='true'){toggle.click();focus(toggle);return true;}
   const tab=tabButton();if(tab&&document.activeElement!==tab){focus(tab);return true;}
   if(typeof window.appBack==='function'){window.appBack();focus(tabButton());return true;}
   return false;
@@ -189,7 +196,12 @@
  },true);
  document.addEventListener('keyup',event=>{if(consumed.delete(event.code||event.key)){event.preventDefault();event.stopImmediatePropagation();}},true);
  document.addEventListener('focusin',event=>{if(document.body.dataset.controllerMenu==='active'&&event.target.matches(focusable))mark(event.target);});
- document.addEventListener('pointerdown',()=>{delete document.body.dataset.controllerMenu;mark(null);editing=null;},true);
+ // The help row occupies space. Removing it on pointerdown moves the tapped
+ // control before pointerup, so Android can dispatch the click to its parent.
+ document.addEventListener('pointerdown',()=>{mark(null);editing=null;},true);
+ document.addEventListener('click',event=>{
+  if(event.detail>0||event.pointerType){delete document.body.dataset.controllerMenu;mark(null);}
+ },true);
  prepareCards();
  const help=document.createElement('p');help.className='controller-menu-help';help.textContent='LB / RB: main areas · D-pad: move · A: select / keyboard · B: collapse / back';document.querySelector('nav')?.insertAdjacentElement('afterend',help);
 })();

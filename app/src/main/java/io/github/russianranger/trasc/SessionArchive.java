@@ -194,6 +194,68 @@ final class SessionArchive {
         if(!"custom,traditional,takp".equals(manifest.getProperty("profiles")))throw new IOException("Invalid all-world inventory");
         WorldProfiles.valid(manifest.getProperty("selected_profile"));return WORLDS;
     }
+    /** Read-only inventory for explicit confirmation. Extraction still validates every file.
+     * Keep this separate from the archive itself, which a document provider may change. */
+    static final class RestorePlan {
+        final boolean all;
+        final String selected;
+        final long bytes;
+        final Map<String,String> effects=new LinkedHashMap<>();
+        final Properties reviewed=new Properties();
+        RestorePlan(Properties manifest,WorldProfiles profiles)throws IOException {
+            reviewed.putAll(manifest);
+            all=allProfiles(manifest);
+            if((!all&&!"trasc-session-1".equals(manifest.getProperty("format")))||
+               !"arm64".equals(manifest.getProperty("architecture"))||!"clean_shutdown".equals(manifest.getProperty("database_state")))
+                throw new IOException("This ZIP is not a supported TRASC backup from a stopped server.");
+            try{bytes=Long.parseLong(manifest.getProperty("uncompressed_bytes"));}
+            catch(NumberFormatException error){throw new IOException("Missing or invalid backup size.",error);}
+            if(bytes<0||bytes>MAX_BYTES)throw new IOException("Backup size exceeds the supported limit.");
+            selected=all?WorldProfiles.valid(manifest.getProperty("selected_profile")):archiveProfiles(manifest).get(0);
+            if(!all&&!selected.equals(profiles.current()))
+                throw new IOException("This ZIP belongs to "+label(selected)+". Switch to that profile and choose the ZIP again.");
+            List<String> parts=all?includedComponents(manifest):Arrays.asList(selected+"/rootfs",selected+"/work");
+            for(String id:WORLDS){
+                if(all){
+                    for(String flag:new String[]{"work","runtime","settings"})
+                        if(!Arrays.asList("true","false").contains(manifest.getProperty(id+"."+flag)))throw new IOException("Invalid backup inventory.");
+                    if(Boolean.parseBoolean(manifest.getProperty(id+".present"))!=(parts.contains(id+"/rootfs")||parts.contains(id+"/work")))
+                        throw new IOException("Backup contents do not match the profile list.");
+                }
+                for(String kind:new String[]{"rootfs","work"}){
+                    String key=id+"/"+kind;
+                    effects.put(key,!parts.contains(key)?"keep":hasLocalData(new File(profiles.home(id),kind))?"replace":"add");
+                }
+            }
+        }
+        static String label(String id){return "custom".equals(id)?"Triptych (TRASC Custom)":WorldProfiles.label(id);}
+        boolean replaces(){return effects.containsValue("replace");}
+        String describe(String id){
+            String data=effects.get(id+"/work"),runtime=effects.get(id+"/rootfs");
+            if(data.equals("keep")&&runtime.equals("keep"))return "Keep unchanged";
+            if(data.equals(runtime))return data.equals("replace")?"Replace local data and runtime":"Add profile data and runtime";
+            return (data.equals("replace")?"Replace local data":data.equals("add")?"Add profile data":"Keep local data")
+                +(runtime.equals("replace")?", replace runtime":runtime.equals("add")?", add runtime":", keep runtime");
+        }
+        void validate(Properties manifest,WorldProfiles profiles)throws IOException {
+            if(!reviewed.equals(manifest)||!effects.equals(new RestorePlan(manifest,profiles).effects))
+                throw new IOException("The backup or local profiles changed after review. Choose the ZIP again to review changes.");
+        }
+    }
+    /** The launcher creates three empty folders even on first run. They contain no user data. */
+    static boolean hasLocalData(File folder)throws IOException {
+        Path path=folder.toPath();
+        if(!Files.exists(path,LinkOption.NOFOLLOW_LINKS))return false;
+        if(!Files.isDirectory(path,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid local restore destination.");
+        try(DirectoryStream<Path> children=Files.newDirectoryStream(path)){
+            for(Path child:children){
+                if(!"work".equals(folder.getName())||!Arrays.asList("incoming","logs","run").contains(child.getFileName().toString())
+                   ||!Files.isDirectory(child,LinkOption.NOFOLLOW_LINKS))return true;
+                try(DirectoryStream<Path> nested=Files.newDirectoryStream(child)){if(nested.iterator().hasNext())return true;}
+            }
+        }
+        return false;
+    }
     /** Preflight uses uncompressed size plus ZIP overhead, independent of compression ratio. */
     static long preflight(List<Source> sources,File destination,Progress progress)throws IOException {return preflight(sources,destination,progress,true);}
     static long preflight(List<Source> sources,File destination,Progress progress,boolean localArchive)throws IOException {

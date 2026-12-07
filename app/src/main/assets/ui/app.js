@@ -21,9 +21,6 @@ Object.assign(operationLabels,{source_update_preview:'Checking source update',so
 Object.assign(operationLabels,{takp_setup:'Downloading TAKP world files',takp_initialize_database:'Initializing TAKP database and playerbots',takp_create_account:'Creating local TAKP account'});
 Object.assign(operationLabels,{client_spellbook_apply:'Applying the 1,440-slot client patch',client_spellbook_restore:'Restoring the original client executable',quest_sync_scan:'Scanning quests and plugins',quest_sync_apply:'Synchronizing reviewed scripts',lon_data_scan:'Validating Legends of Norrath data',lon_data_apply:'Installing reviewed Legends of Norrath data',lon_data_verify:'Checking deployed card data',custom_deployment_recover:'Recovering Custom content'});
 function operationLabel(operation){return operationLabels[operation]||operation.replaceAll('_',' ');}
-// Keep scrolled/focused controls clear of the sticky runtime panel in either orientation.
-const runtimeToolbar=document.querySelector('.runtime-toolbar');
-new ResizeObserver(()=>{document.documentElement.style.scrollPaddingTop=(runtimeToolbar.getBoundingClientRect().height+20)+'px';}).observe(runtimeToolbar);
 async function job(operation,args={}){
  const j=await api(operation,args);notice(operationLabels[operation]?operationLabel(operation)+'…':operationLabel(operation)+' started.');
  for(;;){await new Promise(r=>setTimeout(r,1400));const state=await api('state');render(state);const item=state.jobs.find(x=>x.id===j.id);if(!item)throw new Error('Operation status was lost. Check logs.');if(['error','cancelled'].includes(item.status))throw new Error(item.error||'Operation cancelled.');if(item.status==='done'){const result=item.result||{};notice(operation==='start'?'Server started. Verify zone readiness in server logs.':result.message||'Operation completed.');return result;}}
@@ -31,7 +28,7 @@ async function job(operation,args={}){
 const tabStories={
  play:['Your next adventure.','Check your world, finish setup and return to the game.'],
  appearance:['Make it your world.','Choose player models and the look of your game interface.'],
- setup:['Build your world.','Start with the runtime, then bring in your server, maps and database.'],
+ setup:['Set up your world','Choose your files, prepare the game and verify this profile.'],
  server:['Your realm awaits.','Launch your world, manage connections and preserve your adventures.'],
  gameplay:['Shape the adventure.','Tune the rules and bring your world to life.'],
  build:['Keep your world current.','Review updates, deploy your build and check the content that goes with it.'],
@@ -159,12 +156,12 @@ function renderDatabaseSelection(){
  $('db-parts').replaceChildren();$('db-parts').hidden=catalogOnly||c?.kind!=='peq_bundle';
  if(databaseScanning)$('db-detail').textContent='Checking database files…';
  else if(catalogOnly)$('db-detail').textContent=(c?c.id+' · '+databaseMetadata(c)+'. ':'')+'TAKP uses its matching pinned database. Use Initialize fresh TAKP database below for a new world; generic SQL imports are unavailable.';
- else if(unsupported)$('db-detail').textContent=c.reason||'This database bundle is incomplete or unsupported. Choose a complete PEQ ZIP.';
+ else if(unsupported)$('db-detail').textContent=activeProfile==='custom'?'Choose a full Triptych SQL or SQL.GZ database. This bundle cannot be used here.':c.reason||'This database bundle is incomplete or unsupported. Choose a complete PEQ ZIP.';
  else if(c?.kind==='peq_bundle'){
   $('db-detail').textContent=wrongProfile?'This split PEQ database belongs to Traditional EQEmu. Stop the runtimes and switch worlds before importing.':'Selected '+databaseArchiveName(c)+' · '+databaseMetadata(c)+'. These five parts import together in the required order:';
   for(const part of c.parts||[]){const item=document.createElement('li');item.textContent=part;$('db-parts').append(item);}
  }else if(c)$('db-detail').textContent=c.id+' · '+databaseMetadata(c)+'. Individual SQL file selected; check that it is a full seed before importing.';
- else $('db-detail').textContent=databaseCandidates.length?'No matching database selected. Clear the search or show individual SQL files and source scripts.':'Choose a complete PEQ ZIP, SQL or SQL.GZ file to import your database.';
+ else $('db-detail').textContent=databaseCandidates.length?'No matching database selected. Clear the search or show individual SQL files and source scripts.':activeProfile==='custom'?'Choose a full Triptych database in SQL or SQL.GZ format.':'Choose a complete PEQ ZIP, SQL or SQL.GZ file to import your database.';
  if(typeof renderSeedBundle==='function')renderSeedBundle();
 }
 function renderDatabaseCandidates(preferred=null){
@@ -297,12 +294,39 @@ action('save-log-retention',async()=>{
 async function logs(force=true){return window.refreshLogBrowser?.(force);}
 action('refresh-log',()=>logs(true));
 action('export-runtime-log',()=>api('export',{path:'logs/runtime.log'}));
-setInterval(()=>{poll();if(currentTab==='logs')logs(false).catch(()=>{});},2500);poll();
+// Defer the first bridge request until every profile guard and view is registered.
+function startStatusPolling(){
+ setInterval(()=>{poll();if(currentTab==='logs')logs(false).catch(()=>{});},2500);
+ poll();
+}
+if(document.readyState==='loading'||document.readyState==='interactive')document.addEventListener('DOMContentLoaded',startStatusPolling,{once:true});
+else startStatusPolling();
 
 action('fix-nektulos',()=>job('fix_nektulos'));
 action('revert-nektulos',()=>job('revert_nektulos'));
 action('session-export',async()=>{notice('Stopping the session and creating a Single Profile Backup…');const r=await api('session_backup');$('session-result').textContent='Local ZIP: '+r.file;await exportResult(r);notice('Single Profile Backup exported. Open runtime when you want to play again.');});
-action('session-import',async()=>{const r=await api('pick',{kind:'session',replace:$('replace-session').checked});if(r.cancelled){notice('Single Profile Restore cancelled.');return;}sessionStorage.setItem('trasc.open-restored-setup','1');initialSettings=false;rulesLoaded=false;notice(r.message);window.location.reload();});
+async function restoreBackup(all){
+ const label=all?'All Profile Restore':'Single Profile Restore';
+ // Replacement consent is collected only after Android inspects the selected archive.
+ const r=await api('pick',{kind:all?'session-all':'session'});
+ if(r.cancelled){notice(label+' cancelled.');return;}
+ if(all){
+  if(typeof window.restoreLauncherAppearanceReceipt==='function'&&r.restored_activation)window.restoreLauncherAppearanceReceipt(r);
+  else if(typeof window.restoreLauncherAppearance==='function')window.restoreLauncherAppearance(r.launcher_preferences);
+ }
+ // A replaced work tree no longer contains the old picker inputs. Leave omitted worlds alone.
+ for(const profile of ['custom','traditional','takp']){
+  const effect=r.last_restore?.profiles?.[profile]?.work;
+  if(effect==='add'||effect==='replace')try{localStorage.removeItem('trasc.staged-setup.'+profile);}catch{}
+ }
+ // A committed restore must still reload the selected world when WebView storage is unavailable.
+ try{
+  sessionStorage.setItem('trasc.open-restored-setup','1');
+  if(r.last_restore?.profiles)sessionStorage.setItem('trasc.show-restore-result',JSON.stringify(r.last_restore));
+ }catch{}
+ initialSettings=false;rulesLoaded=false;notice(r.message||label+' completed.');window.location.reload();
+}
+action('session-import',()=>restoreBackup(false));
 async function exportAllProfiles(){
  const launcher_preferences=typeof window.launcherAppearanceSnapshot==='function'?window.launcherAppearanceSnapshot():{};
  notice('Choose where to save the backup of all profiles.');
@@ -312,13 +336,7 @@ async function exportAllProfiles(){
  notice(r.message||'All-profile backup exported. Open the runtime when you want to play again.');
 }
 for(const id of ['session-export-all','files-session-export-all'])action(id,exportAllProfiles);
-action('session-import-all',async()=>{
- const r=await api('pick',{kind:'session-all',replace:$('replace-all-sessions').checked});
- if(r.cancelled){notice('All-profile restore cancelled.');return;}
- if(typeof window.restoreLauncherAppearanceReceipt==='function'&&r.restored_activation)window.restoreLauncherAppearanceReceipt(r);
- else if(typeof window.restoreLauncherAppearance==='function')window.restoreLauncherAppearance(r.launcher_preferences);
- sessionStorage.setItem('trasc.open-restored-setup','1');initialSettings=false;rulesLoaded=false;notice(r.message||'All Profile Restore completed.');window.location.reload();
-});
+action('session-import-all',()=>restoreBackup(true));
 
 for(const [id,mode] of [['clear-old-logs','older_2_days'],['reset-logs','reset']])action(id,async()=>{
  const buttons=[$('clear-old-logs'),$('reset-logs')];buttons.forEach(b=>b.disabled=true);

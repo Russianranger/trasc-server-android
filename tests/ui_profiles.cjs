@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {switchWorld,openControls,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -36,7 +36,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);await openTab(page,'setup');
   await page.waitForFunction(()=>document.getElementById('world-profile').disabled===false);
-  await page.selectOption('#world-profile','traditional');await page.click('#switch-profile');
+  await switchWorld(page,'traditional');
   await page.waitForFunction(()=>document.body.dataset.profile==='traditional');
   assert.equal(await page.inputValue('#source-url'),'https://github.com/Russianranger/Server');
   assert.equal(await page.inputValue('#source-ref'),'4aceae18b94ffaafc08e2b17bc41cd72c77f795d');
@@ -56,6 +56,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   assert.equal(cameraRequest.mouse_warp,true);assert.equal(cameraRequest.native_dinput8,false);
   assert.equal(cameraRequest.fast_spell_parse,false);assert.equal(cameraRequest.reduce_load_pauses,false);
   await openTab(page,'setup');
+  await openControls(page);
   await page.click('#runtime-open');await page.waitForFunction(()=>lastNative?.alive);
   assert(await page.isDisabled('#world-profile'));
   assert(await page.isDisabled('#start-server'));assert(await page.isDisabled('#build-server'));
@@ -120,7 +121,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   await page.click('#runtime-close');await page.waitForFunction(()=>!lastNative?.alive);
   await page.evaluate(()=>{fixture.client=true;poll();});await page.waitForFunction(()=>lastClientNative?.alive);assert(await page.isDisabled('#world-profile'));
   await page.evaluate(()=>{fixture.client=false;poll();});await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
-  await page.selectOption('#world-profile','custom');await page.click('#switch-profile');await page.waitForFunction(()=>document.body.dataset.profile==='custom'&&activeProfile==='custom');
+  await switchWorld(page,'custom');await page.waitForFunction(()=>document.body.dataset.profile==='custom'&&activeProfile==='custom');
   assert.equal(await page.inputValue('#source-url'),'https://github.com/Russianranger/Triptych-Triumvirate');
   assert.equal(await page.inputValue('#source-ref'),'main');
   await openTab(page,'fixes');assert(await page.locator('#ferry-service-panel').isVisible());

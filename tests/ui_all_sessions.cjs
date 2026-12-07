@@ -1,4 +1,4 @@
-const {openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
+const {openWorldDrawer,openTab,openClientOptions,revealControl}=require('./launcher-ui-helper.cjs');
 const {chromium}=require('playwright');
 const fs=require('fs'),http=require('http'),path=require('path'),assert=require('assert');
 const root=path.resolve('app/src/main/assets/ui');
@@ -32,6 +32,7 @@ const server=http.createServer((req,res)=>{
   await page.goto(`http://127.0.0.1:${server.address().port}/`);await openTab(page,'setup');await page.click('#setup-mode-restore');
   const idle=()=>page.waitForFunction(()=>!polling&&busy===0&&lastNative&&lastClientNative);
   const set=async values=>page.evaluate(async values=>{while(polling)await new Promise(r=>setTimeout(r,10));Object.assign(fixture,values);await poll();},values);
+  await openWorldDrawer(page);
   await idle();await page.selectOption('#launcher-theme','1999');
   await openTab(page,'server');
   const beforeLoads=await page.evaluate(()=>Number(localStorage.fixtureLoads));
@@ -60,13 +61,14 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>Number(localStorage.fixtureLoads)),beforeLoads,'Failed verification preserves management state');
   assert.equal(await page.inputValue('#launcher-theme'),'1999');
   assert.equal(await page.evaluate(()=>window.restoreLauncherAppearance({theme:'unknown'})),false,'Unknown appearance from an archive cannot alter the theme');
-  await page.check('#replace-all-sessions');await set({outcome:'hold'});await page.click('#session-import-all');await page.waitForFunction(()=>fixture.transfer);
-  assert.deepEqual(await page.evaluate(()=>fixture.pending.args),{kind:'session-all',replace:true,__profile:'custom'},'Replacement is explicit and uses all-profile import');
+  await set({outcome:'hold'});await page.click('#session-import-all');await page.waitForFunction(()=>fixture.transfer);
+  assert.deepEqual(await page.evaluate(()=>fixture.pending.args),{kind:'session-all',__profile:'custom'},'The picker cannot approve replacement before the native preview');
   await page.evaluate(()=>fixture.finish({message:'All profiles restored.',active_profile:'takp',restored_activation:'activation-one',launcher_preferences:{theme:'necromancer'}}));
   await page.waitForFunction(()=>Number(localStorage.fixtureLoads)>1&&activeProfile==='takp'&&!polling&&busy===0);
   assert.equal(await page.inputValue('#launcher-theme'),'necromancer','Only successful restore applies saved appearance before reload');
   assert.equal(await page.evaluate(()=>localStorage.getItem('trasc.launcher.theme')),'necromancer');
   assert.equal(await page.evaluate(()=>localStorage.getItem('trasc.session.restored_activation')),'activation-one','Committed restoration receipt is acknowledged');
+  await openWorldDrawer(page);
   await page.selectOption('#launcher-theme','monk');await set({});
   assert.equal(await page.inputValue('#launcher-theme'),'monk','Later personal theme edits are not reset by polling the same restoration');
   await page.evaluate(()=>localStorage.fixtureRestoration=JSON.stringify({restored_activation:'activation-after-process-death',launcher_preferences:{theme:'1999'}}));await page.reload();await idle();

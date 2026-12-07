@@ -1,0 +1,124 @@
+/* The header and the primary action stay independent of service state. */
+html{scroll-padding-top:12px}
+body #profile-drawer[hidden],body #manual-drawer[hidden],body #welcome[hidden],#welcome [hidden],
+body.first-visit #play,body[data-scene=setup] .overview{display:none!important}
+body[data-profile] #manual-drawer{position:relative;inset:auto;z-index:auto}
+body[data-profile] .launcher-header{justify-content:space-between;min-height:68px;padding:8px max(5%,calc((100vw - 1152px)/2));gap:10px;background:linear-gradient(90deg,#081512d9,#08171473);border-bottom:1px solid #efd59042}
+.launcher-header svg,#welcome svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body[data-profile] .launcher-header button{min-width:0;min-height:48px;display:inline-flex;align-items:center;gap:8px;border:1px solid #b8cfb94d;border-radius:8px;color:var(--text);background:var(--panel);font:600 15px/1.35 system-ui,sans-serif;padding:8px 14px;box-shadow:none}
+body[data-profile] .launcher-header button[aria-expanded=true]{border-color:var(--gold);color:var(--gold)}
+body[data-profile] #launcher-home{border:0;box-shadow:none;padding:0;background:none;color:var(--gold)}
+#launcher-home strong{font:650 25px/1 Cinzel,Georgia,serif;letter-spacing:.08em}
+#launcher-home svg{width:34px;height:41px;stroke-width:1.35}
+.launcher-quick{display:flex;gap:8px}
+.launcher-quick svg{color:var(--gold)}
+#controls-toggle{position:relative}
+#controls-toggle.services-on:after{content:'';width:8px;height:8px;border:2px solid var(--panel);background:var(--green);position:absolute;right:3px;top:3px;border-radius:50%}
+body[data-profile] #manual-drawer button,body[data-profile] #profile-drawer button,body[data-profile] #profile-drawer select{min-height:48px;font:600 14px/1.35 system-ui,sans-serif}
+body[data-profile] #manual-drawer .danger{background:linear-gradient(#883e39,#612927);border-color:#c76d5c;color:#fff2ec}
+body[data-profile] #manual-drawer .runtime-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+body[data-profile] #manual-drawer .control-group .buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+body[data-profile] #manual-drawer .control-group-label{font:600 13px/1.3 system-ui,sans-serif}
+body[data-profile] #manual-drawer button{height:auto;min-width:0;padding:7px 3px}
+body[data-profile] #profile-drawer small,body[data-profile] #manual-drawer small{font:14px/1.45 system-ui,sans-serif}
+body[data-profile] .primary-nav{margin-top:14px}
+body[data-profile] :is(.primary-nav,.secondary-nav) button{font:600 14px/1.25 system-ui,sans-serif;min-height:48px}
+body:not([data-controller-menu=active]) .controller-menu-help{display:none}
+body[data-scene=play] #play>.panel-tools{display:none}
+#setup>.panel-tools{order:2}
+body[data-scene=setup] #setup.active{display:flex;flex-direction:column}
+#setup>#setup-guide{order:0}#setup>#setup-tools{order:3}
+#setup>.panel-tools{margin-top:14px}
+body.first-visit[data-launcher-theme=default]::before{background:linear-gradient(#06161050,#091713c7 48%,#091713 91%),linear-gradient(90deg,#091713d9,transparent),url('fantasy-landscape.webp') 58% 15%/cover}
+#welcome{padding-bottom:10px;font:16px/1.4 system-ui,sans-serif;--card-fill:#10251f;--card-fade:#10251fcf;--wborder:#587264;--wtext:#f6f3e9;--wsoft:#d0e0d6}
+body:not([data-launcher-theme=default]) #welcome{--card-fill:var(--bg);--wborder:var(--line);--wtext:var(--text);--wsoft:var(--muted)}
+.welcome-intro,#welcome-selection,.welcome-options{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.welcome-intro{padding:clamp(20px,3vh,35px) 0}
+#welcome h1{margin:5px 0 7px;font:600 clamp(30px,3.35vw,46px)/1.15 Cinzel,Georgia,serif;color:var(--wtext);letter-spacing:-.025em;text-shadow:0 2px 8px #000}
+#welcome p{color:var(--wsoft);margin:0;line-height:1.45}
+#welcome :is(button,p){font-family:system-ui,sans-serif}
+#welcome .welcome-eyebrow,#welcome .world-label{color:var(--gold);text-transform:uppercase;font-weight:700;letter-spacing:.14em;font-size:12px;line-height:1.4}
+.welcome-eyebrow:before{content:'◆';margin-right:9px}
+#welcome-help{min-height:48px;font-size:14px;flex:none}
+#welcome-hints{padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-bottom:14px}
+#welcome-hints p+p{margin-top:8px}
+.world-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+[data-world=custom]{--world-art:url('fantasy-landscape.webp')}
+[data-world=traditional]{--world-art:url('classic-setup.webp')}
+[data-world=takp]{--world-art:url('fantasy-forest.webp')}
+body[data-profile] #welcome .world-card{position:relative;display:flex;min-width:0;flex-direction:column;align-items:flex-start;justify-content:flex-end;min-height:clamp(224px,19vw,275px);padding:20px;border-radius:13px;border:1px solid var(--wborder);background:linear-gradient(transparent 6%,#09181522 19%,var(--card-fill) 65%),var(--world-art) center 32%/cover;text-align:left;color:var(--wtext);box-shadow:0 8px 25px #07110d35;text-shadow:0 1px 4px #04140f90;font:400 16px/1.4 system-ui,sans-serif;white-space:normal;letter-spacing:normal;text-transform:none}
+body[data-profile] #welcome .world-card[aria-pressed=true]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 7px 24px #02080630}
+.world-tick{position:absolute;top:14px;right:14px;width:27px;height:27px;display:grid;place-items:center;background:#07151188;border:1px solid #fcebc4cf;border-radius:50%;color:#15281e}
+[aria-pressed=true]>.world-tick{background:var(--gold);border-color:var(--gold)}
+[aria-pressed=true]>.world-tick:after{content:'';height:11px;width:6px;transform:rotate(45deg);border:solid currentColor;border-width:0 2.5px 2.5px 0;margin-bottom:3px}
+.world-card strong{font:650 26px/1.15 Cinzel,Georgia,serif;margin:5px 0}
+.world-info{color:var(--wsoft);min-height:2.8em;text-wrap:pretty}
+#welcome-selection{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:20px 0 5px;padding:16px 20px}
+#welcome-selection strong{font-size:18px}
+#welcome-selection p{font-size:15px;margin-top:4px}
+body[data-profile] #welcome-start{font:700 16px/1.3 system-ui,sans-serif;border-radius:8px;min-height:52px;padding:10px 22px;flex:none}
+#welcome-start:after{content:'→';margin-left:12px}
+.welcome-options{justify-content:center;gap:8px}
+.welcome-options:before,.welcome-options:after{content:'';height:1px;background:var(--wborder);opacity:.65;flex:1}
+body[data-profile] #welcome .welcome-options button{display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:8px 16px;border:0;box-shadow:none;background:none;font:600 15px/1.3 system-ui,sans-serif;color:var(--wsoft);min-height:48px}
+.welcome-options svg{color:var(--gold)}
+@media(max-width:990px){
+ .world-cards{gap:12px}body[data-profile] #welcome .world-card{padding:16px;font-size:15px;min-height:233px}
+ .world-card strong{font-size:22px}.world-info{min-height:4.2em}
+ #welcome .world-label{font-size:11px}
+}
+@media(max-width:680px){
+ body[data-profile] #manual-drawer .control-group .buttons{grid-template-columns:1fr}
+ body[data-profile] #manual-drawer .runtime-actions{gap:7px}
+ body[data-profile] #manual-drawer .control-group{padding:0;border:0;display:block}
+ body[data-profile] #manual-drawer .control-group-label{text-align:center;margin:0 0 6px}
+ body[data-profile] #manual-drawer button{font-size:13px}
+ body[data-profile] .launcher-header{padding:6px 4%;min-height:60px}
+ #launcher-home strong{font-size:20px}
+ #launcher-home svg{width:27px;height:34px}
+ .launcher-quick{gap:6px}
+ body[data-profile] .launcher-header button{font-size:14px;gap:5px;padding:7px 10px}
+ body[data-profile] #controls-toggle{width:48px;justify-content:center}
+ #controls-toggle span{display:none}
+ body[data-profile] .primary-nav button{padding:8px 2px;font-size:13px}
+ body[data-profile] .secondary-nav{flex-wrap:wrap;gap:4px}
+ body[data-profile] .secondary-nav button{font-size:13px;flex:1 1 auto;padding:8px 10px}
+ body[data-profile] main{padding-inline:4%}
+}
+@media(max-width:730px) and (orientation:portrait){
+ .welcome-intro{display:block;padding:16px 0;position:relative}
+ #welcome h1{font-size:clamp(24px,6vw,30px);margin:8px 0 5px}
+ #welcome .welcome-eyebrow{font-size:11px}
+ #welcome-help{position:absolute;top:0;right:0;font-size:13px;padding:6px;color:var(--gold);border:0;background:none;box-shadow:none}
+ #welcome p{font-size:15px}
+ .world-cards{grid-template-columns:1fr;gap:10px}
+ body[data-profile] #welcome .world-card{min-height:104px;justify-content:center;padding:12px 40px 12px 26%;font-size:14px;background:linear-gradient(90deg,#07161030 4%,#0c191859 15%,var(--card-fill) 26%),var(--world-art) left center/42% auto no-repeat}
+ .world-card strong{font-size:20px;margin:2px 0 4px}.world-info{min-height:0}
+ .world-tick{top:calc(50% - 11px);right:10px;width:23px;height:23px}
+ #welcome .world-label{font-size:10px}#welcome-selection{display:block;text-align:center;margin:13px 0 5px;padding:0;background:none;border:0}
+ #welcome-selection strong{display:none}
+ #welcome-selection p{font-size:14px;margin:0 0 9px}
+ #welcome-start{width:100%}
+ .welcome-options:before,.welcome-options:after{display:none}
+ body[data-profile] #welcome .welcome-options button{font-size:14px;padding:6px 3px;gap:6px;flex:1 1 0}
+}
+@media(max-width:365px) and (orientation:portrait){
+ #launcher-home strong{font-size:17px}
+ body[data-profile] #welcome .world-card{min-height:86px;padding-block:8px;font-size:13px}
+ .world-card strong{font-size:18px}#welcome h1{font-size:23px}
+ #welcome .welcome-intro p,.welcome-options svg{display:none}
+ body[data-profile] .primary-nav button{font-size:12px}
+}
+@media(max-height:565px) and (orientation:landscape){
+ .welcome-intro{padding:8px 0}.welcome-eyebrow,.welcome-intro p,.world-info{display:none}
+ #welcome h1{font-size:25px;margin:0}
+ body[data-profile] #welcome .world-card{min-height:clamp(95px,29vh,149px);padding:10px}
+ .world-card strong{font-size:clamp(16px,3vw,22px);margin:3px 0 0}
+ #welcome .world-label{font-size:10px}
+ #welcome-selection{margin:10px 0 2px;padding:6px 12px}
+ #welcome-selection strong{display:none}#welcome-selection p{font-size:14px;margin-top:0}
+ body[data-profile] #welcome-start{font-size:15px;min-height:48px;padding:8px 12px}
+ .world-tick{width:22px;height:22px;top:9px;right:10px}
+ body[data-profile] #welcome .welcome-options button{padding:6px 8px}
+ .world-cards{gap:9px}
+}

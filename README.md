@@ -1,5 +1,7 @@
 # TRASC Server for Android
 
+**0.8.0-beta testing build** · [Guided setup and upgrade guide](docs/guided-setup-080.md). Choose Triptych, Traditional or TAKP, then set up a new world, check an existing installation or review a backup. Open **Controls** for the six manual start and stop buttons. This branch keeps the server and game client payloads from 0.7.3.
+
 **Improved launcher UI:** four-area navigation, guided setup, searchable preferences and a server-update synchronization checklist. The six top Start/Stop controls are retained; server Restart is under Manage → Server. [Review guide and device checks](docs/improved-ui-review.md). The [1999 theme](docs/launcher-themes-1999.md) adds four retro 1999 game-style scenes and classic bronze frames; Necromancer uses realistic textured bones in place of panel border lines. Included in the authorized Beta 0.7.0 release.
 
 **Beta APK: [TRASC Android Beta 0.7.0](https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.0-beta/trasc-server-android-beta-0.7.0.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.7.0-beta) · [Stable 0.6.42](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.6.42)

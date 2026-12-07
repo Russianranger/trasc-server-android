@@ -5,10 +5,8 @@
  const names={custom:'TRASC Custom',traditional:'Traditional EQEmu',takp:'TAKP World'};
  // Unknown future operations are conservatively treated as possible mutations.
  const readOnlyJob=/(?:^update_checklist_scan$|_(?:status|scan|preview|verify|catalog|search|detail|history|files|diff|characters|roster)$)/;
- let profile=null,report=null,reportFingerprint=null,scanning=false,scanError='',setupMode='new',scanGeneration=0;
+ let profile=null,report=null,reportFingerprint=null,scanning=false,scanError='',scanGeneration=0;
  const cache=new Map();
- function savedSetupMode(){try{const mode=localStorage.getItem('trasc.setup-mode.'+activeProfile);return ['new','existing','restore'].includes(mode)?mode:'new';}catch{return 'new';}}
- function chooseSetupMode(mode){setupMode=mode;try{localStorage.setItem('trasc.setup-mode.'+activeProfile,mode);}catch{}renderReadiness();}
  function el(tag,text,className){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;}
  function button(id,text,handler,className='secondary'){const node=el('button',text,className);node.type='button';node.id=id;node.addEventListener('click',handler);return node;}
  async function go(id){
@@ -47,19 +45,136 @@
   }
   for(const item of existing.values())item.remove();
  }
- function mainAction(){
-  const s=profileState(),n=lastNative,c=lastClientNative;
-  if(c?.alive&&c.display_ready)return {label:'Return to game',target:'client-view',activate:true};
-  if(!n||!activeProfile)return {label:'Checking this world…',disabled:true};
-  if(!n.installed)return {label:'Set up this world',target:'setup-guide'};
-  if(!n.alive)return {label:'Open runtime',target:'runtime-open',activate:true};
-  if(!s)return {label:'Check readiness',refresh:true};
-  const world=activeProfile==='takp'?s.takp:activeProfile==='traditional'?s.traditional:null;
-  const deployed=world?!!world.deployment?.deployed_valid:!!s.binaries_ready;
-  if(!s.database_imported||!s.maps_ready||!deployed||!s.client?.imported||!c?.installed)return {label:'Continue setup',target:'setup-guide'};
-  if(world&&!world.deployment?.start_allowed&&!s.running)return {label:'Review server readiness',target:activeProfile==='takp'?'takp-checklist':'traditional-checklist'};
-  if(!s.running)return {label:'Start server',target:'start-server',activate:true};
-  return {label:'Launch client',target:'client-launch',activate:true};
+ const titles={custom:'Triptych',traditional:'Traditional',takp:'TAKP'};
+ let launchStage='',failure=null;
+ const worldName=()=>titles[activeProfile]||'this world';
+ const checks=()=>window.guidedSetupState?.()||{evidence:{rows:[]}};
+ const current=(s)=>s&&(!s.profile||s.profile===activeProfile);
+ const outstanding=(e)=>e.rows?.find(row=>['attention','input'].includes(row.state))
+  ||e.rows?.find(row=>row.state==='found'&&row.checked_at)
+  ||e.rows?.find(row=>row.state==='stale');
+ const canUseServer=(s)=>s?.running&&['loginserver','world','eqlaunch'].every(k=>s.processes?.[k]?.running);
+ async function setup(mode,runCheck=false){
+  try{
+   if(window.openGuidedSetup)await window.openGuidedSetup(mode,runCheck);
+   else await go('setup-guide');
+  }catch(error){notice(error.message,true);}
+ }
+ function mainAction(ignoreStage=false){
+  const s=profileState(),n=lastNative,c=lastClientNative,g=checks(),e=g.evidence;
+  const world=worldName(),play='Play '+world;
+  const result=(kind,label,detail,extra={})=>({kind,label,detail,...extra});
+  if(launchStage&&!ignoreStage)return result('working',launchStage,'Keep the launcher open while this finishes.',{disabled:true});
+  if(!activeProfile||!current(n)||!current(c))return result('refresh','Refresh status','Waiting for this profile’s runtime and client status.');
+  if(c.alive)return c.display_ready
+   ?result('return',c.launch?.mode==='desktop'?'Return to desktop':'Return to game','The client is already open. Return without restarting it.')
+   :result('working','Opening display…','The client is running. Waiting for its display.',{disabled:true});
+  if(e.checking)return result('working','Verifying installation…','TRASC is checking the files on this device.',{disabled:true});
+  if(g.resumable)return result('setup','Resume setup','Continue the saved tasks after checking completed work.',{mode:'new'});
+  if(!n.installed)return result('setup','Set up '+world,'Select your files or restore a backup to get started.',{mode:'new'});
+  if(!g.runtimeReady)return result('setup','Finish game services','Install the missing client runtime or graphics helpers in Setup.',{mode:g.mode==='new'?'new':'existing'});
+  if(n.alive&&!s)return result('refresh','Refresh status','The runtime is open. Refresh to check the server before playing.');
+  if(s?.running&&!canUseServer(s))return result('logs','Review server logs','Some server processes are missing. Check the server logs before launching the game.');
+  const problem=outstanding(e);
+  if(s?.running&&!g.ready)return result('setup','Review setup','The server is running. Stop it in Controls before verifying this installation.',{mode:'existing'});
+  if(!n.alive||g.historical){
+   // Historical evidence can qualify for a recheck, never for a direct game launch.
+   if(e.ready)return result('recheck','Verify & play '+world,'TRASC will open the runtime and recheck the saved installation before starting the game.');
+   return result('verify','Verify '+world,'Check the saved files before playing. This may start the runtime and local database.');
+  }
+  if(!g.ready){
+   if(problem&&problem.state!=='stale')return result('setup','Review '+problem.label,problem.detail,{mode:g.mode==='new'?'new':'existing',row:problem.id});
+   if(!s.database_imported||!s.maps_ready||!s.client?.imported||!s.binaries_ready)return result('setup','Continue setup','Complete the missing world or game files on the setup page.',{mode:'new'});
+   return result('verify','Verify '+world,problem?.detail||'Check the installed files and local database. Verification keeps your saved world in place.');
+  }
+  const deployment=activeProfile==='custom'?null:s[activeProfile]?.deployment;
+  if(!s.running&&(!s.database_imported||!s.binaries_ready||!s.maps_ready||!s.client?.imported||
+     (activeProfile!=='custom'&&!deployment?.start_allowed))){
+   return result('setup','Review server setup',deployment?.message||'The installed server is not ready to start. Review the world files and deployment.',{mode:'existing'});
+  }
+  return result('play',play,s.running?'Your server is running. Open the game using this profile’s client.':'TRASC will start the server, wait for it to finish starting, then open the game.');
+ }
+ function stage(label){launchStage=label;renderSessionControls();}
+ function guard(selected){
+  if(selected!==activeProfile||!current(lastNative)||!current(lastClientNative))throw Error('The selected world changed. Check its status before playing.');
+ }
+ async function launchGuidedGame(){
+  const selected=activeProfile,action=mainAction();
+  if(action.disabled||locked())return;
+  failure=null;
+  if(action.kind==='setup'){
+   await setup(action.mode);
+   if(action.row&&selected===activeProfile)go('setup-fix-'+action.row);
+   return;
+  }
+  if(action.kind==='refresh'){await poll();return;}
+  if(action.kind==='logs'){openLogs('server');return;}
+  if(action.kind==='return'){if(!$('client-view').disabled)$('client-view').click();return;}
+  let ownsBusy=false,area='launcher';
+  try{
+   if(action.kind==='verify'||action.kind==='recheck'){
+    stage('Verifying '+worldName()+'…');
+    const g=await window.verifyGuidedSetup();
+    guard(selected);
+    if(!g.ready||!checks().ready){await setup('existing');return;}
+    if(action.kind==='verify'){
+     const next=mainAction(true);
+     notice(next.kind==='play'?'Required installation checks passed. You can now play '+worldName()+'.':next.detail);
+     return;
+    }
+   }
+   if(locked())throw Error('Finish the current task before starting the game.');
+   busy++;ownsBusy=true;
+   stage('Checking local services…');
+   // Refresh each boundary before any launch. The normal status timer can be in flight.
+   const n=await api('native_state',{},10000);guard(selected);
+   if(!current(n)||!n.alive||n.installing||n.session_busy||n.lon_input?.busy)throw Error('The runtime is no longer available. Check this profile again.');
+   lastNative=n;
+   const c=await clientRuntimeState();guard(selected);
+   if(!c||c.busy||c.alive||$('client-launch').disabled)throw Error('The client is already open or busy. Wait for it to finish.');
+   const live=await api('state',{},10000);guard(selected);
+   if(live.profile!==selected||live.jobs?.some(j=>['queued','running'].includes(j.status)))throw Error('The selected server is busy or changed. Wait and check again.');
+   render(live);
+   const fresh=mainAction(true);
+   if(fresh.kind!=='play')throw Error(fresh.detail||'Check the installation before starting the game.');
+   area='server';
+   if(!live.running){
+    lifecycleErrors.server='';
+    stage('Starting the server…');
+    await serverAction('start');
+    guard(selected);
+   }
+   // The backend start job waits for the world endpoint. A single surviving
+   // process also counts as "running", so check the login, world and zone launcher.
+   const ready=await api('state',{},10000);guard(selected);
+   if(ready.profile!==selected||!canUseServer(ready)||ready.jobs?.some(j=>['queued','running'].includes(j.status)))throw Error('The server did not finish starting. Check the server logs.');
+   render(ready);
+   if(!checks().ready)throw Error('The installation changed at startup. Review Setup before opening the client.');
+   area='client';
+   stage('Opening the game…');
+   const client=await clientRuntimeState();guard(selected);
+   if(!client||client.alive||client.busy||$('client-launch').disabled)throw Error('The client is already open or busy. Check Controls.');
+   lifecycleErrors.client='';
+   // Reuse the original native launcher so saved options, compatibility prompts,
+   // controller capture release and user cancellation work exactly as in Controls.
+   await launchEmbeddedClient('client');
+  }catch(error){
+   if(selected===activeProfile){
+    failure={area,message:error.message};
+    notice(error.message,true);
+   }
+  }finally{
+   if(ownsBusy)busy--;
+   launchStage='';renderSessionControls();
+   await poll().catch(()=>{});
+  }
+ }
+ window.launchGuidedGame=launchGuidedGame;
+ window.guidedPlayDecision=()=>mainAction();
+ function openLogs(category){
+  tab('logs');
+  const target=document.querySelector('[data-log-category="'+category+'"]');
+  if(target){target.click();target.focus();target.scrollIntoView({block:'nearest'});}
  }
  function updateTarget(row){
   const targets={source:'source-update-check',build:profileState()?.source_update?.requires_fresh_build?'source-update-fresh':'source-update-build',deployed:'source-update-deploy',quests:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',plugins:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',lua_modules:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',maps:activeProfile==='takp'?'takp-setup':'maps-git',assets:activeProfile==='traditional'?'assets-git':activeProfile==='takp'?'takp-setup':'source-update-check',lon:'lon-scan',client_data:'export-client',database:'database'};
@@ -85,34 +200,83 @@
  function mount(){
   const play=$('play-checklist'),guide=$('setup-guide'),updates=$('update-checklist');if(!play||!guide||!updates)return false;
   if(play.dataset.ready)return true;play.dataset.ready='true';
-  const hero=el('article',undefined,'card readiness-hero');hero.append(el('h3','Your next adventure'),el('p','Checking the selected world…'));hero.children[1].id='play-readiness-summary';
-  const actions=el('div',undefined,'buttons');actions.append(button('play-primary','Checking…',()=>{const a=mainAction();if(a.disabled)return;if(a.refresh){poll();return;}if(a.activate){const target=$(a.target);if(target&&!target.disabled)target.click();}else go(a.target);},''),button('play-manage','Setup checklist',()=>go('setup-guide')),button('play-updates','Review server updates',()=>go('update-checklist')));hero.append(actions);
-  const status=el('p','Updates have not been checked.', 'hint');status.id='play-sync-summary';hero.append(status);play.append(hero);
-  const quick=el('div',undefined,'buttons readiness-shortcuts');quick.append(button('play-controls','Controller mappings',()=>go('controller-layer')),button('play-content','Customize gameplay',()=>go('gameplay')),button('play-backup','Back up this world',()=>go('session-export')));play.append(quick);
+  const hero=el('section',undefined,'guided-play');hero.setAttribute('aria-labelledby','play-title');
+  const intro=el('div',undefined,'play-intro readiness-hero');
+  const create=(tag,id,cls)=>{const n=el(tag,undefined,cls);n.id=id;return n;};
+  const title=create('h2','play-title'),description=create('p','play-readiness-summary');
+  description.setAttribute('role','status');
+  const actions=el('div',undefined,'buttons');
+  actions.append(button('play-primary','Checking…',launchGuidedGame,''),
+   button('play-manage','Review setup',()=>setup(checks().resumable?'new':'existing')));
+  const problem=create('div','play-problem');
+  problem.append(create('p','play-error'),button('play-log','View logs',()=>openLogs(failure?.area||'launcher')));
+  intro.append(create('div','play-world','eyebrow'),title,description,actions,problem,create('p','play-login-note'));
+  const panel=el('details',undefined,'play-verification');panel.id='play-verification';
+  panel.open=matchMedia('(min-width: 900px) and (min-height: 650px)').matches;
+  const heading=create('summary','play-sync-summary'),bars=create('div','play-bars'),list=create('ul','play-checks');
+  bars.setAttribute('aria-hidden','true');
+  panel.append(heading,bars,create('p','play-checked-at'),list);
+  hero.append(intro,panel);play.append(hero);
+  const quick=el('div',undefined,'buttons readiness-shortcuts');
+  quick.append(button('play-controls','Controller mappings',()=>go('controller-layer')),button('play-content','Customize gameplay',()=>go('gameplay')),button('play-backup','Back up this world',()=>go('session-export')),button('play-updates','Review server updates',()=>go('update-checklist')));
+  play.append(quick);
   updates.append(el('h2','Source comparison'),el('p','Compare the installed world with your imported source and recorded component revisions. This check does not download, replace, or delete files.','hint'));
-  const buttons=el('div',undefined,'buttons');buttons.append(button('update-checklist-scan','Check installed files',scan,''),button('update-checklist-source','Review source updates',()=>go('source-update-check')));updates.append(buttons);
+  const buttons=el('div',undefined,'buttons');buttons.append(button('update-checklist-scan','Compare with imported source',scan,''),button('update-checklist-source','Review source updates',()=>go('source-update-check')));updates.append(buttons);
   const summary=el('p');summary.id='update-checklist-summary';summary.setAttribute('role','status');summary.setAttribute('aria-live','polite');updates.append(summary);
   const revisions=el('p',undefined,'hint');revisions.id='update-checklist-revisions';updates.append(revisions);
-  const checks=el('ul',undefined,'readiness-list');checks.id='update-checklist-rows';updates.append(checks);
+  const updateRows=el('ul',undefined,'readiness-list');updateRows.id='update-checklist-rows';updates.append(updateRows);
   const stages=el('ol',undefined,'update-workflow');
-  for(const message of ['Review: check installed files, then open a component to inspect its changes and conflicts.','Apply: use that component’s existing confirmation, backup and deployment tools.','Verify: affected installation checks refresh automatically after an operation finishes; use Check installed setup for a full recheck.'])stages.append(el('li',message));
+  for(const message of ['Compare installed files with imported source and inspect any conflicts.','Review each change and use the existing backup and deployment tools.','After applying changes, verify the installed profile in Setup.'])stages.append(el('li',message));
   updates.insertBefore(stages,buttons);
-  updates.append(button('update-checklist-verify','Verify after applying changes',scan));
+  updates.append(button('update-checklist-verify','Verify installed profile',()=>setup('existing',true)));
   updates.append(el('p','Source, quests, maps and database content can have different revisions. “Needs review” remains visible when a component cannot be verified. Use its Review button, then check again after applying changes.','hint'));
   return true;
  }
+ function renderPlay(){
+  const a=mainAction(),g=checks(),e=g.evidence,rows=e.rows||[];
+  if(a.kind==='return')failure=null;
+  const primary=$('play-primary');
+  text('play-primary',a.label);
+  primary.disabled=!!(a.disabled||locked()||(a.kind==='return'&&$('client-view')?.disabled));
+  const verified=g.ready&&a.kind==='play',saved=!!g.historical;
+  const header={working:'Please wait',return:'Session open',refresh:'Checking your world',recheck:'Welcome back',verify:'Check your installation',setup:g.resumable?'Pick up where you left off':'Finish setup',logs:'Server needs attention',play:'Ready to play'};
+  text('play-title',failure?'Couldn’t start the game':header[a.kind]);
+  text('play-world',names[activeProfile]||'Selected world');
+  text('play-readiness-summary',a.detail);
+  const review=$('play-manage');review.hidden=a.kind==='setup';review.disabled=!!launchStage;
+  $('play-problem').hidden=!failure;
+  text('play-error',failure?.message||'');
+  text('play-log','View '+(failure?.area||'launcher')+' logs');
+  const note=$('play-login-note');
+  note.hidden=!verified||!!e.device_checks?.world_entry;
+  text('play-login-note',activeProfile==='traditional'?'At first login, enter a zone to confirm client compatibility.':'On your first login, enter a zone to confirm your character loads.');
+  const list=$('play-checks'),bars=$('play-bars'),panel=$('play-verification');
+  const good=g.verified||0,required=g.required||0;
+  const count=required?good+' of '+required+' required checks passed':'No results yet';
+  text('play-sync-summary',(saved?'Saved results · ':'')+count);
+  text('play-checked-at',saved?'Previous checks only. Verify again on this device.':e.checked_at?'Last check · '+new Date(e.checked_at*1000).toLocaleString():'Verify the installation to see results.');
+  panel.dataset.state=saved?'saved':g.ready?'verified':'pending';
+  const key=JSON.stringify([activeProfile,rows.map(r=>[r.label,r.state]),saved]);
+  if(cache.get(list)!==key){
+   cache.set(list,key);list.replaceChildren();bars.replaceChildren();
+   const labels={verified:'Passed',optional:'At login',input:'Needs input',attention:'Review',found:'Found',stale:'Recheck',verifying:'Checking',restored:'Restored'};
+   for(const row of rows){
+    const item=el('li');item.dataset.state=row.state;
+    item.append(el('span',row.label),el('strong',labels[row.state]||'Pending'));list.append(item);
+    if(row.state!=='optional'){const bar=el('i');bar.dataset.state=row.state;bars.append(bar);}
+   }
+  }
+ }
  window.renderReadiness=function(){
   if(!mount())return;
-  if(profile!==activeProfile){profile=activeProfile;report=null;reportFingerprint=null;scanError='';setupMode=savedSetupMode();++scanGeneration;scanning=false;cache.clear();}
+  if(profile!==activeProfile){profile=activeProfile;report=null;reportFingerprint=null;scanError='';failure=null;++scanGeneration;scanning=false;cache.clear();}
   if(report&&(!lastNative?.alive||reportFingerprint!==fingerprint()))invalidate();
-  const s=profileState(),action=mainAction();
-  const primary=$('play-primary');primary.textContent=action.label;primary.disabled=!!(action.disabled||locked()||(action.activate&&$(action.target)?.disabled));
-  text('play-readiness-summary',(names[activeProfile]||'Selected world')+' · '+(lastClientNative?.alive?'Client session is active.':s?.running?'Server is running.':!lastNative?.installed?'Choose setup or restore to begin.':!lastNative?.alive?'Open the runtime to inspect readiness.':'Your progress is kept with this world.'));
-  const scanButton=$('update-checklist-scan');scanButton.textContent=scanning?'Checking files…':lastNative?.alive?'Check installed files':'Open runtime to check';scanButton.disabled=locked()||!lastNative?.installed;
-  $('update-checklist-verify').disabled=scanButton.disabled;
+  renderPlay();
+  const scanButton=$('update-checklist-scan');scanButton.textContent=scanning?'Checking files…':lastNative?.alive?'Compare with imported source':'Open runtime to check';scanButton.disabled=locked()||!lastNative?.installed;
+  $('update-checklist-verify').disabled=scanButton.disabled||!!profileState()?.running||!!lastClientNative?.alive;
   const summary=report?report.rows.reduce((c,r)=>{c[r.state]=(c[r.state]||0)+1;return c;},{}):null;
   const message=scanning?'Checking files. Progress and cancellation are available in the activity panel.':scanError||(!lastNative?.alive?'Open this world’s runtime to inspect its files.':report?`${summary.current||0} checked · ${summary.attention||0} need action · ${summary.review||0} need review. Checked ${new Date(report.scanned_at*1000).toLocaleTimeString()}.`:'Not checked in this session. Run this after updating source, deploying binaries or synchronizing content.');
-  text('update-checklist-summary',message);text('play-sync-summary',report?'Update checklist: '+message:scanError?'Update checklist needs a fresh check.':'Update checklist has not been run for the current files.');
+  text('update-checklist-summary',message);
   const revision=record=>record?.revision||record?.commit||'Not recorded';
   text('update-checklist-revisions',report?'Imported source: '+revision(report.source)+' · Staged build: '+revision(report.staged)+' · Deployed: '+revision(report.deployed):'');
   renderRows($('update-checklist-rows'),report?report.rows.map(row=>({...row,target:updateTarget(row),actionLabel:'Review'})):[],'update-row-');
