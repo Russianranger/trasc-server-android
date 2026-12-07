@@ -26,7 +26,10 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
     else if(op==='client_runtime_online')f.clientRuntime=true;
     else if(op==='client_directx_online')f.helpers=true;
     else if(op==='databases')result={candidates:[{id:'incoming/seed.sql.gz',kind:'sql',size:1000}]};
-    else if(op==='pick'&&f.staging)result={file:a.kind==='client'?'game.zip':'seed.sql.gz',size:1000};
+    else if(op==='pick'&&f.staging){
+     if(f.wrongFile&&a.guided){f.wrongFile=false;window.nativeReply(id,{ok:false,error:'The five-part PEQ ZIP belongs to Traditional. Choose a full Triptych SQL database.'});return;}
+     result={file:a.kind==='client'?'game.zip':'seed.sql.gz',size:1000,client_bytes:a.guided&&a.kind==='client'?3*1024**3:undefined};
+    }
     else if(op==='runtime_start')f.alive=true;
     else if(op==='runtime_stop')f.alive=false;
     else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
@@ -51,11 +54,23 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   assert.equal(await page.locator('#setup-step-list #source-updates-panel').count(),1,'Matched updates remain on setup');
   assert.equal(await page.locator('#setup-step-list #takp-create-account').count(),1);
   assert((await page.textContent('#setup-progress')).includes('0 / 11'),'Presence alone is not verified');
-  await page.click('#setup-mode-restore');assert.equal(await page.textContent('#session-import'),'Single Profile Restore');assert.equal(await page.textContent('#session-import-all'),'All Profile Restore');
+  await page.click('#setup-mode-restore');
+  for(const selector of ['.setup-progress-bar','#setup-step-list','#setup-plan-wrap','#setup-tools'])assert(await page.isHidden(selector),'Restore hides '+selector);
+  for(const [id,heading,action] of [['session-import','Single Profile Restore','Choose single-profile ZIP'],['session-import-all','All Profile Restore','Choose all-profile ZIP']]){
+   const card=page.locator('#setup-restore-panels .card').filter({has:page.locator('#'+id)});
+   assert.equal(await card.locator('h3').textContent(),heading);
+   assert.equal(await card.locator('button#'+id).textContent(),action);
+   assert(await card.locator('button#'+id).isVisible());
+  }
   await page.click('#session-import');await idle();assert.equal(await page.evaluate(()=>currentTab),'setup','Cancelled picker remains on setup');
-  await page.click('#setup-mode-existing');await page.click('#setup-check');await page.waitForFunction(()=>document.getElementById('setup-progress').textContent.includes('11 / 11'));
+  await page.click('#setup-mode-existing');
+  assert(await page.isHidden('#setup-next'),'Existing setup leads with Verify, without a competing review action');
+  await page.click('#setup-check');await page.waitForFunction(()=>document.getElementById('setup-progress').textContent.includes('11 / 11'));
   assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>['import_database','takp_create_account','save_gameplay','start','client_start'].includes(c.op)).length),0,'Inspection cannot reset accounts/rules or launch');
   assert.equal(await page.locator('#setup-group-server').getAttribute('data-state'),'verified');
+  assert(await page.isVisible('#setup-launch'),'Verified installation offers Play');
+  assert(await page.isHidden('#setup-next'));
+  await page.click('#setup-mode-new');
   await page.click('#setup-next');await page.waitForFunction(()=>!document.getElementById('setup-apply').disabled);
   assert((await page.textContent('#setup-plan')).includes('Verify retained installation'));
   await page.click('#setup-apply');await page.waitForFunction(()=>document.getElementById('setup-result').textContent.includes('completed and verified'));
@@ -86,7 +101,16 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
    assert.equal(await page.isVisible('#guide-database-pick'),profile!=='takp');
    assert.equal(await page.isDisabled('#setup-next'),true,'Review waits for the required inputs');
    await page.click('#guide-client-pick');
+   await page.waitForFunction(()=>!busy&&document.getElementById('guide-space').textContent.includes('3.0 GB'));
+   if(profile==='custom'){
+    await page.evaluate(()=>fixture.wrongFile=true);
+    await page.click('#guide-database-pick');
+    await page.waitForFunction(()=>!busy&&!document.getElementById('guide-database-error').hidden);
+    assert.match(await page.textContent('#guide-database-error'),/Traditional.*Triptych/);
+    assert(await page.isDisabled('#setup-next'),'Rejected PEQ archive cannot unlock review');
+   }
    if(profile!=='takp')await page.click('#guide-database-pick');
+   assert(await page.isHidden('#guide-database-error'));
    await page.waitForFunction(()=>!busy&&!document.getElementById('setup-next').disabled);
    await page.click('#setup-mode-existing');
    assert(await page.isVisible('.setup-progress-bar #setup-install-runtimes'),'Partial setup offers missing services');
@@ -105,6 +129,21 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
    await page.waitForFunction(()=>!busy&&fixture.calls.some(c=>c.op==='setup_run'));
    assert.deepEqual(await page.evaluate(()=>fixture.calls.filter(c=>['client_runtime_online','client_directx_online','setup_run'].includes(c.op)).map(c=>c.op)),['client_runtime_online','client_directx_online','setup_run']);
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'No phone layout overflow for '+profile);
+   if(profile==='takp'){
+    await page.evaluate(()=>{
+     const s=fixture.state();
+     s.takp={source_ready:true,quests_ready:true,maps_ready:true,components:{assets:{imported:true},maps:{imported:true},quests:{imported:true}}};
+     fixture.setup.rows=['maps','scripts'].map(id=>({id,group:'server',state:'attention',target:'takp-setup',label:id,detail:'Files changed.',checked_at:1}));
+     render(s);
+     document.getElementById('setup-group-server').open=true;
+    });
+    for(const [row,component] of [['maps','maps'],['scripts','quests']]){
+     await page.click('#setup-fix-'+row);
+     assert(await page.isVisible('#setup-step-list #takp-content-kind'),'Repair stays in Setup');
+     assert.equal(await page.inputValue('#takp-content-kind'),component);
+     assert(!await page.isChecked('#takp-content-replace'),'Review cannot approve replacement');
+    }
+   }
    if(profile==='traditional'){
     await page.evaluate(()=>{
      fixture.setup.rows=['server','scripts','database','maps','client_files','client_data','connection','account','bots','rules','compatibility'].map(id=>({id,group:'client',state:id==='compatibility'?'optional':'verified',label:id,detail:'Checked'}));

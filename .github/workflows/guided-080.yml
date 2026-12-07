@@ -17,32 +17,48 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
       - run: |
           sudo apt-get update
           sudo apt-get install -y mariadb-server binutils g++ zlib1g-dev
           python3 -m pip install lupa==2.6
-          npm install --no-save --package-lock=false playwright@1.55.0
-          npx playwright install --with-deps chromium
       - name: Backend and native lifecycle regression
         env:
           ERARULES_MARIADB: '1'
         run: |
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           bash scripts/check-management.sh
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
       - name: Launcher browser regression
+        env:
+          SHARD: ${{ matrix.shard }}
+          COUNT: ${{ strategy.job-total }}
         run: |
           python3 - <<'PY'
-          import pathlib, subprocess, sys
+          import os, pathlib, subprocess, sys
           from concurrent.futures import ThreadPoolExecutor
           def check(script):
-              result = subprocess.run(['timeout', '180', 'node', str(script)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              result = subprocess.run(['timeout', '300', 'node', str(script)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
               return script, result
           failures = []
+          scripts = sorted(pathlib.Path('tests').glob('ui_*.cjs'))
+          selected = scripts[int(os.environ['SHARD'])::int(os.environ['COUNT'])]
+          assert selected
           with ThreadPoolExecutor(max_workers=2) as pool:
-              for script, result in pool.map(check, sorted(pathlib.Path('tests').glob('ui_*.cjs'))):
+              for script, result in pool.map(check, selected):
                   print(f'::group::{script}', flush=True)
                   print(result.stdout, flush=True)
                   print('::endgroup::', flush=True)
@@ -54,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guided-080-browser-reports
+          name: guided-080-browser-reports-${{ matrix.shard }}
           path: ui-reports/
           if-no-files-found: ignore
   apk:

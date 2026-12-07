@@ -4,7 +4,7 @@ const assert = require('assert');
 const areas = {
  setup:'manage', server:'manage', build:'manage', files:'manage',
  gameplay:'customize', spire:'customize', bots:'customize', appearance:'customize', database:'customize',
- client:'settings', fixes:'settings', logs:'settings', play:'play'
+ client:'settings', fixes:'settings', logs:'settings', theme:'settings', play:'play'
 };
 async function openDetails(page, selector) {
  const details=page.locator(selector);

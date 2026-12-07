@@ -66,6 +66,7 @@
   'client-audio':'audio sound music volume',
   'client-cpu-profile':'performance CPU TAKP NPC invisible models accuracy',
   'client-native-models':'DirectX animation NPC models',
+  'launcher-theme':'launcher appearance color theme default monk necromancer 1999',
   'controller-preset':'controller gamepad buttons mapping bindings controls joystick Thor',
   'controller-speed':'mouse pointer right stick sensitivity',
   'client-4gb-apply':'4 GB 4gb patch memory large address aware',
@@ -98,7 +99,7 @@
   return el.getAttribute('aria-label')||el.querySelector(':scope > summary, :scope > h3')?.textContent.trim()||(el.matches('button')?el.textContent.trim():'');
  }
  function locationFor(el){
-  const section=el.closest('.tab'),area={setup:'Manage · Setup',server:'Manage · Server',build:'Manage · Updates & builds',files:'Manage · Files',database:'Customize · Database',gameplay:'Customize · Rules',bots:'Customize · Companions',spire:'Customize · Content editor',appearance:'Customize · Appearance',fixes:'Settings · Troubleshooting',logs:'Settings · Logs',client:'Settings · Client',play:'Play'}[section?.id]||'Launcher';
+  const section=el.closest('.tab'),area={setup:'Manage · Setup',server:'Manage · Server',build:'Manage · Updates & builds',files:'Manage · Files',database:'Customize · Database',gameplay:'Customize · Rules',bots:'Customize · Companions',spire:'Customize · Content editor',appearance:'Customize · Appearance',fixes:'Settings · Troubleshooting',logs:'Settings · Logs',client:'Settings · Client',theme:'Settings · Launcher theme',play:'Play'}[section?.id]||'Launcher';
   const group=el.closest('#preferences-recommended,#preferences-experiments');
   return area+(group?' · '+group.querySelector('summary').textContent:'');
  }
@@ -117,7 +118,7 @@
   const candidates=[...document.querySelectorAll('main input[id],main select[id],main textarea[id],main button[id]'),...Object.keys(knownTitles).map(byId).filter(Boolean)];
   const matches=[],seen=new Set();
   for(const el of candidates){
-   if(seen.has(el.id)||el.closest('#preferences-search')||el.type==='hidden'||el.type==='password'||!available(el))continue;
+   if(seen.has(el.id)||el.closest('#preferences-search,nav')||el.type==='hidden'||el.type==='password'||!available(el))continue;
    seen.add(el.id);const title=titleFor(el);if(!title)continue;
    const location=locationFor(el),text=[title,el.id.replaceAll('-',' '),aliases[el.id]||''].join(' ').toLowerCase();
    if(words.every(word=>text.includes(word)))matches.push({el,title,location,score:title.toLowerCase().includes(query)?0:1});

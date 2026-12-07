@@ -30,7 +30,7 @@
   return JSON.stringify([activeProfile,s.source,update.deployed_revision,update.staged_revision,update.update_build_ready,update.recovery_required,s.build_ready,s.binaries_ready,s.database_imported,s.maps_ready,
    s.client?.imported_at,s.client?.prepared_at,$('client-native-dll')?.checked,(s.jobs||[]).filter(j=>!readOnlyJob.test(j.operation)).map(j=>[j.id,j.operation,j.status])]);
  }
- function locked(){return !!(scanning||busy||sessionAction||!lastNative||lastNative.installing||lastNative.session_busy||lastClientNative?.busy||profileState()?.jobs?.some(j=>['queued','running'].includes(j.status)));}
+ function locked(){return !!(scanning||busy||sessionAction||!lastNative||lastNative.installing||lastNative.session_busy||lastNative.lon_input?.busy||lastClientNative?.busy||profileState()?.jobs?.some(j=>['queued','running'].includes(j.status)));}
  function invalidate(reason){if(report){report=null;reportFingerprint=null;scanError=reason||'Files or build state changed. Run the checklist again.';}}
  function renderRows(root,rows,prefix){
   const signature=JSON.stringify(rows);if(cache.get(root)===signature)return;cache.set(root,signature);
@@ -66,6 +66,7 @@
   const result=(kind,label,detail,extra={})=>({kind,label,detail,...extra});
   if(launchStage&&!ignoreStage)return result('working',launchStage,'Keep the launcher open while this finishes.',{disabled:true});
   if(!activeProfile||!current(n)||!current(c))return result('refresh','Refresh status','Waiting for this profile’s runtime and client status.');
+  if(c.alive&&(c.launch?.compiler||c.launch?.mode==='compiler'))return result('working','Compiler active','Wait for client compilation to finish, or review its progress in Controls.',{disabled:true});
   if(c.alive)return c.display_ready
    ?result('return',c.launch?.mode==='desktop'?'Return to desktop':'Return to game','The client is already open. Return without restarting it.')
    :result('working','Opening display…','The client is running. Waiting for its display.',{disabled:true});
@@ -95,13 +96,22 @@
   return result('play',play,s.running?'Your server is running. Open the game using this profile’s client.':'TRASC will start the server, wait for it to finish starting, then open the game.');
  }
  function stage(label){launchStage=label;renderSessionControls();}
+ // Polling refreshes manual buttons even during a guided launch. Keep manual
+ // starts locked until the guided action finishes, without blocking Stop client.
+ const manualStarts=['client-launch','client-desktop','client-prefix-repair'];
+ function clientUnavailable(client){
+  return !client||client.alive||client.busy||(typeof sdkDownloadActive==='function'&&sdkDownloadActive());
+ }
  function guard(selected){
   if(selected!==activeProfile||!current(lastNative)||!current(lastClientNative))throw Error('The selected world changed. Check its status before playing.');
  }
  async function launchGuidedGame(){
   const selected=activeProfile,action=mainAction();
   if(action.disabled||locked())return;
+  if(failure&&$('notice').textContent===failure.message)$('notice').hidden=true;
   failure=null;
+  // Setup launches use the same progress, retry and log controls as Play.
+  if(action.kind==='play'&&currentTab==='setup'){tab('play');window.scrollTo(0,0);}
   if(action.kind==='setup'){
    await setup(action.mode);
    if(action.row&&selected===activeProfile)go('setup-fix-'+action.row);
@@ -109,9 +119,14 @@
   }
   if(action.kind==='refresh'){await poll();return;}
   if(action.kind==='logs'){openLogs('server');return;}
-  if(action.kind==='return'){if(!$('client-view').disabled)$('client-view').click();return;}
   let ownsBusy=false,area='launcher';
   try{
+   if(action.kind==='return'){
+    if($('client-view').disabled)return;
+    busy++;ownsBusy=true;area='client';stage('Opening the display…');
+    await api('client_view');
+    return;
+   }
    if(action.kind==='verify'||action.kind==='recheck'){
     stage('Verifying '+worldName()+'…');
     const g=await window.verifyGuidedSetup();
@@ -131,7 +146,7 @@
    if(!current(n)||!n.alive||n.installing||n.session_busy||n.lon_input?.busy)throw Error('The runtime is no longer available. Check this profile again.');
    lastNative=n;
    const c=await clientRuntimeState();guard(selected);
-   if(!c||c.busy||c.alive||$('client-launch').disabled)throw Error('The client is already open or busy. Wait for it to finish.');
+   if(clientUnavailable(c))throw Error('The client is already open or busy. Wait for it to finish.');
    const live=await api('state',{},10000);guard(selected);
    if(live.profile!==selected||live.jobs?.some(j=>['queued','running'].includes(j.status)))throw Error('The selected server is busy or changed. Wait and check again.');
    render(live);
@@ -153,7 +168,7 @@
    area='client';
    stage('Opening the game…');
    const client=await clientRuntimeState();guard(selected);
-   if(!client||client.alive||client.busy||$('client-launch').disabled)throw Error('The client is already open or busy. Check Controls.');
+   if(clientUnavailable(client))throw Error('The client is already open or busy. Check Controls.');
    lifecycleErrors.client='';
    // Reuse the original native launcher so saved options, compatibility prompts,
    // controller capture release and user cancellation work exactly as in Controls.
@@ -174,7 +189,11 @@
  function openLogs(category){
   tab('logs');
   const target=document.querySelector('[data-log-category="'+category+'"]');
-  if(target){target.click();target.focus();target.scrollIntoView({block:'nearest'});}
+  if(target){
+   const card=target.closest('article.card');
+   if(card?.dataset.controllerCardCollapsed==='true')card.querySelector('[data-controller-card-heading]')?.click();
+   target.click();target.focus();target.scrollIntoView({block:'nearest'});
+  }
  }
  function updateTarget(row){
   const targets={source:'source-update-check',build:profileState()?.source_update?.requires_fresh_build?'source-update-fresh':'source-update-build',deployed:'source-update-deploy',quests:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',plugins:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',lua_modules:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',maps:activeProfile==='takp'?'takp-setup':'maps-git',assets:activeProfile==='traditional'?'assets-git':activeProfile==='takp'?'takp-setup':'source-update-check',lon:'lon-scan',client_data:'export-client',database:'database'};
@@ -234,13 +253,20 @@
  }
  function renderPlay(){
   const a=mainAction(),g=checks(),e=g.evidence,rows=e.rows||[];
-  if(a.kind==='return')failure=null;
+  for(const id of manualStarts){
+   const control=$(id);
+   if(launchStage){control.dataset.guidedLock='true';control.disabled=true;}
+   else if(control.dataset.guidedLock){
+    delete control.dataset.guidedLock;
+    control.disabled=!!(clientUnavailable(lastClientNative)||activeUiActions.has(id));
+   }
+  }
   const primary=$('play-primary');
   text('play-primary',a.label);
   primary.disabled=!!(a.disabled||locked()||(a.kind==='return'&&$('client-view')?.disabled));
   const verified=g.ready&&a.kind==='play',saved=!!g.historical;
   const header={working:'Please wait',return:'Session open',refresh:'Checking your world',recheck:'Welcome back',verify:'Check your installation',setup:g.resumable?'Pick up where you left off':'Finish setup',logs:'Server needs attention',play:'Ready to play'};
-  text('play-title',failure?'Couldn’t start the game':header[a.kind]);
+  text('play-title',failure?(a.kind==='return'?'Couldn’t open the display':'Couldn’t start the game'):header[a.kind]);
   text('play-world',names[activeProfile]||'Selected world');
   text('play-readiness-summary',a.detail);
   const review=$('play-manage');review.hidden=a.kind==='setup';review.disabled=!!launchStage;

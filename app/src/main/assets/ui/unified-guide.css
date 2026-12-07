@@ -85,3 +85,37 @@
  #setup-guide #guide-inputs .guide-input>div>p{font-size:14px}
  #setup-guide #guide-inputs .guide-input>div>strong{font-size:15px}
 }
+
+/* Bring the file choices and current step into view on handheld screens. */
+#setup-guide{padding:0;border:0;background:none}
+#setup-guide .guide-kicker{margin-top:4px}
+#setup-guide #setup-path-help{max-width:92ch}
+#setup-guide #guide-sources>summary{min-height:48px;padding:14px 0 8px;cursor:pointer;font-size:15px;font-weight:600;color:var(--gold)}
+#setup-guide #guide-inputs p.error{color:var(--red)}
+#setup-guide #guide-inputs .guide-input>div p:empty{display:none}
+#setup-guide .setup-check-row:is([data-state=attention],[data-state=input],[data-state=stale]){border-color:var(--gold);background:#081813a8}
+#setup-guide .setup-check-row:focus-within{outline:1px solid var(--gold);outline-offset:2px}
+#setup-guide .setup-check-row button[id^=setup-fix-]{scroll-margin-top:clamp(112px,28vh,165px)}
+#setup-guide>details:not(.restore-outcome){background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:0 16px;margin-top:10px}
+#setup-guide #setup-restore-panels .card{margin:0;min-width:0;border-radius:12px}
+#setup-guide #setup-restore-panels .card p,#setup-guide #setup-restore-panels .card small{font:15px/1.45 system-ui,sans-serif}
+#setup-guide #setup-restore-panels .card button{min-height:48px;font:600 15px/1.3 system-ui,sans-serif}
+body[data-scene=setup][data-launcher-theme=default]::before{background-image:linear-gradient(180deg,#06151166,#091713eb 72%),linear-gradient(90deg,#081712de,transparent),var(--scene-image)}
+@media(min-width:880px){
+ #setup-restore-panels:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+ #setup-guide .guide-modes{float:right;margin-top:-64px}
+ #setup-guide #setup-title{max-width:calc(100% - 490px);font-size:clamp(25px,2.65vw,36px)}
+ #setup-guide #setup-path-help{clear:both}
+ #setup-guide .setup-group>summary{padding:12px 18px;min-height:56px}
+ #setup-guide .setup-body{padding:0 18px 16px}
+ #setup-guide #guide-inputs .guide-input{padding:9px 0}
+}
+@media(max-width:620px){
+ #setup-guide .guide-modes button{min-height:48px;padding:7px 4px;font-size:13px}
+ #setup-guide .setup-group>summary .setup-badge{margin-left:0}
+ #setup-guide #guide-inputs .guide-input button{padding:9px 10px}
+ #setup-guide #setup-title{margin-bottom:10px}
+ #setup-guide #setup-path-help{margin:9px 0}
+ #setup-guide .setup-steps{margin-top:10px}
+ #setup-guide .setup-check-row .setup-badge{display:inline-block;max-width:100%}
+}

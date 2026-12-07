@@ -36,18 +36,34 @@
    ?'Choose a backup ZIP for the selected world. Review the local data and runtime it would replace before confirming.'
    :'Choose a multi-profile ZIP. See what will change in each world before restoring. Profiles missing from the backup stay untouched.';
  }
- async function review(id,row){
+ // A profile switch reloads the WebView. Reopen only the receipt that the
+ // player selected. Starting a stopped runtime still needs a separate tap.
+ window.focusRestoreReview=(id,at)=>{
+  if(currentTab!=='setup'||activeProfile!==id||lastNative?.last_restore?.at!==at)return;
+  const action=setupBox.querySelector('[data-review-profile="'+id+'"]');
+  if(!action)return;
+  setupBox.open=true;
+  action.focus({preventScroll:true});action.closest('.restore-profile').scrollIntoView({block:'center'});
+ };
+ async function review(id,row,at){
   if(!activeProfile||busy||lastNative?.session_busy)return;
+  const passed=row.state==='verified';
   if(id!==activeProfile){
    if($('world-profile').disabled){notice('Stop the client and server runtime, then finish transfers before switching profiles.',true);return;}
-   window.openWorldSetup(id,'existing');return;
+   window.openWorldSetup(id,passed?'play':'existing',row.issue?at:undefined);return;
   }
+  if(passed){tab('play');window.scrollTo(0,0);return;}
   const issue=Object.hasOwn(issues,row?.issue)&&row.issue;
-  try{await window.openGuidedSetup('existing',!!(issue&&lastNative?.installed&&!lastNative.alive));}
+  let current;
+  try{current=await window.openGuidedSetup('existing',!!(issue&&lastNative?.installed&&!lastNative.alive));}
   catch(error){notice(error.message,true);return;}
-  if(activeProfile!==id||currentTab!=='setup')return;
-  const fix=issue?$('setup-fix-'+issue):null;
-  if(fix&&!fix.disabled)fix.click();
+  if(!issue||activeProfile!==id||currentTab!=='setup'||current.historical||!lastNative?.alive||lastState?.profile!==id)return;
+  // A historical issue may already be fixed. Never open an obsolete repair
+  // or apply the old action to a different issue that appeared since then.
+  const fix=$('setup-fix-'+issue);
+  if(fix&&!fix.disabled){fix.click();return;}
+  const next=current.evidence.rows.find(r=>Object.hasOwn(issues,r.id)&&$('setup-fix-'+r.id));
+  if(next)window.navigateToControl('setup-fix-'+next.id);
  }
  function description(row){
   const counts=row.required>0?row.verified+' of '+row.required+' required checks passed.':'';
@@ -78,9 +94,9 @@
    entry.dataset.profileId=id;entry.dataset.outcome=row.state;
    const copy=build('div'),state=row.state==='verified'?'Checks passed':row.state==='not_configured'?'Setup needed':'Review needed';
    copy.append(build('strong',label+' · '+state),build('p',description(row)));
-   const intent=id!==activeProfile?'Switch to '+label:row.state==='verified'?'View setup':
+   const intent=row.state==='verified'?'Open Play · '+label:id!==activeProfile?'Switch to '+label:
     Object.hasOwn(issues,row.issue)&&lastNative.installed?lastNative.alive?'Review fix':'Recheck & review':'Review setup';
-   const action=button(intent,()=>review(id,row),id===activeProfile&&row.state!=='verified');
+   const action=button(intent,()=>review(id,row,receipt.at),id===activeProfile&&row.state!=='verified');
    action.dataset.reviewProfile=id;
    entry.append(copy,action);content.append(entry);
   }

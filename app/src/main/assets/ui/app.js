@@ -26,6 +26,7 @@ async function job(operation,args={}){
  for(;;){await new Promise(r=>setTimeout(r,1400));const state=await api('state');render(state);const item=state.jobs.find(x=>x.id===j.id);if(!item)throw new Error('Operation status was lost. Check logs.');if(['error','cancelled'].includes(item.status))throw new Error(item.error||'Operation cancelled.');if(item.status==='done'){const result=item.result||{};notice(operation==='start'?'Server started. Verify zone readiness in server logs.':result.message||'Operation completed.');return result;}}
 }
 const tabStories={
+ theme:['Launcher appearance','Choose the artwork and colors for all three worlds. Your in-game interface stays the same.'],
  play:['Your next adventure.','Check your world, finish setup and return to the game.'],
  appearance:['Make it your world.','Choose player models and the look of your game interface.'],
  setup:['Set up your world','Choose your files, prepare the game and verify this profile.'],
@@ -111,8 +112,16 @@ function render(s){lastState=s;renderSessionControls();renderOverview();if(typeo
  const running=s.jobs.find(j=>j.status==='running'||j.status==='queued');if(running){$('activity').hidden=false;$('activity-title').textContent=operationLabel(running.operation);$('activity-detail').textContent=running.progress?.message||'In progress · open Logs for command output';$('cancel').hidden=false;}else if(!busy){$('activity').hidden=true;}
  if(typeof renderSdkDownload==='function')renderSdkDownload(s);
 }
+// A successful profile switch or restore owns one WebView reload. A final
+// action poll must not reload again while the new document is being loaded.
+let launcherReloading=false;
+function reloadLauncher(){
+ if(launcherReloading)return;
+ launcherReloading=true;
+ try{location.reload();}catch(error){launcherReloading=false;throw error;}
+}
 async function poll(){
- if(polling)return;polling=true;
+ if(polling||launcherReloading)return;polling=true;
  try{await Promise.allSettled([
   (async()=>{let nativeKnown=false;try{
    const n=await api('native_state',{},10000);nativeKnown=true;lastNative=n;if(typeof window.restoreLauncherAppearanceReceipt==='function')window.restoreLauncherAppearanceReceipt(n);if(typeof renderProfile==='function'&&!renderProfile(n))return;$('runtime-status').textContent=n.status;ready('runtime-ready',n.installed);
@@ -324,7 +333,7 @@ async function restoreBackup(all){
   sessionStorage.setItem('trasc.open-restored-setup','1');
   if(r.last_restore?.profiles)sessionStorage.setItem('trasc.show-restore-result',JSON.stringify(r.last_restore));
  }catch{}
- initialSettings=false;rulesLoaded=false;notice(r.message||label+' completed.');window.location.reload();
+ initialSettings=false;rulesLoaded=false;notice(r.message||label+' completed.');reloadLauncher();
 }
 action('session-import',()=>restoreBackup(false));
 async function exportAllProfiles(){

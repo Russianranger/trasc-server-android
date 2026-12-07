@@ -135,7 +135,7 @@ const server=http.createServer((req,res)=>{
    await page.waitForFunction(profile=>document.body.dataset.profile===profile,profile);
    for(const theme of ['default','necromancer','monk','1999']){
     await openWorldDrawer(page);await openControls(page);
-    await page.selectOption('#launcher-theme',theme);
+    await openTab(page,'theme');await page.selectOption('#launcher-theme',theme);await openTab(page,'play');
     for(const [width,height] of [[1280,720],[1024,600],[854,480],[681,480],[680,480],[640,360],[393,852],[360,740],[320,640]]){
      await page.setViewportSize({width,height});await page.evaluate(()=>scrollTo(0,0));
      const layout=await page.evaluate(()=>{

@@ -61,7 +61,12 @@ action('takp-content-git',()=>refreshTakpContent());
 action('takp-content-zip',()=>refreshTakpContent(true));
 function renderProfile(n){
  const profile=n.profile||'custom';
- if(activeProfile&&activeProfile!==profile){if(typeof resetEraRules==='function')resetEraRules();resetClientUi();if(typeof resetBots==='function')resetBots();location.reload();return false;}
+ // All Profile Restore activates the saved selection before checking each world.
+ // Keep the picker reply alive through those polls so it can clear staged inputs
+ // and show the final receipt. Only render transfer progress in the meantime.
+ if(launcherReloading||activeProfile&&activeProfile!==profile&&activeUiActions.has('switch-profile'))return false;
+ if(activeProfile&&activeProfile!==profile&&activeUiActions.has('session-import-all'))return !!n.session_busy;
+ if(activeProfile&&activeProfile!==profile){if(typeof resetEraRules==='function')resetEraRules();resetClientUi();if(typeof resetBots==='function')resetBots();reloadLauncher();return false;}
  if(!activeProfile){
   activeProfile=profile;document.body.dataset.profile=profile;$('runtime-heading-label').textContent=takp()?'TAKP server runtime':traditional()?'Traditional EQEmu runtime':'TRASC Custom runtime';$('world-profile').value=profile;
   document.querySelector('.eyebrow').textContent=takp()?'TAKP · AL’KABOR ADVENTURE':traditional()?'TRADITIONAL EQEMU · CLASSIC ADVENTURE':'TRIPTYCH · ANDROID';
@@ -161,7 +166,7 @@ function renderTraditionalStatus(){
 }
 action('traditional-tested-source',async()=>{$('source-url').value=traditionalRepository;$('source-ref').value=traditionalRevision;notice('Tested source selected. Choose Import from GitHub to download it.');});
 $('world-profile').addEventListener('change',syncProfileControls);
-action('switch-profile',async()=>{await api('profile_switch',{profile:$('world-profile').value});if(typeof resetBots==='function')resetBots();location.reload();});
+action('switch-profile',async()=>{await api('profile_switch',{profile:$('world-profile').value});if(typeof resetBots==='function')resetBots();reloadLauncher();});
 const questContentRepository='https://github.com/ProjectEQ/projecteqquests';
 const serverAssetsRepository='https://github.com/EQEmu/EQEmu';
 const contentComponents={assets:{kind:'assets',name:'Server assets'}};

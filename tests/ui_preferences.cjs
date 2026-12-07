@@ -40,6 +40,13 @@ const server=http.createServer((req,res)=>{
   await page.fill('#preferences-query','4 GB');assert(await page.locator('[data-control="client-4gb-apply"]').count());
   await page.locator('[data-control="client-4gb-apply"]').click();assert.equal(await page.evaluate(()=>navigation.at(-1)),'client-4gb-apply','Search navigates to a disabled action without running it');
   await page.evaluate(()=>document.getElementById('client').classList.add('active'));
+  await page.fill('#preferences-query','launcher theme');
+  assert.equal(await page.locator('#preferences-search-results button').count(),1,'One search result leads to the single launcher theme picker');
+  assert((await page.textContent('[data-control="launcher-theme"] small')).includes('Settings · Launcher theme'));
+  await page.locator('[data-control="launcher-theme"]').click();
+  assert.equal(await page.evaluate(()=>navigation.at(-1)),'launcher-theme');
+  assert(await page.isVisible('#theme #launcher-theme'));
+  await page.evaluate(()=>document.getElementById('client').classList.add('active'));
   await page.fill('#preferences-query','FPS');assert(await page.locator('[data-control="client-dxvk-hud"]').count());
   await page.locator('[data-control="client-dxvk-hud"]').focus();await page.evaluate(()=>renderPreferences());
   assert.equal(await page.evaluate(()=>document.activeElement.dataset.control),'client-dxvk-hud','Status refresh preserves focused search result');

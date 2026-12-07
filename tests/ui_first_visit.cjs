@@ -56,6 +56,13 @@ const root=path.resolve('app/src/main/assets/ui');
     assert(dims[0]<=width,'No horizontal scroll on '+profile+' at '+width+' ('+dims+')');
     assert(dims[1]<=height,'First action fully visible on '+profile+' at '+width+' ('+dims+')');
     assert(dims[2]>=48);
+    if(width===393||width===640||width===1280){
+     for(const id of ['welcome-existing','welcome-restore']){
+      const rect=await page.locator('#'+id).boundingBox();
+      assert(rect&&rect.y>=0&&rect.y+rect.height<=height&&rect.height>=48,
+       id+' is a full touch target without scrolling on '+profile+' at '+width);
+     }
+    }
    }
   }
   assert.equal(await page.evaluate(()=>FirstRun.history.filter(h=>h.op==='profile_switch').length),0);

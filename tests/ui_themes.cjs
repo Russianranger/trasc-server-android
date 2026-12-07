@@ -8,11 +8,11 @@ const server=http.createServer((req,res)=>{
  try{const types={js:'text/javascript',css:'text/css',svg:'image/svg+xml',webp:'image/webp',ttf:'font/ttf',html:'text/html'};res.setHeader('Content-Type',types[name.split('.').pop()]||'application/octet-stream');res.end(fs.readFileSync(path.join(root,name)));}catch{res.writeHead(404);res.end();}
 });
 const key='trasc.launcher.theme';
-const scenes=['play','appearance','bots','setup','server','gameplay','build','spire','fixes','database','client','files','logs'];
+const scenes=['play','theme','appearance','bots','setup','server','gameplay','build','spire','fixes','database','client','files','logs'];
 const themeImages={
- necromancer:{play:'crypt',appearance:'ritual',bots:'grimoire',setup:'crypt',server:'crypt',gameplay:'ritual',fixes:'ritual',spire:'grimoire',database:'grimoire',build:'ossuary',client:'ossuary',files:'ossuary',logs:'ossuary'},
- monk:{play:'temple',appearance:'combat',bots:'meditation',setup:'temple',server:'temple',gameplay:'combat',fixes:'combat',spire:'meditation',database:'meditation',build:'dojo',client:'dojo',files:'dojo',logs:'dojo'},
- '1999':{play:'gates',setup:'gates',server:'gates',gameplay:'wilds',appearance:'wilds',client:'wilds',spire:'spellbook',database:'spellbook',bots:'spellbook',logs:'spellbook',build:'dragon',files:'dragon',fixes:'dragon'}
+ necromancer:{play:'crypt',theme:'crypt',appearance:'ritual',bots:'grimoire',setup:'crypt',server:'crypt',gameplay:'ritual',fixes:'ritual',spire:'grimoire',database:'grimoire',build:'ossuary',client:'ossuary',files:'ossuary',logs:'ossuary'},
+ monk:{play:'temple',theme:'temple',appearance:'combat',bots:'meditation',setup:'temple',server:'temple',gameplay:'combat',fixes:'combat',spire:'meditation',database:'meditation',build:'dojo',client:'dojo',files:'dojo',logs:'dojo'},
+ '1999':{play:'gates',theme:'gates',setup:'gates',server:'gates',gameplay:'wilds',appearance:'wilds',client:'wilds',spire:'spellbook',database:'spellbook',bots:'spellbook',logs:'spellbook',build:'dragon',files:'dragon',fixes:'dragon'}
 };
 const sceneImage=(theme,scene)=>`theme-${theme}-${themeImages[theme][scene]}.webp`;
 const screenshotRoot=process.env.THEME_SCREENSHOT_DIR;
@@ -41,12 +41,14 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   const url=`http://127.0.0.1:${server.address().port}/`;
   await page.goto(url);await openTab(page,'setup');await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
   assert.equal(await page.getAttribute('body','data-launcher-theme'),'default');
-  assert.equal(await page.locator('.launcher-appearance').count(),0,'Appearance has no duplicate separate bar');
   await openWorldDrawer(page);
-  assert(await page.evaluate(()=>document.getElementById('launcher-theme').closest('.profile-bar')===document.getElementById('world-profile').closest('.profile-bar')),'World and theme selectors share the same bar');
+  assert.equal(await page.locator('#launcher-theme').count(),1,'There is a single theme picker');
+  assert(!await page.isVisible('#launcher-theme'),'Opening the world drawer does not expose appearance preferences');
+  assert.equal(await page.locator('#profile-drawer #launcher-theme').count(),0);
+  await openTab(page,'theme');
+  assert(await page.isVisible('#theme #launcher-theme'));
+  assert.equal(await page.getAttribute('#settings-theme','aria-current'),'page');
   assert.equal(await page.getAttribute('#launcher-theme','aria-describedby'),'launcher-theme-status');
-  const worldBox=await page.locator('#world-profile').boundingBox(),themeBox=await page.locator('#launcher-theme').boundingBox();
-  assert(Math.abs(worldBox.y-themeBox.y)<1,'World and theme selectors share one desktop row');
   const appearance=()=>page.evaluate(()=>['body','.card','nav','.runtime-toolbar','.overview','input','button'].map(selector=>{const s=getComputedStyle(document.querySelector(selector));return [selector,s.color,s.background,s.borderColor,s.borderRadius,s.fontFamily];}));
   const original=await appearance();
   await page.evaluate(()=>localStorage.setItem('unrelated.preference','keep me'));
@@ -61,7 +63,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   await page.waitForFunction(()=>document.body.dataset.profile==='traditional');
   assert.equal(await page.inputValue('#launcher-theme'),'necromancer','Theme survives real profile-switch reload');
   for(const theme of ['necromancer','monk','1999']){
-   await openWorldDrawer(page);
+   await openTab(page,'theme');
    const selection=await page.evaluate(value=>{
     const snapshot=()=>({calls:fixture.calls.length,resolution:document.getElementById('client-resolution').value,d3dx:document.getElementById('client-native-models').checked});
     const before=snapshot(),select=document.getElementById('launcher-theme');
@@ -89,7 +91,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
      assert.equal(frame.borderColor,'rgba(0, 0, 0, 0)','Bones replace the old border line');
      assert(!frame.shadow.includes('inset'),'No old inset frame remains beneath the bones');
     }
-    if(theme==='1999'&&frame.selector!=='.secondary-nav')assert.equal(frame.radius,'2px','1999 uses squared classic frames');
+    if(theme==='1999'&&frame.selector!=='.secondary-nav')assert.equal(frame.radius,'2px','1999 uses squared classic frames on '+frame.selector);
    }
    if(theme==='necromancer')assert(await page.evaluate(()=>new Promise(resolve=>{const img=new Image();img.onload=()=>{const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);resolve(img.naturalWidth>=512&&img.naturalHeight===img.naturalWidth&&ctx.getImageData(img.naturalWidth/2,img.naturalHeight/2,1,1).data[3]===0);};img.onerror=()=>resolve(false);img.src='theme-necromancer-bones.webp';})),'Textured bone frame decodes offline with a transparent center');
    const colors=await page.evaluate(()=>{
@@ -131,6 +133,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
       if(profile==='custom'&&scene==='setup')await page.locator('.card:visible').first().screenshot({path:path.join(screenshotRoot,`${theme}-setup-card.png`)});
      }
     }
+    await openTab(page,'theme');
     await page.locator('#launcher-theme').focus();
     assert.equal(await page.locator('#launcher-theme').evaluate(e=>getComputedStyle(e).outlineWidth),'2px');
     await page.setViewportSize({width:375,height:812});
@@ -138,6 +141,7 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
      await openTab(page,scene);
      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),`${theme}/${profile}: no page overflow on ${scene}`);
     }
+    await openTab(page,'theme');
     for(const width of [375,320]){
      await page.setViewportSize({width,height:812});
      for(const id of ['launcher-theme','world-profile','switch-profile']){
@@ -154,13 +158,13 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
     await page.setViewportSize({width:1280,height:720});
    }
   }
-  await page.selectOption('#launcher-theme','default');
+  await openTab(page,'theme');await page.selectOption('#launcher-theme','default');
   await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
   if(await page.getAttribute('body','data-profile')!=='custom'){
    await switchWorld(page,'custom');
    await page.waitForFunction(()=>document.body.dataset.profile==='custom');
   }
-  await openTab(page,'setup');await openWorldDrawer(page);
+  await openTab(page,'theme');await openWorldDrawer(page);
   assert.deepEqual(await appearance(),original,'Default restores the original artwork and component appearance');
   if(screenshotRoot){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:path.join(screenshotRoot,'default-custom-desktop.png')});}
   assert.equal(await page.evaluate(()=>localStorage.getItem('unrelated.preference')),'keep me');
@@ -168,10 +172,10 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   assert.equal(await page.inputValue('#launcher-theme'),'default','Unknown saved choices fall back safely');
   const blocked=await browser.newPage();
   await blocked.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw Error('Storage blocked');}}));
-  await blocked.goto(url);await openWorldDrawer(blocked);await blocked.selectOption('#launcher-theme','monk');
+  await blocked.goto(url);await openTab(blocked,'theme');await blocked.selectOption('#launcher-theme','monk');
   assert.equal(await blocked.getAttribute('body','data-launcher-theme'),'monk');
   assert((await blocked.textContent('#launcher-theme-status')).includes('this session'),'Blocked storage still allows session-only choice');
   await blocked.close();
-  assert.deepEqual(errors,[]);console.log('Launcher themes: shared profile bar, four artworks per theme, Necromancer bone frames and 1999 bronze/stone styling, native/client isolation, persistence, Default restoration, all three worlds, all tabs, contrast and phone layout passed.');
+  assert.deepEqual(errors,[]);console.log('Launcher themes: dedicated Settings page, four artworks per theme, Necromancer bone frames and 1999 bronze/stone styling, native/client isolation, persistence, Default restoration, all three worlds, all tabs, contrast and phone layout passed.');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);server.close();process.exitCode=1;});

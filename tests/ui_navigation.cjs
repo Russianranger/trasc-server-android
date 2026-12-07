@@ -44,6 +44,13 @@ const server=http.createServer((req,res)=>{
   await command('nextTab');assert.equal(await area(),'settings');assert.equal(await activeTab(),'client');
   await command('nextTab');assert.equal(await area(),'play');
   await command('previousTab');assert.equal(await area(),'settings','Shoulder wraps four areas');
+  await page.locator('#settings-theme').focus();await command('accept');
+  assert.equal(await activeTab(),'theme');assert.equal(await area(),'settings');
+  await command('down');assert.equal(await page.evaluate(()=>document.activeElement.id),'launcher-theme');
+  await command('accept');assert.equal(await page.locator('dialog[open] .controller-select-options button').count(),4);
+  await command('back');await page.locator('dialog').waitFor({state:'detached'});
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'launcher-theme','Closing the theme chooser restores focus');
+  assert(!await page.isVisible('#profile-drawer'),'The Settings theme picker leaves the world picker closed');
   await page.click('.primary-nav [data-area=manage]');assert.equal(await activeTab(),'server','Area returns to remembered page');
   await page.evaluate(()=>navigateToControl('source-git'));
   assert.equal(await activeTab(),'setup');assert(await page.locator('#setup-tools').evaluate(element=>element.open));

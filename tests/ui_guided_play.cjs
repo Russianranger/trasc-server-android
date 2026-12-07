@@ -30,9 +30,9 @@ async function pageFor(browser,profile,alive=true){
   window.Trasc={call(id,op,input){setTimeout(()=>{
    const args=JSON.parse(input);f.calls.push({op,args});let result={};
    if(op==='native_state')result={profile:f.profile,installed:true,alive:f.alive,status:'Ready',free_bytes:50e9,setup_profiles:{[profile]:{configured:true,saved:{...f.setup,rows:Object.fromEntries(rows.map(r=>[r.id,r]))}}}};
-   if(op==='client_native_state')result={profile:f.profile,installed:true,directx_installed:f.helpers,alive:f.client,display_ready:f.client,busy:false,status:'Stopped',launch_options:{audio:true}};
+   if(op==='client_native_state')result={profile:f.profile,installed:true,directx_installed:f.helpers,alive:f.client,display_ready:f.client,busy:false,status:'Stopped',launch:{mode:f.mode||'client'},launch_options:{audio:true}};
    if(op==='state')result=state();
-   if(op==='runtime_start')f.alive=true;
+   if(op==='runtime_start'){f.alive=true;f.setup.checking=false;}
    if(op==='setup_scan'){
     f.setup.ready=!f.failCheck;
     rows[5].state=f.failCheck?'attention':'verified';rows[5].detail=f.failCheck?'Client data needs repair':'Files match';
@@ -40,6 +40,7 @@ async function pageFor(browser,profile,alive=true){
    }
    if(op==='start'){f.running=!f.failStart;result=job(op,f.failStart);}
    if(op==='client_start'){f.client=!f.cancel;result={cancelled:f.cancel,message:f.cancel?'Declined optional compatibility warning.':''};}
+   if(op==='client_view'&&f.failView){window.nativeReply(id,{ok:false,error:'Display connection lost'});return;}
    if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
    if(op==='logs')result={profile:f.profile,text:'Test log',entries:[]};
    if(op==='log_retention')result={count:5};
@@ -110,6 +111,68 @@ async function pageFor(browser,profile,alive=true){
    });
    await page.waitForFunction(()=>window.guidedPlayDecision().row==='database');
    await click();assert.deepEqual(await calls(),[],'An inconclusive check leads to the relevant fix without a verification loop');
+   await done();
+  }
+  {
+   const {page,calls,click,done}=await pageFor(browser,'custom',false);
+   // A saved scan flag cannot mean a job is still running after Android killed the runtime.
+   await page.evaluate(async()=>{fixture.setup.checking=true;fixture.setup.rows[5].state='verifying';await poll();});
+   await page.waitForFunction(()=>window.guidedPlayDecision().kind==='verify');
+   assert(!await page.isDisabled('#play-primary'));
+   await click();assert.deepEqual(await calls(),['runtime_start','setup_scan']);
+   await done();
+  }
+  {
+   const {page,calls,click,done}=await pageFor(browser,'traditional',false);
+   await page.evaluate(async()=>{
+    Object.assign(fixture.setup,{checking:true,plan:{profile:'traditional',state:'running',steps:[],completed:0}});
+    fixture.setup.rows[5].state='verifying';await poll();
+   });
+   await page.waitForFunction(()=>window.guidedSetupState().resumable);
+   assert.equal(await page.textContent('#play-primary'),'Resume setup');
+   await click();
+   assert(await page.isVisible('#setup-next'));assert(!await page.isVisible('#setup-pause'));
+   assert.equal(await page.textContent('#setup-next'),'Review & resume');
+   assert.deepEqual(await calls(),[],'Returning to an interrupted plan must not start new work automatically');
+   await done();
+  }
+  {
+   const {page,calls,done}=await pageFor(browser,'traditional');
+   await page.evaluate(()=>{
+    fixture.failStart=true;
+    document.querySelector('.log-reader [data-controller-card-heading]').click();
+   });
+   await page.click('#play-manage');await page.click('#setup-launch');
+   await page.waitForFunction(()=>fixture.calls.some(c=>c.op==='start'));
+   // Simulate a poll in the gap between requesting startup and reading its result.
+   assert(await page.evaluate(async()=>{
+    await clientRuntimeState();
+    const controls=['client-launch','client-desktop','client-prefix-repair'].map(id=>document.getElementById(id));
+    const blocked=controls.every(control=>control.disabled);
+    controls.forEach(control=>control.click());
+    return blocked;
+   }),'Manual starts stay disabled while Play waits for the server');
+   await page.waitForFunction(()=>!busy&&!polling);
+   assert.deepEqual(await calls(),['start'],'A failed startup cannot race a manual launch');
+   assert(!await page.isDisabled('#client-launch'),'Manual use is restored after failure');
+   assert(await page.isVisible('#play-log'),'Starting from Setup also reveals the failure and its log link');
+   await page.click('#play-log');
+   assert(await page.isVisible('[data-log-category="server"][aria-pressed="true"]'),'Open the correct section even if log browsing was collapsed');
+   await done();
+  }
+  {
+   const {page,calls,click,done}=await pageFor(browser,'custom');
+   await page.evaluate(async()=>{fixture.client=true;fixture.mode='compiler';await poll();});
+   await page.waitForFunction(()=>document.getElementById('play-primary').textContent==='Compiler active');
+   assert(await page.isDisabled('#play-primary'),'A compiler is not a game session');
+   await page.evaluate(async()=>{fixture.mode='client';fixture.failView=true;await poll();});
+   await page.waitForFunction(()=>window.guidedPlayDecision().kind==='return');
+   await click();
+   assert(await page.isVisible('#play-log'));assert.equal(await page.textContent('#play-error'),'Display connection lost');
+   await page.evaluate(()=>{fixture.failView=false;});
+   await click();assert.deepEqual(await calls(),['client_view','client_view']);
+   assert(!await page.isVisible('#play-log'),'Retrying the display never relaunches a client');
+   assert(!await page.isVisible('#notice'),'Successful retry clears the previous display error');
    await done();
   }
   for(const fault of ['failStart','missingZone','cancel']){

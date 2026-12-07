@@ -128,7 +128,7 @@ def initialize(engine):
         plan = record.get('plan') or {}
         if record.get('checking') or plan.get('state') == 'running':
             record['checking'] = False
-            if record.get('plan'):
+            if plan.get('state') == 'running':
                 record['plan']['state'] = 'interrupted'
             for row in record['rows'].values():
                 if row['state'] == 'verifying':
@@ -139,11 +139,33 @@ def initialize(engine):
 
 def _signature(engine, key):
     values = []
-    for relative in WATCHES[key]:
+    # Resolve Windows names exactly as the exporter does, including
+    # differently cased Resources folders. Scan a large client directory at
+    # most once per check when the expected spellings are absent.
+    directory_names = {}
+    def existing(parent, name):
+        if (parent / name).exists() or not parent.is_dir():
+            return parent / name
+        if parent not in directory_names:
+            index = {}
+            watched = {name.casefold() for relative in paths for name in Path(relative).parts[2:]}
+            for item in parent.iterdir():
+                folded = item.name.casefold()
+                if folded in watched:
+                    index.setdefault(folded, []).append(item)
+            directory_names[parent] = index
+        matches = directory_names[parent].get(name.casefold(), [])
+        return matches[0] if len(matches) == 1 else parent / name
+    paths = WATCHES[key]
+    if key == 'compatibility' and engine.profile == 'takp':
+        from takp_client import PATCHES
+        paths = paths + ['client/current/' + name for name in PATCHES]
+    for relative in paths:
         path = dep.confined(engine, engine.work / relative)
-        if relative.startswith('client/') and not path.exists() and path.parent.is_dir():
-            candidates=[item for item in path.parent.iterdir() if item.name.casefold()==path.name.casefold()]
-            if len(candidates)==1:path=dep.confined(engine,candidates[0])
+        if relative.startswith('client/current/') and not path.exists():
+            path = dep.confined(engine, engine.work / 'client/current')
+            for name in Path(relative).parts[2:]:
+                path = dep.confined(engine, existing(path, name))
         try:
             info = path.stat()
             # Launch rewrites these two small generated configs on every start.
@@ -170,7 +192,7 @@ def status(engine):
             record = load(engine)
             for key, row in record['rows'].items():
                 if key in CHECKS and row['state'] == 'verified' and row.get('signature') != _signature(engine, key):
-                    row.update(state='stale', detail='A relevant file changed after verification. Run Check installed setup.')
+                    row.update(state='stale', detail='A relevant file changed after verification. Choose Verify in Setup.')
         except (OSError, ValueError, TypeError, KeyError) as error:
             record = _new(engine)
             record['error'] = str(error)
@@ -241,7 +263,7 @@ def _database_ready(engine, allow_start):
         raise ValueError('Stop the server for a consistent database and companion check. The game has not been stopped.')
     if not getattr(engine, 'db', None) or engine.db.poll() is not None:
         if not allow_start:
-            raise ValueError('Open the existing database with Check installed setup to verify this task.')
+            raise ValueError('Choose Verify in Setup to open the existing database and check this task.')
         engine.ensure_db(existing_only=True)
 
 
@@ -325,10 +347,14 @@ def _check(engine, key, allow_start, args):
                 import takp_client
                 client = engine._local_client()
                 for name, digest in takp_client.PATCHES.items():
-                    if dep.digest(client / name, engine.check_cancel) != digest:
+                    if dep.digest(takp_client.file_at(client, name, True), engine.check_cancel) != digest:
                         raise ValueError('Prepare the client to install the matched TAKP helper: '+name)
                 return _row(key, 'verified', 'TAKP helpers match the bundled client dependencies. Confirm first login on device.')
             return _row(key, 'optional', 'Traditional client compatibility is confirmed at first login; local generated files are checked separately.', target='client-connection-reload')
+        if result.get('installed_pair_verified'):
+            # An unavailable or newer source checkout is an Updates concern.
+            # Preflight has verified the DLL hash and deployed zone revision.
+            return _row(key, 'verified', 'Installed client add-on matches the deployed server. Check for source changes in Updates.')
         return _row(key, 'verified' if result['state'] == 'current' else 'attention', result['detail'])
     if key == 'connection':
         from client_connection import status as connection_status
@@ -484,18 +510,29 @@ def _client_preview(engine, filename):
             if len(executables) != 1:
                 raise ValueError('Choose a complete client ZIP with exactly one eqgame.exe')
             exe = executables[0]
-            with source.open(exe) as stream:
-                if stream.read(2) != b'MZ':
-                    raise ValueError('The selected eqgame.exe is not a Windows executable')
             root = PurePosixPath(exe.filename).parent
             files = {path.name.casefold() for path in members if path.parent == root}
             if engine.profile == 'takp':
                 if not {'eqmac.exe', 'eqmain.dll', 'eqgfx_dx8.dll', 'eqstr_en.txt'} <= files:
                     raise ValueError('Choose the complete Windows TAKP 2.1 or 2.2 ZIP, including eqmac.exe')
+                if not files.intersection({'spells_en.txt', 'spells_us.txt'}):
+                    raise ValueError('Choose a complete TAKP ZIP with spells_en.txt or the legacy spells_us.txt')
+                if not any(name.endswith('.s3d') for name in files):
+                    raise ValueError('Choose a complete TAKP ZIP with .s3d zone and model files')
             elif 'eqmac.exe' in files and 'eqgfx_dx8.dll' in files:
                 raise ValueError('This is a TAKP client. Choose a Rain of Fear II client ZIP instead.')
             if not any(name.endswith(('.s3d', '.eqg')) for name in files):
                 raise ValueError('Choose a complete game ZIP including the zone and model files')
+            # Use the final installation check before accepting the input.
+            # A truncated MZ file would otherwise survive until after imports.
+            import client_connection
+            if exe.file_size > client_connection.MAX_EXE:
+                raise ValueError('The selected eqgame.exe exceeds the supported size')
+            with source.open(exe) as stream:
+                try:
+                    client_connection.pe_info(stream.read(client_connection.MAX_EXE + 1))
+                except ValueError as error:
+                    raise ValueError('Choose a complete game ZIP with a valid 32-bit Windows eqgame.exe') from error
     except (zipfile.BadZipFile, NotImplementedError, EOFError) as error:
         raise ValueError('Choose a readable ZIP of your complete game directory') from error
     free = shutil.disk_usage(engine.work).free
@@ -616,6 +653,13 @@ def preview(engine, args):
         if previous.get('state') not in ('paused','interrupted'):
             raise ValueError('No paused setup plan is available; review the current installation')
         steps=copy.deepcopy(previous.get('steps',[])[previous.get('completed',0):])
+        # Android can stop the process after an import is activated but
+        # before the corresponding ledger write. A successful client import
+        # removes its staged ZIP. Keep the installed copy and verify it.
+        if engine._local_client(required=False):
+            steps = [step for step in steps if step['operation'] != 'import_client_zip']
+        if engine.config.get('database_imported'):
+            steps = [step for step in steps if step['operation'] not in ('import_database', 'takp_initialize_database')]
     if not steps or steps[-1]['operation'] != 'setup_scan':
         steps.append({'operation':'setup_scan','args':{'allow_database_start':True},'label':'Verify the current installation and retain each result'})
     space = {}
@@ -629,6 +673,8 @@ def preview(engine, args):
                 raise ValueError('Choose a full database or a complete supported bundle in Your files.')
             if seed['kind'] == 'peq_bundle' and engine.profile != 'traditional':
                 raise ValueError('A five-part PEQ archive belongs to Traditional. Choose the full Triptych SQL database.')
+            if seed['kind'] == 'sql' and re.search(r'(?:^|[!/])(?:\d+-)?create_tables_(?:content|login|player|state|system)\.sql(?:\.gz)?$', selection, re.I):
+                raise ValueError('Choose the complete five-part PEQ ZIP for Traditional or a full matching SQL database. A single PEQ component is incomplete.')
     plan = {'token':secrets.token_hex(16),'profile':engine.profile,'epoch':_epoch(engine),
             'space':space, 'input_stamps':_input_stamps(engine, steps),
             'created_at':time.time(),'state':'reviewed','steps':steps,'completed':0,
@@ -680,10 +726,18 @@ def run(engine, args):
         plan = record.get('plan')
         if not isinstance(plan,dict) or plan.get('token') != args.get('token') or plan.get('state') != 'reviewed' or plan.get('epoch') != _epoch(engine):
             raise ValueError('This setup plan expired or already ran. Review remaining work again.')
-        if any(plan['signature'].get(key) != _signature(engine,key) for key in CHECKS):
-            raise ValueError('Installation changed after review. Review remaining tasks again.')
-        if plan.get('input_stamps', {}) != _input_stamps(engine, plan['steps']):
-            raise ValueError('A selected file changed after review. Review setup again.')
+        try:
+            if any(plan['signature'].get(key) != _signature(engine,key) for key in CHECKS):
+                raise ValueError('Installation changed after review. Review remaining tasks again.')
+            if plan.get('input_stamps', {}) != _input_stamps(engine, plan['steps']):
+                raise ValueError('A selected file changed after review. Review setup again.')
+        except (OSError, ValueError) as error:
+            # A stale token must never be re-offered as an install button on
+            # the next status refresh. Keep the pending tasks for re-review.
+            plan.update(state='interrupted', error=str(error))
+            _event(record, str(error), 'attention')
+            _save(engine, record)
+            raise
         plan['state']='running'
         _save(engine,record)
     try:

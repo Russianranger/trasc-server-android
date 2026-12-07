@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private ClientRuntime clientRuntime;
     private final ExecutorService tasks=Executors.newFixedThreadPool(3);
     private String pickerId,pickerKind,exportPath;
+    private boolean pickerGuided;
     private JSONObject pickerLauncher;
     private WorldProfiles.Lease pickerLease;
     private static final int IMPORT=10,EXPORT=11;
@@ -380,7 +381,7 @@ public final class MainActivity extends Activity {
                         case "controller_state": profileUi(id,profile,()->controller.state());return;
                         case "controller_save": profileUi(id,profile,()->{controller.configure(args,true);return controller.state();});return;
                         case "controller_capture": profileUi(id,profile,()->{controller.capture(args.optBoolean("active")&&hasWindowFocus());return controller.state();});return;
-                        case "pick": runOnUiThread(()->pick(id,args.optString("kind","file"),profile,args.optJSONObject("launcher_preferences")));return;
+                        case "pick": runOnUiThread(()->pick(id,args.optString("kind","file"),profile,args.optJSONObject("launcher_preferences"),args.optBoolean("guided",false)));return;
                         case "export": runOnUiThread(()->export(id,args.optString("path"),profile));return;
                         case "era_apply": case "era_restore":
                             synchronized(clientRuntime) {
@@ -444,13 +445,14 @@ public final class MainActivity extends Activity {
             throw new IOException("Expected an HTTPS Microsoft license link");
         startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
     }
-    private void pick(String id,String kind,String profile,JSONObject launcher){
+    private void pick(String id,String kind,String profile,JSONObject launcher,boolean guided){
         if(pickerId!=null){reply(id,null,new IOException("Finish the open file picker first"));return;}
         if(SafLonImport.busy()){reply(id,null,new IOException("Finish or cancel the Legends of Norrath input transfer first"));return;}
         boolean lonFolder=kind.equals("lon-data-folder"),lonZip=kind.equals("lon-data-zip");
         if((lonFolder||lonZip)&&!"custom".equals(profile)){reply(id,null,new IOException("Legends of Norrath data belongs to the Triptych Custom profile"));return;}
         try{pickerLease=runtime.profiles.enter(profile);}catch(Exception e){reply(id,null,e);return;}
         pickerId=id;pickerKind=kind;pickerLauncher=launcher;
+        pickerGuided=guided&&("client".equals(kind)||"database".equals(kind));
         boolean allExport=kind.equals("session-export-all");
         Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(allExport?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":"*/*");
         if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -467,7 +469,7 @@ public final class MainActivity extends Activity {
         if(pickerId!=null){reply(id,null,new IOException("Finish the open file picker first"));return;}
         try {
             pickerLease=runtime.profiles.enter(profile);
-            File file=exportFile(path);pickerId=id;pickerKind=null;pickerLauncher=null;exportPath=path;
+            File file=exportFile(path);pickerId=id;pickerKind=null;pickerLauncher=null;pickerGuided=false;exportPath=path;
             Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,file.getName());
             startActivityForResult(intent,EXPORT);
         }catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
@@ -477,6 +479,7 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request,code,data);
         if(request!=IMPORT&&request!=EXPORT)return;
         String id=pickerId,kind=pickerKind,path=exportPath;JSONObject launcher=pickerLauncher;pickerId=null;pickerKind=null;pickerLauncher=null;
+        boolean guided=pickerGuided;pickerGuided=false;
         WorldProfiles.Lease transferLease=pickerLease;pickerLease=null;
         if(id==null){if(transferLease!=null)transferLease.close();return;}
         if(code!=RESULT_OK||data==null||data.getData()==null){if(transferLease!=null)transferLease.close();reply(id,new JSONObjectSafeCancelled().value,null);return;}
@@ -565,7 +568,15 @@ public final class MainActivity extends Activity {
                 }else if("runtime".equals(kind)){
                     runtime.beginInstall();try{runtime.installArchive(temp);}finally{runtime.installing=false;temp.delete();}
                     reply(id,runtime.nativeState(),null);
-                }else {runtime.status="File imported: "+name;reply(id,new JSONObject().put("file",unique).put("path","incoming/"+unique).put("name",name).put("size",temp.length()),null);}
+                }else {
+                    JSONObject result=new JSONObject().put("file",unique).put("path","incoming/"+unique).put("name",name).put("size",temp.length());
+                    if(guided){
+                        runtime.status="Checking "+name+"…";
+                        long bytes=SetupInputPreview.inspect(temp,name,kind,runtime.profiles.current());
+                        if("client".equals(kind))result.put("client_bytes",bytes);
+                    }
+                    runtime.status="File imported: "+name;reply(id,result,null);
+                }
             }catch(Exception e){if(temp!=null)temp.delete();runtime.status=e.getMessage();runtime.recordFailure(request==EXPORT?"save_export":"import_"+kind,e);if(e instanceof InterruptedIOException)reply(id,new JSONObjectSafeCancelled().value,null);else reply(id,null,e);}
             finally{
                 if(allImport&&temp!=null)temp.delete();

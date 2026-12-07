@@ -9,13 +9,24 @@ const assert=require('node:assert/strict');
   page.setDefaultTimeout(6500);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.addInitScript(()=>{
-   const f=window.fixture={profile:localStorage.testProfile||'custom',calls:[],cancel:false};
+   const f=window.fixture={profile:localStorage.testProfile||'custom',calls:[],cancel:false,alive:false,jobs:[]};
+   f.setup={profile:f.profile,ready:false,rows:[],events:[]};
+   function done(op,result){
+    const id='job-'+f.jobs.length;f.jobs.push({id,operation:op,status:'done',result});return {id};
+   }
    const custom={work:'replace',runtime:'add',state:'attention',required:11,verified:10,issue:'client_data'};
    const traditional={work:'add',runtime:'add',state:'verified',required:10,verified:10};
    const retained={work:'keep',runtime:'keep',state:'retained'};
    window.Trasc={call(id,op,input){setTimeout(()=>{
     const args=JSON.parse(input);f.calls.push({op,args});let result={};
-    if(op==='native_state')result={profile:f.profile,installed:true,alive:false,status:'Runtime stopped',free_bytes:50e9,last_restore:JSON.parse(localStorage.testReceipt||'{}'),setup_profiles:{custom:{configured:true},traditional:{configured:true},takp:{configured:false}}};
+    if(op==='native_state')result={profile:f.profile,installed:true,alive:f.alive,status:'Ready',free_bytes:50e9,last_restore:JSON.parse(localStorage.testReceipt||'{}'),setup_profiles:{custom:{configured:true},traditional:{configured:true},takp:{configured:false}}};
+    if(op==='runtime_start')f.alive=true;
+    if(op==='state')result={profile:f.profile,settings:{ip:'127.0.0.1',login_port:5999,repo:'local',ref:'main',workers:1,jobs:1},processes:{},jobs:f.jobs,client:{imported:true,prepared:true,files:1,bytes:200},maps_ready:true,database_imported:true,binaries_ready:true,running:false,free_bytes:50e9,setup:f.setup};
+    if(op==='setup_scan'){
+     f.setup.rows=[{id:'client_data',group:'client',label:'Generated client files',state:'attention',detail:'Refresh needed',target:'client-prepare',checked_at:1}];
+     result=done(op,f.setup);
+    }
+    if(op==='setup_plan')result=done(op,f.setup.plan={profile:f.profile,token:'review',state:'reviewed',steps:[{operation:'export_client',label:'Refresh generated files'},{operation:'setup_scan',label:'Recheck'}],completed:0});
     if(op==='client_native_state')result={profile:f.profile,installed:true,directx_installed:true,alive:false,busy:false,status:'Stopped'};
     if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
     if(op==='pick'){
@@ -58,8 +69,19 @@ const assert=require('node:assert/strict');
   const files=page.locator('#files-restore-last-result');await files.locator('summary').click();
   assert.match(await files.innerText(),/Triptych · Review needed/);
   await Promise.all([page.waitForEvent('load'),files.locator('[data-review-profile=traditional]').click()]);await idle();
-  await page.waitForFunction(()=>activeProfile==='traditional'&&currentTab==='setup');
+  await page.waitForFunction(()=>activeProfile==='traditional'&&currentTab==='play');
+  assert.match(await page.textContent('#play-primary'),/Verify Traditional/,'History alone cannot enable direct play');
   assert.equal(await page.evaluate(()=>fixture.calls.some(c=>['setup_run','setup_scan','start','client_start','pick'].includes(c.op))),false,'Switching to a result cannot start or repair a world');
+  await page.evaluate(()=>tab('files'));await files.locator('summary').click();
+  await Promise.all([page.waitForEvent('load'),files.locator('[data-review-profile=custom]').click()]);await idle();
+  await page.waitForFunction(()=>activeProfile==='custom'&&currentTab==='setup'&&document.activeElement.dataset.reviewProfile==='custom');
+  assert(await receipt.evaluate(e=>e.open),'A failed profile opens its own review after switching');
+  assert.equal(await page.evaluate(()=>fixture.calls.some(c=>['runtime_start','setup_scan','setup_plan'].includes(c.op))),false,'Switching never starts a runtime or repair');
+  await receipt.locator('[data-review-profile=custom]').click();
+  await page.waitForFunction(()=>!busy&&!polling&&!document.getElementById('setup-apply').disabled);
+  assert.match(await page.textContent('#setup-plan'),/Refresh generated files/);
+  assert.deepEqual(await page.evaluate(()=>fixture.calls.filter(c=>['runtime_start','setup_scan','setup_plan','setup_run','start','client_start'].includes(c.op)).map(c=>[c.op,c.args.__profile])),
+   [['runtime_start','custom'],['setup_scan','custom'],['setup_plan','custom']],'Review verifies the selected world and stops at the repair confirmation');
   assert.deepEqual(errors,[]);
   console.log('PASS: restore cancellation, native consent only, per-profile outcomes, retained profiles, receipt after reload and cross-world navigation');
  }finally{await browser.close()}

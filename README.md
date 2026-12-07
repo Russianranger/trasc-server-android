@@ -1,12 +1,12 @@
 # TRASC Server for Android
 
-**0.8.0-beta testing build** · [Guided setup and upgrade guide](docs/guided-setup-080.md). Choose Triptych, Traditional or TAKP, then set up a new world, check an existing installation or review a backup. Open **Controls** for the six manual start and stop buttons. This branch keeps the server and game client payloads from 0.7.3.
+**[Download TRASC Android Beta 0.8.0 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.8.0-beta/trasc-server-android-beta-0.8.0.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.8.0-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
 
-**Improved launcher UI:** four-area navigation, guided setup, searchable preferences and a server-update synchronization checklist. The six top Start/Stop controls are retained; server Restart is under Manage → Server. [Review guide and device checks](docs/improved-ui-review.md). The [1999 theme](docs/launcher-themes-1999.md) adds four retro 1999 game-style scenes and classic bronze frames; Necromancer uses realistic textured bones in place of panel border lines. Included in the authorized Beta 0.7.0 release.
+Install over the signed 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
 
-**Beta APK: [TRASC Android Beta 0.7.0](https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.0-beta/trasc-server-android-beta-0.7.0.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.7.0-beta) · [Stable 0.6.42](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.6.42)
+**Controls** contains the six manual start and stop buttons. For server restart, open **Manage → Server**. **Settings → Launcher theme** changes the artwork across all three worlds. Gameplay rules, native runtime components and the matched server package are unchanged in this launcher update.
 
-Fixes the 0.6.41 missing `client_spellbook` startup module and makes client compatibility mismatches an optional warning with **Continue / Cancel** and a per-profile **Don't warn again** setting. Re-enable warnings in Client settings. Install over the existing app; no database reset or DLL rebuild is required for this launcher update. Existing optional executable repair, quests, LoN data, players and all three profiles are preserved. [Release notes and device checklist](docs/release-0642-notes.md).
+[Previous beta 0.7.3](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.7.3-beta) · [Stable 0.6.42](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.6.42)
 
 **Russianranger foreword;**
 
@@ -149,7 +149,7 @@ python3 -m unittest discover -s tests -v
 gradle :app:assembleDebug :app:lintDebug
 ```
 
-Build the runtime on an ARM64 Docker host with `bash scripts/build-runtime.sh`. `tests/integration_runtime.py` checks real MariaDB import, rules, SQL and backup/restore inside that image. GitHub workflows build and publish both deliverables. Since 0.1.2, main builds explicitly select and cache the preview key before compiling; the pinned public certificate stops publication if that key is lost or changes. Production signing remains a later release-management step. Release manifests identify each artifact's source commit, checksum and signing certificate, and preview tags follow the published builds.
+Build the runtime on an ARM64 Docker host with `bash scripts/build-runtime.sh`. `tests/integration_runtime.py` checks real MariaDB import, rules, SQL and backup/restore inside that image. GitHub workflows build and publish both deliverables. Since 0.1.2, main builds explicitly select and cache the preview key before compiling; the pinned public certificate stops publication if that key is lost or changes. Release APKs use the permanent offline signing identity recorded in `docs/release-signing.json`. Release manifests identify each artifact's source commit, checksum and signing certificate, and preview tags follow the published builds.
 
 ## Tests and scope
 

@@ -7,6 +7,7 @@ from unittest.mock import patch
 import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from engine import Engine
+from test_client_connection import pe
 import setup_workflow as setup
 
 
@@ -21,7 +22,7 @@ class FirstWorld(unittest.TestCase):
             engine = Engine(self.work / profile, profile)
         (engine.work / 'incoming/seed.sql').write_text('SELECT 1;')
         with zipfile.ZipFile(engine.work / 'incoming/client.zip', 'w') as archive:
-            archive.writestr('game/eqgame.exe', b'MZ' + bytes(64))
+            archive.writestr('game/eqgame.exe', pe())
             archive.writestr('game/freeport.eqg', b'map')
         return engine
 
@@ -62,6 +63,21 @@ class FirstWorld(unittest.TestCase):
             self.assertEqual([s['operation'] for s in resumed['steps']], ['import_maps', 'setup_scan'])
             with patch.object(reopened, 'import_maps'), patch.object(setup, '_check', side_effect=lambda e, k, a, args: setup._row(k, 'verified', 'new')):
                 self.assertTrue(setup.run(reopened, {'token': resumed['token'], 'confirmed': True})['ready'])
+
+    def test_interruption_after_client_activation_keeps_installed_files(self):
+        engine = self.engine()
+        plan = setup.preview(engine, {'guided': True, 'tasks': [
+            {'operation':'import_client_zip','args':{'file':'client.zip'}},
+            {'operation':'import_database','args':{'selection':'incoming/seed.sql'}}]})
+        record = setup.load(engine)
+        record['plan']['state'] = 'running'
+        setup._save(engine, record)
+        engine.import_client_zip(plan['steps'][0]['args'])
+        self.assertFalse((engine.work/'incoming/client.zip').exists())
+        setup.initialize(engine)
+        resumed = setup.preview(engine, {'guided':True, 'resume':True})
+        self.assertEqual([s['operation'] for s in resumed['steps']], ['import_database','setup_scan'])
+        self.assertTrue((engine.work/'client/current/eqgame.exe').is_file())
 
     def test_different_identity_cannot_inherit_progress(self):
         engine = self.engine()

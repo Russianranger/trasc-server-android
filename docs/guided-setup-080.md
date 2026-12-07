@@ -14,13 +14,13 @@ Previewing a world card does not switch profiles or import anything. Choose the 
 
 | World | You provide | TRASC prepares |
 | --- | --- | --- |
-| Triptych (TRASC Custom) | Complete RoF2 game ZIP and a full compatible Triptych SQL or SQL.GZ database | Matched server, scripts, client add-on, maps and local game data |
+| Triptych (TRASC Custom) | Complete RoF2 game ZIP and a full compatible Triptych SQL or SQL.GZ database, optionally inside a ZIP | Matched server, scripts, client add-on, maps and local game data |
 | Traditional EQEmu | Separate clean RoF2 ZIP and a full PEQ database or complete five-part PEQ ZIP | Server source, quests, helpers, assets, maps and a build on the device |
 | TAKP | Windows TAKP 2.1 or 2.2 game ZIP including eqmac.exe | Pinned database, world content and a build on the device. Create a local account when prompted. |
 
 Use a game client you own. Internet is needed for downloads. Local play remains available offline after setup.
 
-1. **Your files** shows the selected world's requirements. A new installation may need to install the server runtime to inspect the files. The space estimate covers client extraction. Allow more space for the server, build and database.
+1. **Your files** shows the selected world's requirements. The picker checks ZIP contents locally before downloading services. Select **Install runtime & review** for the full checks on a new device. The space estimate covers client extraction. Allow more space for the server, build and database.
 2. **Game services** shows the server runtime, client runtime and graphics helpers. Missing services appear in the review. Offline archives and individual installers are in the expandable tools.
 3. **World & server** shows the planned imports, downloads and any required build. Review the task list before selecting **Install & verify**. **Pause after current task** lets the active task finish. When resuming, review the remaining work after the launcher checks the saved installation.
 4. **Client & login** checks generated files and the local login address. Use the affected item's repair control and related log. If only generated files are stale, review the file refresh before applying it.

@@ -55,6 +55,24 @@ class SetupTests(unittest.TestCase):
         self.verified();self.put('client/current/eqhost.txt','changed')
         self.assertEqual(self.rows()['connection']['state'],'stale')
         self.assertEqual(self.rows()['maps']['state'],'verified')
+    def test_mixed_case_windows_export_paths_verify_and_detect_later_changes(self):
+        import hashlib
+        names=('SkillCaps.txt','BaseData.txt','dbstr_us.txt','spells_us.txt')
+        hashes={name:hashlib.sha256(name.encode()).hexdigest() for name in names}
+        for name in names:
+            self.put('server/export/'+name,name)
+            self.put('client/current/'+name.upper(),name)
+            self.put('client/current/resources/'+name.lower(),name)
+        self.put('logs/client-data-sync.json',json.dumps({'local_client_synced':True,
+            'sha256':hashes,'database_fingerprint':'matching'}))
+        with patch.object(setup,'client_fingerprint',return_value='matching'):
+            setup.scan(self.engine,{'checks':['client_data']})
+        self.assertEqual(self.rows()['client_data']['state'],'verified')
+        self.put('client/current/resources/skillcaps.txt','changed')
+        self.assertEqual(self.rows()['client_data']['state'],'stale')
+        setup.scan(self.engine,{'checks':['client_data']})
+        self.assertEqual(self.rows()['client_data']['state'],'attention')
+
     def test_failed_operation_retains_unaffected_results(self):
         self.verified();setup.invalidate(self.engine,'import_maps')
         setup.operation_finished(self.engine,'import_maps',error=ValueError('interrupted'))
@@ -79,12 +97,24 @@ class SetupTests(unittest.TestCase):
     def test_interrupted_check_not_completed(self):
         value=setup.load(self.engine);value['checking']=True;value['rows']['server']=setup._row('server','verifying','running');setup._save(self.engine,value)
         setup.initialize(self.engine);self.assertEqual(self.rows()['server']['state'],'stale')
+    def test_interrupted_manual_verification_does_not_reopen_a_completed_plan(self):
+        value=setup.load(self.engine)
+        value.update(checking=True,plan={'state':'complete','steps':[],'completed':0})
+        setup._save(self.engine,value)
+        setup.initialize(self.engine)
+        self.assertFalse(setup.status(self.engine)['checking'])
+        self.assertEqual(setup.status(self.engine)['plan']['state'],'complete')
+
     def test_plan_needs_review_and_rejects_changed_files(self):
         p=setup.preview(self.engine,{})
         with self.assertRaises(ValueError):setup.run(self.engine,{'token':p['token']})
         self.put('client/current/eqhost.txt','changed')
         with self.assertRaisesRegex(ValueError,'changed after review'):setup.run(self.engine,{'token':p['token'],'confirmed':True})
         self.engine.dispatch.assert_not_called()
+        self.assertEqual(setup.status(self.engine)['plan']['state'],'interrupted')
+        renewed=setup.preview(self.engine,{'resume':True})
+        self.assertNotEqual(renewed['token'],p['token'])
+        self.assertEqual(renewed['state'],'reviewed')
     def test_plan_single_use_with_real_completion(self):
         p=setup.preview(self.engine,{})
         with patch.object(setup,'_check',side_effect=lambda e,k,a,args:setup._row(k,'verified','checked')):
@@ -185,8 +215,14 @@ class SetupTests(unittest.TestCase):
         with zipfile.ZipFile(files,'w') as z:
             z.writestr('game/EQGAME.EXE',b'MZ123')
             z.writestr('game/common.eqg',b'data')
+        with self.assertRaisesRegex(ValueError,'32-bit Windows'):
+            setup.preview(self.engine,args)
+        from test_client_connection import pe
+        with zipfile.ZipFile(files,'w') as z:
+            z.writestr('game/EQGAME.EXE',pe())
+            z.writestr('game/common.eqg',b'data')
         plan=setup.preview(self.engine,args)
-        self.assertEqual(plan['space']['client_bytes'],9)
+        self.assertEqual(plan['space']['client_bytes'],len(pe())+4)
         self.assertTrue(files.exists())
         with zipfile.ZipFile(files,'a') as z:z.writestr('game/changed','1')
         with self.assertRaisesRegex(ValueError,'file changed'):
@@ -207,6 +243,24 @@ class SetupTests(unittest.TestCase):
             setup._client_preview(self.engine,'../incoming/game.zip')
         self.engine.dispatch.assert_not_called()
 
+    def test_takp_review_checks_checksum_spell_and_model_files_before_import(self):
+        from test_client_connection import pe
+        engine=self.make('takp')
+        (engine.work/'incoming').mkdir()
+        files=engine.work/'incoming/game.zip'
+        with zipfile.ZipFile(files,'w') as z:
+            z.writestr('game/eqgame.exe',pe())
+            for name in ('eqmac.exe','eqmain.dll','eqgfx_dx8.dll','eqstr_en.txt','zone.eqg'):
+                z.writestr('game/'+name,b'present')
+        with self.assertRaisesRegex(ValueError,'spells_en'):
+            setup._client_preview(engine,'game.zip')
+        with zipfile.ZipFile(files,'a') as z:z.writestr('game/spells_en.txt',b'export')
+        with self.assertRaisesRegex(ValueError,'s3d'):
+            setup._client_preview(engine,'game.zip')
+        with zipfile.ZipFile(files,'a') as z:z.writestr('game/zone.s3d',b'zone data')
+        self.assertGreater(setup._client_preview(engine,'game.zip')['client_bytes'],len(pe()))
+        engine.dispatch.assert_not_called()
+
     def test_traditional_plan_includes_only_missing_components(self):
         engine=self.make('traditional')
         tasks=[{'operation':'import_content','args':{'kind':kind,'url':'https://github.com/owner/'+kind,'replace':False}}
@@ -225,6 +279,11 @@ class SetupTests(unittest.TestCase):
         task={'operation':'import_database','args':{'selection':'incoming/peq.zip!bundle','replace':False}}
         with self.assertRaisesRegex(ValueError,'Traditional'):
             setup.preview(self.engine,{'guided':True,'tasks':[task]})
+        for selection in ('incoming/12345-create_tables_player.sql','incoming/partial.zip!world/create_tables_login.sql'):
+            self.engine.database_catalog=lambda:[{'id':selection,'kind':'sql'}]
+            task['args']['selection']=selection
+            with self.assertRaisesRegex(ValueError,'single PEQ component'):
+                setup.preview(self.engine,{'guided':True,'tasks':[task]})
         self.engine.ensure_db.assert_not_called()
         self.engine.dispatch.assert_not_called()
 

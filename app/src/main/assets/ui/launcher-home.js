@@ -20,7 +20,6 @@
   toggle(id,false);
   $(btn).addEventListener('click',()=>toggle(id,$(id).hidden));
  }
- $('settings-theme').addEventListener('click',()=>navigateToControl('launcher-theme'));
  $('launcher-home').addEventListener('click',()=>{
   for(const id in panels)toggle(id,false);
   tab('play');window.scrollTo(0,0);
@@ -39,16 +38,21 @@
   checkedRoute=true;
   let route;
   try{route=JSON.parse(sessionStorage.getItem(key));sessionStorage.removeItem(key);}catch{return;}
-  if(!route||route.profile!==activeProfile||!['new','existing','restore'].includes(route.mode)||
+  if(!route||route.profile!==activeProfile||!['new','existing','restore','play'].includes(route.mode)||
      !Number.isFinite(route.at)||Math.abs(Date.now()-route.at)>60000)return;
   // Let the active profile and setup ledger settle before showing the guide.
-  queueMicrotask(()=>{if(activeProfile===route.profile&&currentTab==='play')window.openGuidedSetup(route.mode);});
+  queueMicrotask(async()=>{
+   if(activeProfile!==route.profile||currentTab!=='play')return;
+   if(route.mode==='play'){window.scrollTo(0,0);return;}
+   await window.openGuidedSetup(route.mode);
+   if(Number.isFinite(route.restoreAt))window.focusRestoreReview?.(route.profile,route.restoreAt);
+  });
  }
  const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
  function render(){
   if(!worlds[activeProfile])return;
   routeAfterSwitch();
-  $('world-toggle').setAttribute('aria-label',worlds[activeProfile][0]+' · World and theme');
+  $('world-toggle').setAttribute('aria-label',worlds[activeProfile][0]+' · Choose world');
   const on=lastNative?.alive||lastClientNative?.alive;
   $('controls-toggle').classList.toggle('services-on',!!on);
   $('controls-toggle').setAttribute('aria-label',on?'Manual controls, services running':'Manual controls');
@@ -71,23 +75,23 @@
   for(const id of ['welcome-start','welcome-existing','welcome-restore'])$(id).disabled=blocked;
   $('welcome-existing').hidden=known;
  }
- async function begin(mode,target=selected){
+ async function begin(mode,target=selected,restoreAt){
   if(!Object.hasOwn(worlds,target)||!['new','existing','restore','play'].includes(mode))return;
   if(switching||busy||sessionAction||lastNative?.installing||lastNative?.session_busy||lastClientNative?.busy)return;
   if(target===activeProfile){if(mode==='play')tab('play');else window.openGuidedSetup(mode);return;}
   if($('world-profile').disabled){notice('Finish the current operation before switching worlds.',true);return;}
-  switching=true;busy++;renderSessionControls();
+  switching=true;busy++;activeUiActions.add('switch-profile');renderSessionControls();
   try{
    await api('profile_switch',{profile:target});
    // Storage may be turned off. In that case land on the selected world.
-   try{sessionStorage.setItem(key,JSON.stringify({profile:target,mode,at:Date.now()}));}catch{}
+   try{sessionStorage.setItem(key,JSON.stringify({profile:target,mode,at:Date.now(),restoreAt}));}catch{}
    if(typeof resetBots==='function')resetBots();
-   location.reload();
+   reloadLauncher();
   }catch(error){
-   busy--;switching=false;renderSessionControls();notice(error.message,true);
+   activeUiActions.delete('switch-profile');busy--;switching=false;renderSessionControls();notice(error.message,true);
   }
  }
- window.openWorldSetup=(target,mode)=>begin(mode,target);
+ window.openWorldSetup=(target,mode,restoreAt)=>begin(mode,target,restoreAt);
  for(const card of cards)card.addEventListener('click',()=>{selected=card.dataset.world;render();});
  $('welcome-start').addEventListener('click',()=>begin(hasFiles(selected)?'play':'new'));
  $('welcome-existing').addEventListener('click',()=>begin('existing'));

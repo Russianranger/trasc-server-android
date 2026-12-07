@@ -318,10 +318,14 @@ def _client_data(engine, deployed):
         expected = ('spells_us.txt', 'SkillCaps.txt') if engine.profile == 'takp' else ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
         if not isinstance(hashes, dict) or set(hashes) != set(expected) or not record.get('local_client_synced'):
             raise ValueError('No complete local client-data synchronization receipt; export and sync after reviewing database updates')
-        roots = ['client/current'] if engine.profile == 'takp' else ['client/current', 'client/current/Resources']
+        # The exporter preserves Windows filename casing on Android's
+        # case-sensitive filesystem. Resolve the same paths during verification.
+        from managed_content import client_file
+        client = _path(engine, 'client/current')
+        roots = [client] if engine.profile == 'takp' else [client, client_file(client, 'Resources')]
         for name in expected:
-            for root in ['server/export', *roots]:
-                if _digest(engine, _path(engine, root + '/' + name)) != hashes[name]:
+            for path in [_path(engine, 'server/export/' + name), *(client_file(root, name) for root in roots)]:
+                if _digest(engine, path) != hashes[name]:
                     return _row('client_data', 'attention', name + ' differs from the last export. Review database changes, then export and sync client data.')
         receipt = _path(engine, 'logs/client-data-sync.json')
         if isinstance(deployed.get('built'), (int, float)) and receipt.stat().st_mtime < deployed['built']:
@@ -346,7 +350,10 @@ def _compatibility(engine, args):
     state = 'review' if warnings else 'current' if result.get('requirements', {}).get('known_deployed') else 'review'
     detail = ' '.join(warnings) if warnings else ('The existing launch check found no mismatch with the deployed local server. Test world entry on the device.' if state == 'current' else 'Deployed server compatibility is not yet established.')
     return _row('compatibility', state, detail + ' Launch remains available with the established confirmation and per-profile warning preference.',
-                requires_confirmation=bool(result.get('requires_confirmation')))
+                requires_confirmation=bool(result.get('requires_confirmation')),
+                installed_pair_verified=bool(result.get('dll_evidence') == 'verified_deployed_source_receipt'
+                    and result.get('requirements', {}).get('known_deployed')
+                    and not result.get('requires_confirmation')))
 
 
 def scan(engine, args=None):

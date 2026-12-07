@@ -5,7 +5,7 @@ const launcherAreas={
  play:['play'],
  manage:['setup','server','build','files'],
  customize:['gameplay','spire','bots','appearance','database'],
- settings:['client','fixes','logs']
+ settings:['client','fixes','logs','theme']
 };
 const launcherAreaHistory={play:'play',manage:'setup',customize:'gameplay',settings:'client'};
 function launcherAreaForTab(name){return Object.keys(launcherAreas).find(area=>launcherAreas[area].includes(name))||'play';}

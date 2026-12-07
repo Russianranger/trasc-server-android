@@ -245,10 +245,11 @@ public final class RuntimeManager {
         return result;
     }
     /** Restore invalidates old evidence; inspect each included profile without starting a game. */
-    private JSONObject verifyRestoredProfiles(List<String> ids) throws Exception {
-        String selected=profiles.current();JSONObject results=new JSONObject();sessionPhase="checking";
+    private JSONObject verifyRestoredProfiles(SessionArchive.RestorePlan plan,JSONObject results,String recovery) throws Exception {
+        String selected=profiles.current();JSONObject receipt=null;sessionPhase="checking";
         try {
-            for(String id:ids) {
+            for(String id:SessionArchive.WORLDS) {
+                if("keep".equals(plan.effects.get(id+"/work")))continue;
                 try {
                     bindProfile(id);
                     if(!installed()||!new File(work,"settings.json").isFile()) {
@@ -259,14 +260,19 @@ public final class RuntimeManager {
                     results.put(id,request("setup_status",new JSONObject()).getJSONObject("result"));
                 }catch(Exception error){
                     results.put(id,new JSONObject().put("state","attention").put("error",error.getMessage()));
-                }finally{if(alive())stop();}
+                }finally{
+                    // A large multi-world restore may be interrupted during shutdown
+                    // or the next scan. Keep completed checks and mark the rest unchecked.
+                    receipt=saveRestoreResult(plan,results,recovery);
+                    if(alive())stop();
+                }
             }
         }finally{
             // A timed-out shutdown may still own the process. Do not discard
             // that handle by rebinding while it is alive.
             if(!alive())bindProfile(selected);
         }
-        return results;
+        return receipt!=null?receipt:saveRestoreResult(plan,results,recovery);
     }
     JSONObject browseFiles(JSONObject args)throws Exception {
         if(recoveryError!=null)throw new IOException(recoveryError);
@@ -585,9 +591,8 @@ public final class RuntimeManager {
             String recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,manifest.getProperty("selected_profile"),approved.replaces(),SessionArchive.includedComponents(manifest));activated=true;
             saveRestoreResult(approved,new JSONObject(),recoveryCopy);
             profiles.reload();bindProfile(profiles.current());ClientRuntime.get(context).bindProfile(profiles.current());JSONObject launcher=applyAllPreferences();
-            List<String> restored=new ArrayList<>();for(String id:SessionArchive.WORLDS)if("true".equals(manifest.getProperty(id+".work")))restored.add(id);
-            JSONObject setupResults=verifyRestoredProfiles(restored);
-            JSONObject receipt=saveRestoreResult(approved,setupResults,recoveryCopy);
+            JSONObject setupResults=new JSONObject();
+            JSONObject receipt=verifyRestoredProfiles(approved,setupResults,recoveryCopy);
             status="All Profile Restore completed. Review each profile’s checks in Setup.";
             return new JSONObject().put("last_restore",receipt).put("message",status).put("source_version",manifest.getProperty("app_version")).put("active_profile",profiles.current()).put("launcher_preferences",launcher)
                 .put("restored_activation",context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE).getString("activation",null)).put("recovery_copy",recoveryCopy).put("setup_results",setupResults);
@@ -667,8 +672,8 @@ public final class RuntimeManager {
             } catch(Exception e){recoverSessionSwap();throw e;}
             token=null;
             saveRestoreResult(approved,new JSONObject(),null);
-            JSONObject setupResults=verifyRestoredProfiles(java.util.Collections.singletonList(profiles.current()));
-            JSONObject receipt=saveRestoreResult(approved,setupResults,null);
+            JSONObject setupResults=new JSONObject();
+            JSONObject receipt=verifyRestoredProfiles(approved,setupResults,null);
             status="Single Profile Restore completed. Review this profile’s checks in Setup.";
             return new JSONObject().put("last_restore",receipt).put("message",status).put("source_version",manifest.getProperty("app_version")).put("setup_results",setupResults);
         } finally {try{TarExtractor.remove(staging);}finally{sessionBusy=false;profiles.endMaintenance();}}
