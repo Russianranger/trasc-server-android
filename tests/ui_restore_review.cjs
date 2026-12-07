@@ -1,6 +1,7 @@
 // Production page, picker response and persistent native receipt. No real files are replaced.
 const {chromium}=require('playwright');
-const {pathToFileURL}=require('node:url');
+const fs=require('node:fs'), path=require('node:path');
+const root=path.resolve('app/src/main/assets/ui');
 const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -8,6 +9,15 @@ const assert=require('node:assert/strict');
   const page=await browser.newPage({viewport:{width:393,height:852}});
   page.setDefaultTimeout(6500);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  // Match MainActivity's private HTTPS origin. A file: URL has no stable
+  // localStorage contract across reloads in different Chromium versions.
+  await page.route('https://app.trasc.local/**',async route=>{
+   const file=new URL(route.request().url()).pathname.slice(1);
+   if(!/^[a-zA-Z0-9_.-]+$/.test(file)||!fs.existsSync(path.join(root,file)))return route.fulfill({status:404,body:''});
+   await route.fulfill({path:path.join(root,file),headers:{
+    'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+   }});
+  });
   await page.addInitScript(()=>{
    const f=window.fixture={profile:localStorage.testProfile||'custom',calls:[],cancel:false,alive:false,jobs:[]};
    f.setup={profile:f.profile,ready:false,rows:[],events:[]};
@@ -42,7 +52,7 @@ const assert=require('node:assert/strict');
    },4)}};
   });
   const idle=()=>page.waitForFunction(()=>lastNative&&lastClientNative&&activeProfile&&!busy&&!polling);
-  await page.goto(pathToFileURL('app/src/main/assets/ui/index.html').href);await idle();
+  await page.goto('https://app.trasc.local/index.html');await idle();
   assert(await page.isHidden('#restore-last-result'),'No history on first launch');
   await page.evaluate(()=>tab('setup'));await page.click('#setup-mode-restore');
   await page.evaluate(()=>fixture.cancel=true);await page.click('#session-import');await idle();
@@ -52,6 +62,8 @@ const assert=require('node:assert/strict');
    fixture.cancel=false;
    for(const id of ['custom','traditional','takp'])localStorage.setItem('trasc.staged-setup.'+id,'{"client":{"file":"previous.zip"}}');
   });
+  const staged=()=>page.evaluate(()=>['custom','traditional','takp'].map(id=>localStorage.getItem('trasc.staged-setup.'+id)));
+  const before=await staged();assert(before.every(value=>value?.includes('previous.zip')));
   await Promise.all([page.waitForEvent('load'),page.click('#session-import-all')]);await idle();
   assert.equal(await page.evaluate(()=>currentTab),'setup','Successful restore stays in Setup');
   const receipt=page.locator('#restore-last-result');
@@ -61,7 +73,7 @@ const assert=require('node:assert/strict');
   assert.match(await receipt.innerText(),/Kept unchanged · TAKP/);
   assert.match(await receipt.innerText(),/recovery copies/);
   assert.equal(await receipt.locator('[data-review-profile=custom]').textContent(),'Recheck & review','A stopped runtime must be rechecked before opening a repair');
-  assert(await page.evaluate(()=>!localStorage.getItem('trasc.staged-setup.traditional')&&localStorage.getItem('trasc.staged-setup.takp')?.includes('previous.zip')),'Only restored work invalidates staged picker inputs');
+  assert.deepEqual(await staged(),[null,null,before[2]],'Only restored work invalidates staged picker inputs');
   assert.equal(await receipt.locator('[data-review-profile=takp]').count(),0);
   await page.evaluate(()=>poll());assert(await receipt.evaluate(e=>e.open),'Polling does not collapse the result');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'Phone fits the result');
