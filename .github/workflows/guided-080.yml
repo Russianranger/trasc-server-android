@@ -1,0 +1,97 @@
+name: Verify and package guided setup 0.8.0
+on:
+  push:
+    branches: [feature/guided-setup-080]
+permissions:
+  contents: read
+concurrency:
+  group: guided-080
+  cancel-in-progress: true
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-server binutils g++ zlib1g-dev
+          python3 -m pip install lupa==2.6
+          npm install --no-save --package-lock=false playwright@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Backend and native lifecycle regression
+        env:
+          ERARULES_MARIADB: '1'
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+          bash scripts/check-management.sh
+      - name: Launcher browser regression
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+          from concurrent.futures import ThreadPoolExecutor
+          def check(script):
+              result = subprocess.run(['timeout', '180', 'node', str(script)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              return script, result
+          failures = []
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              for script, result in pool.map(check, sorted(pathlib.Path('tests').glob('ui_*.cjs'))):
+                  print(f'::group::{script}', flush=True)
+                  print(result.stdout, flush=True)
+                  print('::endgroup::', flush=True)
+                  if result.returncode:
+                      failures.append(str(script))
+          print('Failed browser checks:', failures, flush=True)
+          sys.exit(bool(failures))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guided-080-browser-reports
+          path: ui-reports/
+          if-no-files-found: ignore
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Preserve the qualified native and matched-release payloads
+        run: |
+          mkdir -p runtime-work/baseline dist
+          curl --fail --location --retry 3 -o runtime-work/baseline/071.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-server-android-beta-0.7.1.apk
+          python3 scripts/reuse-launcher-native.py extract --apk runtime-work/baseline/071.apk --receipt dist/native-reuse.json --expected-sha 6a1ce1f1ed78035eea7da398a21441be970da98434d29c25fa05b32de4d232ff --baseline-version 0.7.1-beta --include-camera
+          echo 'cc1c2af77b75f25e2644988d7c4ea11f3159ece6fc4cf43a14ea7bd6259574de  backend/matched-release.json' | sha256sum -c -
+      - name: Build unsigned candidate for permanent offline signing
+        run: |
+          gradle --no-daemon --max-workers=2 assembleRelease
+          python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.8.0-unsigned.apk
+          cp backend/matched-release.json dist/
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='96' versionName='0.8.0-beta'" dist/apk-badging.txt
+          grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
+          git rev-parse HEAD > dist/launcher-commit.txt
+          (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guided-080-unsigned
+          path: dist/
