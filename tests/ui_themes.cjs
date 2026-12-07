@@ -24,8 +24,10 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
    window.fixture={profile:localStorage.profile||'custom',calls:[],jobs:[]};
-   window.Trasc={call(id,op,input){setTimeout(()=>{
-    const f=fixture,a=JSON.parse(input);f.calls.push({op,a});let result={};
+   // Count invocations immediately, independent of delayed bridge replies.
+   window.Trasc={call(id,op,input){
+    const f=fixture,a=JSON.parse(input);f.calls.push({op,a});
+    setTimeout(()=>{let result={};
     if(op==='native_state')result={profile:f.profile,installed:true,alive:false,status:'Runtime stopped',free_bytes:50e9};
     else if(op==='client_native_state')result={profile:f.profile,installed:true,alive:false,busy:false,status:'Stopped',launch_options:{resolution:'1280x720',native_d3dx:true}};
     else if(op==='profile_switch'){localStorage.profile=a.profile;f.profile=a.profile;result={profile:f.profile};}
@@ -52,9 +54,17 @@ function contrast(a,b){const l=c=>c.slice(0,3).map(x=>x/255).map(x=>x<=.04045?x/
   const appearance=()=>page.evaluate(()=>['body','.card','nav','.runtime-toolbar','.overview','input','button'].map(selector=>{const s=getComputedStyle(document.querySelector(selector));return [selector,s.color,s.background,s.borderColor,s.borderRadius,s.fontFamily];}));
   const original=await appearance();
   await page.evaluate(()=>localStorage.setItem('unrelated.preference','keep me'));
-  const before=await page.evaluate(()=>({calls:fixture.calls.length,resolution:document.getElementById('client-resolution').value,d3dx:document.getElementById('client-native-models').checked}));
+  // Compare the actual input/change events, not the time between two
+  // Playwright commands, which can span a scheduled native status poll.
+  await page.evaluate(()=>{
+   const snapshot=()=>({calls:fixture.calls.length,resolution:document.getElementById('client-resolution').value,d3dx:document.getElementById('client-native-models').checked});
+   const control=document.getElementById('launcher-theme');
+   control.addEventListener('input',()=>{fixture.before=snapshot();},{capture:true,once:true});
+   control.addEventListener('change',()=>{fixture.after=snapshot();},{once:true});
+  });
   await page.selectOption('#launcher-theme','necromancer');
-  const after=await page.evaluate(()=>({calls:fixture.calls.length,resolution:document.getElementById('client-resolution').value,d3dx:document.getElementById('client-native-models').checked}));
+  const {before,after}=await page.evaluate(()=>({before:fixture.before,after:fixture.after}));
+  assert(before&&after,'Both real selector events were observed');
   assert.deepEqual(after,before,'Appearance does not invoke native operations or change client choices');
   assert.equal(await page.evaluate(k=>localStorage.getItem(k),key),'necromancer');
   await page.reload();await page.waitForFunction(()=>!document.getElementById('world-profile').disabled);
