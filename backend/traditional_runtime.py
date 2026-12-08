@@ -58,6 +58,8 @@ BOT_SETTINGS_COLUMNS = ('character_id','bot_id','stance','setting_id','setting_t
 LEGACY_0621_RECIPE_IDENTITY = '4f1cba3e5b190421df979b039bc1f4924c9f1f2d9480dc7af661bdac52624f88'
 LEGACY_0621_VERIFIER_SHA256 = 'e0f8688c459ade67d9a231f6368ce9e6634890a9c65a434b32bf89e084200c96'
 LEGACY_0624_RECIPE_IDENTITY = '3cfa6bbbc4726f396720beff31a3e4e088374cf9dc49fd9621faa0566911fab1'
+# Same bot and database contracts, before second-screen moves were added.
+LEGACY_091_RECIPE_IDENTITY = 'bdbb8bf2c2e40ff487da76ed30b5379d5d92530c7564e57c095bc33af11505b0'
 REQUIRED_ASSETS = ('patches/patch_RoF2.conf', 'opcodes/opcodes.conf',
                    'opcodes/mail_opcodes.conf', 'opcodes/login_opcodes.conf',
                    'opcodes/login_opcodes_sod.conf', 'opcodes/login_opcodes_larion.conf')
@@ -111,7 +113,8 @@ def _record(engine, name='server/bin'):
                      and info.get('bot_creation_bridge') is None
                      and build._sha(Path(__file__).with_name('traditional_verify.py')) == LEGACY_0621_VERIFIER_SHA256)
     legacy_recipe = legacy_recipe or (name in ('server/bin', 'server/bin.previous', 'server/bin.swap')
-                     and info.get('recipe_identity') == LEGACY_0624_RECIPE_IDENTITY
+                     and info.get('recipe_identity') in (LEGACY_0624_RECIPE_IDENTITY, LEGACY_091_RECIPE_IDENTITY)
+                     and info.get('inventory_bridge') is None
                      and info.get('bot_creation_bridge') == modern_bot_bridge.metadata('traditional')
                      and build._sha(Path(__file__).with_name('traditional_verify.py')) == LEGACY_0621_VERIFIER_SHA256)
     if (not runtime['ready'] or info.get('format') != 1 or info.get('recipe') != build.RECIPE
@@ -442,7 +445,7 @@ def qualify_database(engine, migrate=False, binary_root='server/bin', allow_pend
         revision = None
         if migrate and versions[1] == BOTS_VERSION:
             info = _record(engine, binary_root)
-            if info.get('recipe_identity') != build._recipe_identity():
+            if info.get('recipe_identity') not in (build._recipe_identity(), LEGACY_091_RECIPE_IDENTITY):
                 raise ValueError('Native bot schema repair requires the current qualified Traditional build')
             revision = build.REVISION
         qualify_bot_schema(engine, versions, repair=migrate, database_backup=database_backup, source_revision=revision)

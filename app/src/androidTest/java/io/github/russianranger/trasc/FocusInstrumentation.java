@@ -97,6 +97,7 @@ public final class FocusInstrumentation extends Instrumentation {
             CompanionMirrorInstrumentation.check(this,activity);
             CompanionClassViewTest.run(this,activity);
             CompanionBagsTest.run(this,activity);
+            CompanionMoveTest.run(this,activity);
             CompanionActionsTest.run(this,activity);
             CompanionPanelTest.run(this,activity);
             CompanionFocusTest.run(this,activity);

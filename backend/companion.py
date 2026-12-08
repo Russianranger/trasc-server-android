@@ -1,4 +1,4 @@
-"""Read-only second display. No timer, SQL or map parsing until the display asks."""
+"""Second display status and session validation. No timer, SQL or map parsing until the display asks."""
 import hashlib
 import json
 import math
@@ -12,6 +12,7 @@ import time
 
 from managed_content import client_file
 from companion_items import Panels
+import companion_move
 
 
 # All three pinned servers log the character and short zone name on EnterWorld.
@@ -231,6 +232,7 @@ class Companion:
         self.db_check = self.map_check = self.log_check = self.client_check = 0
         self.player = {}
         self.panels = Panels()
+        self.moves = companion_move.Session()
         self.files = []
         self.map_key = self.map_note = ''
         self.loc = None
@@ -311,6 +313,30 @@ class Companion:
         if self.map_note:
             result['map_detail'] = self.map_note
 
+    def move(self, engine, args):
+        if not self.lock.acquire(blocking=False):
+            return dict(message='Inventory is refreshing. Try again.')
+        try:
+            if not self.session or not self.player.get('_character_id'):
+                return dict(message=companion_move.SESSION)
+            world, event = self.session
+            launcher = engine.processes.get('eqlaunch')
+
+            def current():
+                return (not getattr(engine, 'stopping', False)
+                        and launcher and launcher is engine.processes.get('eqlaunch') and launcher.poll() is None
+                        and world is engine.processes.get('world') and world.poll() is None
+                        and self._event(engine, world) == event)
+
+            message = self.moves.execute(engine, args, self.player['_character_id'], event, current)
+            return dict(message=message)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+            return dict(message=companion_move.UNCERTAIN)
+        finally:
+            if self.session:
+                self.panels.cache.pop('inventory', None)
+            self.lock.release()
+
     def status(self, engine, args):
         if args.get('__profile', engine.profile) != engine.profile:
             raise ValueError('The active world changed.')
@@ -344,6 +370,8 @@ class Companion:
             panel = args.get('panel')
             if panel in ('inventory', 'spells'):
                 result.update(self.panels.read(engine, panel, character_id, now))
+                if panel == 'inventory' and result.get('inventory_key'):
+                    result.update(self.moves.describe(engine))
                 # Reject a character change or logout while the query was in flight.
                 try:
                     current = self._event(engine, world)

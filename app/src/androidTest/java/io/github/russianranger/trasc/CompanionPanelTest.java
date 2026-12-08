@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.GridView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.concurrent.Callable;
@@ -79,7 +80,8 @@ final class CompanionPanelTest {
                     .put("slot",23+i).put("index",i).put("id",i+100).put("name",names[i])
                     .put("parent",-1).put("bag_slots",i==0?8:0).put("stackable",i>=3)
                     .put("count",i<3?1:7+i).put("slot_label","Carried "+(i+1)));
-            obj.put("inventory",items).put("carried_capacity",10).put("inventory_key","sample");
+            obj.put("inventory",items).put("carried_capacity",10).put("inventory_key","sample")
+                    .put("move_supported",true).put("move_session","test-session");
         }
         return obj;
     }
@@ -137,6 +139,14 @@ final class CompanionPanelTest {
                     });
                     waitFor("Saved inventory for Soriel");
                     screenshot("bags");
+                    ui(()->{
+                        touch("Move items");
+                        CompanionBagsView bags=(CompanionBagsView)find(panel,"Saved inventory for Soriel");
+                        GridView grid=CompanionMoveTest.grid(bags);
+                        CompanionMoveTest.choose(grid,3,"Water flask");
+                        return null;
+                    });
+                    screenshot("move");
                     ui(()->{
                         touch("Toggle the EQ inventory with I");
                         if(pressed!='i')throw new AssertionError("Inventory key");

@@ -259,6 +259,7 @@ def _baseline(engine, current, actual, folder):
     if engine.profile == 'custom':
         import server_ferry
         import modern_bot_bridge
+        import inventory_bridge
         server = root / 'Release-NMS-Server' if (root / 'Release-NMS-Server').is_dir() else root
         # Reproduce only independently guarded launcher-owned patches. Never
         # trust a local patch marker as authorization to ignore edited bytes.
@@ -266,6 +267,9 @@ def _baseline(engine, current, actual, folder):
             server_ferry.prepare(server)
         with contextlib.suppress(modern_bot_bridge.UnsupportedSource):
             modern_bot_bridge.prepare(server, 'custom')
+        # Reproduce the optional hook only when it was present in this legacy import.
+        if (server / inventory_bridge.HEADER).relative_to(root).as_posix() in actual:
+            inventory_bridge.prepare(server, 'custom')
         expected = inventory(root, engine.check_cancel)
     return expected
 

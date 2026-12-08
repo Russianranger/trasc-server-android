@@ -399,6 +399,22 @@ class TraditionalRuntimeTests(unittest.TestCase):
         (self.engine.work / 'server/bin/zone').write_bytes(b'changed')
         self.assertFalse(runtime.status(self.engine, {})['start_allowed'])
 
+    def test_091_deployed_world_keeps_start_and_rollback_without_moves(self):
+        self.deployed()
+        path = self.engine.work / 'server/bin/build-info.json'
+        info = json.loads(path.read_text())
+        info.update(recipe_identity=runtime.LEGACY_091_RECIPE_IDENTITY,
+                    bot_creation_bridge=modern_bot_bridge.metadata('traditional'))
+        info.pop('inventory_bridge', None)
+        atomic_json(path, info)
+        self.assertTrue(runtime.status(self.engine, {})['start_allowed'])
+        self.assertFalse(build.inventory_bridge.deployed(self.engine))
+        shutil.copytree(path.parent, self.engine.work / 'server/bin.previous')
+        self.assertEqual(runtime._record(self.engine, 'server/bin.previous'), info)
+        atomic_json(path, dict(info, inventory_bridge=build.inventory_bridge.metadata('traditional')))
+        with self.assertRaisesRegex(ValueError, 'qualified runtime and build recipe'):
+            runtime._record(self.engine)
+
     def test_legacy_acceptance_still_checks_verifier_runtime_manifest_report_and_binaries(self):
         path,info=self.legacy_deployed()
         original_sha=build._sha

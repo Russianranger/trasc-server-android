@@ -359,6 +359,17 @@ public final class ClientActivity extends Activity {
                     return gameInputActive() && !isFinishing() && !isDestroyed() && runtime.alive()
                         && display.connection != null && !display.closed && displayError == null;
                 }
+                @Override String move(JSONObject request) throws Exception {
+                    // The UI snapshots are local. Only a session-bound pair of slot IDs
+                    // crosses the authenticated runtime boundary. No user-set quantity.
+                    JSONObject args=new JSONObject().put("__profile",profile)
+                            .put("request_id",java.util.UUID.randomUUID().toString().replace("-",""));
+                    for(String key:new String[]{"character","profile","inventory_key","move_session","from_slot","to_slot"})
+                        args.put(key,request.get(key));
+                    JSONObject reply=runtime.server.request("companion_move",args,8500);
+                    if(!reply.optBoolean("ok"))throw new java.io.IOException("Move result unavailable");
+                    return reply.getJSONObject("result").getString("message");
+                }
                 @Override int width() { return display.frameWidth; }
                 @Override int height() { return display.frameHeight; }
                 @Override void capture(Bitmap image, java.util.function.Consumer<Boolean> callback) {

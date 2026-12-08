@@ -218,6 +218,7 @@ class TraditionalBuildTests(unittest.TestCase):
         # Tiny filesystem fixtures do not represent an executable EQEmu tree;
         # the separate modern bridge suite and native CI qualify its outputs.
         self.enter(patch.object(build.modern_bot_bridge, 'output_files', return_value={}))
+        self.enter(patch.object(build.inventory_bridge, 'output_files', return_value={}))
         self.runtime = self.enter(patch.object(build, '_runtime', return_value={
             'ready': True, 'message': 'Fixture ARM64 toolchain', 'identity': 'b' * 64}))
         self.websocket_files = {

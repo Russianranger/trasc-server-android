@@ -120,6 +120,7 @@ final class CompanionView extends FrameLayout {
         else if(liveMap)showMirror();
         else if(page==1){
             inventory=new CompanionInventoryView(getContext(),game,options,skin,work,this::refreshPanel);
+            inventory.setMover(this::move);
             body.addView(inventory,new LayoutParams(-1,-1));
         }else if(page==2){
             classes=new CompanionClassView(getContext(),game,options,work,skin);
@@ -155,6 +156,25 @@ final class CompanionView extends FrameLayout {
         action(row,"+","Zoom in",.78f,()->mirror.zoomIn());
     }
 
+    private void move(JSONObject request,java.util.function.Consumer<String> complete){
+        if(worker==null||inventory==null||!inventory.browsing()||!game.ready()){
+            complete.accept("Return to your character in EQ first.");
+            return;
+        }
+        // Suppress a late pre-move snapshot. Finish() schedules the next fresh read.
+        final int ticket=++generation;
+        main.removeCallbacks(refresh);
+        worker.execute(()->{
+            if(ticket!=generation)return;
+            String message;
+            try { message=game.move(request); }
+            catch(Exception unavailable){ message="Move unconfirmed. Check both slots in EQ."; }
+            final String result=message;
+            main.post(()->{
+                if(worker!=null&&generation==ticket)complete.accept(result);
+            });
+        });
+    }
     private boolean needsData(){
         return classes!=null || page==0&&!liveMap || inventory!=null&&inventory.browsing()
                 || actions!=null&&actions.activeSpells();

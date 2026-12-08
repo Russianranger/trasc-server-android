@@ -2,6 +2,7 @@ package io.github.russianranger.trasc;
 
 import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -24,9 +25,12 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.function.Consumer;
 
-/** Read-only character inventory. Only an explicit item handoff opens the live EQ workspace. */
+/** Saved character inventory. Moves are always explicit, whole-slot requests to the live game. */
 final class CompanionBagsView extends LinearLayout {
-    private enum Page { CARRIED, EQUIPPED, FIND }
+    interface Mover {
+        void move(JSONObject request, Consumer<String> complete);
+    }
+    private enum Page { CARRIED, EQUIPPED, FIND, PACKS }
     private final CompanionChrome skin;
     private final CompanionIcons icons;
     private final String profile;
@@ -40,17 +44,23 @@ final class CompanionBagsView extends LinearLayout {
     private final HashMap<Integer,JSONObject> items=new HashMap<>();
     private final HashMap<Integer,Integer> used=new HashMap<>();
     private final ArrayList<JSONObject> shown=new ArrayList<>();
+    private final CompanionMoveSlots slots;
     private String character="", revision="", query="", error="Reading saved inventory…";
     private Page page=Page.CARRIED;
     private int bag=-1, selection=-1, capacity;
     private boolean editing;
     private TextView queryText, matches;
+    private Mover mover;
+    private String moveSession="", moveDetail="", note="";
+    private boolean supported, moving, pending;
+    private int source=-1, ticket, gridVersion;
 
     CompanionBagsView(Context c, CompanionGame game, CompanionOptions options, CompanionChrome skin,
                       File work, Consumer<JSONObject> openLive, Runnable refresh) {
         super(c);
         this.skin=skin;
         this.profile=game.profile;
+        slots=new CompanionMoveSlots(profile);
         icons=work==null?null:new CompanionIcons(work);
         this.openLive=openLive;
         this.refresh=refresh;
@@ -60,9 +70,10 @@ final class CompanionBagsView extends LinearLayout {
         addView(nav,new LayoutParams(-1,dp(39)));
         heading=skin.label("",13,false);
         heading.setTextColor(skin.accent);
-        heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);
+        heading.setMaxLines(2);heading.setEllipsize(TextUtils.TruncateAt.END);
+        heading.setMinHeight(dp(25));
         heading.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);heading.setPadding(dp(3),0,dp(3),0);
-        addView(heading,new LayoutParams(-1,dp(25)));
+        addView(heading,new LayoutParams(-1,-2));
 
         grid=new GridView(c);
         grid.setNumColumns(GridView.AUTO_FIT);
@@ -72,9 +83,12 @@ final class CompanionBagsView extends LinearLayout {
         grid.setSelector(new ColorDrawable(0));grid.setFocusable(false);
         grid.setVerticalScrollBarEnabled(true);
         grid.setOnItemClickListener((p,v,position,id)->{
-            if(position<0||position>=shown.size())return;
+            if(pending||position<0||position>=shown.size()||!(v instanceof Tile)
+                    ||((Tile)v).version!=gridVersion)return;
             JSONObject item=shown.get(position);
-            if(item!=null&&item==v.getTag())select(item);
+            if(item==null||item!=v.getTag())return;
+            if(moving&&page!=Page.PACKS)target(item);
+            else select(item);
         });
         adapter=new Adapter();
         grid.setAdapter(adapter);
@@ -135,18 +149,113 @@ final class CompanionBagsView extends LinearLayout {
             &&old.optInt("parent",-1)==next.optInt("parent",-1)&&index(old)==index(next);
     }
 
+    void setMover(Mover next) {
+        if(mover==next)return;
+        resetMove();
+        mover=next;
+        render(false);
+    }
+
+    private void resetMove(){
+        ticket++;
+        pending=moving=false;
+        source=-1;note="";
+        if(page==Page.PACKS)page=Page.CARRIED;
+    }
+
+    private void toggleMove(){
+        if(pending||!supported||mover==null)return;
+        note="";
+        if(moving)resetMove();
+        else if(!moveDetail.isEmpty())note=moveDetail;
+        else if(moveSession.isEmpty()||revision.isEmpty())note="Waiting for a live inventory. Try Refresh.";
+        else {
+            moving=true;
+            selection=-1;
+        }
+        render(false);
+    }
+
+    private void target(JSONObject item) {
+        if(!supported||mover==null||pending||!moveDetail.isEmpty()||moveSession.isEmpty()||revision.isEmpty())return;
+        int dest=slot(item);
+        if(!slots.valid(item,items,capacity))return;
+        note="";
+        if(dest==source)source=-1;
+        else if(source<0){
+            if(item.optInt("id")>0)source=dest;
+        }else{
+            JSONObject from=items.get(source);
+            if(!slots.valid(from,items,capacity)){
+                source=-1;
+                note="Inventory changed. Select the item again.";
+            }else if((container(from)&&"bag".equals(item.optString("kind")))||
+                    (container(item)&&"bag".equals(from.optString("kind")))){
+                note="Bags cannot go inside another bag.";
+            }else {
+                submit(from,item);
+                return;
+            }
+        }
+        render(false);
+    }
+
+    private void submit(JSONObject from,JSONObject to) {
+        // Copy both endpoints so neither the adapter nor the mover can mutate the other's snapshot.
+        JSONObject request;
+        try{
+            request=new JSONObject().put("profile",profile).put("character",character)
+                    .put("inventory_key",revision).put("move_session",moveSession)
+                    .put("from_slot",slot(from)).put("to_slot",slot(to))
+                    .put("source",new JSONObject(from.toString()))
+                    .put("destination",new JSONObject(to.toString()));
+        }catch(JSONException ex){
+            source=-1;note="Could not read the selected slots. Try Refresh.";render(false);return;
+        }
+        final int requestId=++ticket;
+        pending=true;
+        note=to.optInt("id")==0?"Moving "+name(from)+"…":"Swapping "+name(from)+" and "+name(to)+"…";
+        render(false);
+        try {
+            mover.move(request,message->{
+                if(Looper.myLooper()==Looper.getMainLooper())finish(requestId,message);
+                else post(()->finish(requestId,message));
+            });
+        }catch(RuntimeException ex){
+            finish(requestId,"Could not confirm the move. Check EQ.");
+        }
+    }
+
+    private void finish(int requestId,String message) {
+        if(!pending||ticket!=requestId)return;
+        pending=false;source=-1;
+        note=message==null||message.isEmpty()?"Check EQ for the move result.":message;
+        render(false);
+        refresh.run();
+    }
+
     /** Update only for a changed snapshot. Never carry an item selection across characters or moves. */
     void update(JSONObject data) {
         if(data!=null&&!profile.equals(data.optString("profile")))data=null;
         String who=data!=null?data.optString("character"):"";
         JSONArray rows=data!=null&&!who.isEmpty()?data.optJSONArray("inventory"):null;
         String next=rows==null?"":data.optString("inventory_key");
-        if(!next.isEmpty()&&character.equals(who)&&next.equals(revision)) {
+        String session=rows==null?"":data.optString("move_session");
+        String detail=rows==null?"":data.optString("move_detail");
+        boolean enabled=rows!=null&&data.optBoolean("move_supported");
+        boolean sameSession=session.equals(moveSession)&&supported==enabled&&detail.equals(moveDetail);
+        if(!next.isEmpty()&&character.equals(who)&&next.equals(revision)&&sameSession) {
             heading.setText(summary());
             return;
         }
         JSONObject oldBag=items.get(bag),oldChoice=items.get(selection);
         boolean reset=!who.equals(character)||rows==null;
+        if(reset||!sameSession||next.isEmpty())resetMove();
+        else if(moving&&!pending&&source>=0){
+            source=-1;
+            note="Inventory changed. Select the item again.";
+        }
+        moveSession=session;moveDetail=detail;supported=enabled;
         if(reset){
             bag=selection=-1;page=Page.CARRIED;query="";editing=false;
         }
@@ -177,10 +286,13 @@ final class CompanionBagsView extends LinearLayout {
     }
 
     private void go(Page next) {
+        note="";
         bag=selection=-1;page=next;editing=next==Page.FIND;render(true);
     }
     private void select(JSONObject item) {
         if(container(item)){
+            if(page==Page.PACKS)page=Page.CARRIED;
+            note="";
             bag=slot(item);selection=-1;render(true);return;
         }
         selection=selection==slot(item)?-1:slot(item);
@@ -226,7 +338,7 @@ final class CompanionBagsView extends LinearLayout {
     }
     private void showDetail() {
         JSONObject item=choice();
-        boolean show=item!=null&&!editing;
+        boolean show=item!=null&&!editing&&!moving;
         detail.setVisibility(show?VISIBLE:GONE);
         launch.setTag(show?item:null);
         if(!show)return;
@@ -240,6 +352,14 @@ final class CompanionBagsView extends LinearLayout {
 
     private String summary(){
         if(!error.isEmpty())return character.isEmpty()?"Inventory":character;
+        if(!note.isEmpty())return note;
+        if(moving){
+            if(page==Page.PACKS)return "Open a bag to choose a slot.";
+            JSONObject item=items.get(source);
+            if(item==null)return "Tap an item to move its full stack.";
+            int n=item.optInt("count",1);
+            return "Tap a slot to move or swap  ·  "+name(item)+(n>1?" ×"+n:"");
+        }
         int count=0;
         for(JSONObject row:shown)if(row!=null)count++;
         String label=bag>=0?"Bag":page==Page.EQUIPPED?"Equipped":page==Page.FIND?"Matches":"Carried";
@@ -247,6 +367,7 @@ final class CompanionBagsView extends LinearLayout {
         return character+"   ·   Saved   ·   "+label+" "+amount;
     }
     private void render(boolean resetScroll) {
+        gridVersion++;
         if(editing&&error.isEmpty()){
             if(keyboard.getVisibility()!=VISIBLE||keyboard.getChildCount()==0)buildKeyboard();
             nav.setVisibility(GONE);heading.setVisibility(GONE);list.setVisibility(GONE);
@@ -256,7 +377,7 @@ final class CompanionBagsView extends LinearLayout {
         nav.setVisibility(VISIBLE);heading.setVisibility(VISIBLE);list.setVisibility(VISIBLE);
         nav.removeAllViews();
         if(bag>=0){
-            key(nav,"‹ Back","Leave bag",.9f,()->{bag=selection=-1;render(true);});
+            key(nav,"‹ Back","Leave bag",.9f,()->{note="";bag=selection=-1;render(true);});
             TextView bagName=ellipsis(true,16);bagName.setText(name(items.get(bag)));bagName.setGravity(Gravity.CENTER);
             nav.addView(bagName,new LayoutParams(0,-1,2.1f));
         }else{
@@ -265,9 +386,19 @@ final class CompanionBagsView extends LinearLayout {
             key(nav,page==Page.FIND&&!query.isEmpty()?query:"Find","Find items",.9f,()->go(Page.FIND))
                     .setSelected(page==Page.FIND);
         }
-        key(nav,"Refresh","Refresh saved inventory",1,()->{
-            heading.setText("Checking saved inventory…");refresh.run();
-        });
+        if(moving){
+            key(nav,"Open bag","Open a bag without moving it",1.1f,()->go(Page.PACKS))
+                    .setSelected(page==Page.PACKS);
+        }else{
+            key(nav,"Refresh","Refresh saved inventory",1,()->{
+                note="";heading.setText("Checking saved inventory…");refresh.run();
+            });
+        }
+        if(mover!=null&&supported){
+            key(nav,moving?"Done":"Move",moving?"Exit move mode":"Move items",.9f,this::toggleMove)
+                    .setSelected(moving);
+        }
+        if(pending)for(int i=0;i<nav.getChildCount();i++)nav.getChildAt(i).setEnabled(false);
         shown.clear();
         if(error.isEmpty()){
             if(bag>=0||page==Page.CARRIED){
@@ -278,15 +409,21 @@ final class CompanionBagsView extends LinearLayout {
                             "bag".equals(item.optString("kind"))&&item.optInt("parent",-1)==bag;
                     if(include&&index(item)<size)shown.set(index(item),item);
                 }
+                if(moving)for(int i=0;i<size;i++)if(shown.get(i)==null)
+                    shown.set(i,slots.empty(bag,i));
+            }else if(page==Page.EQUIPPED&&moving){
+                slots.equipment(shown,items);
             }else{
                 for(JSONObject item:items.values()){
-                    if(page==Page.FIND?matches(item):"equipped".equals(item.optString("kind")))shown.add(item);
+                    if(page==Page.FIND?matches(item):page==Page.PACKS?container(item):
+                            "equipped".equals(item.optString("kind")))shown.add(item);
                 }
                 shown.sort(Comparator.comparingInt(CompanionBagsView::slot));
             }
         }
         heading.setText(summary());
-        empty.setText(!error.isEmpty()?error:page==Page.FIND?"No matching items. Tap Find to edit.":"Nothing equipped.");
+        empty.setText(!error.isEmpty()?error:page==Page.FIND?"No matching items. Tap Find to edit.":
+                page==Page.PACKS?"No bags carried.":"Nothing equipped.");
         empty.setVisibility(shown.isEmpty()?VISIBLE:GONE);
         showDetail();
         adapter.notifyDataSetChanged();
@@ -325,7 +462,10 @@ final class CompanionBagsView extends LinearLayout {
         @Override public Object getItem(int position){return shown.get(position);}
         @Override public long getItemId(int position){return position;}
         @Override public boolean areAllItemsEnabled(){return false;}
-        @Override public boolean isEnabled(int position){return shown.get(position)!=null;}
+        @Override public boolean isEnabled(int position){
+            JSONObject item=shown.get(position);
+            return !pending&&item!=null&&(item.optInt("id")>0||moving&&source>=0);
+        }
         @Override public View getView(int position,View reuse,ViewGroup parent){
             Tile tile=reuse instanceof Tile?(Tile)reuse:new Tile();
             tile.bind(shown.get(position),position);
@@ -334,6 +474,7 @@ final class CompanionBagsView extends LinearLayout {
     }
 
     private final class Tile extends FrameLayout {
+        int version;
         final TextView caption,initial,number,badge;
         final ImageView icon;
         Tile(){
@@ -362,16 +503,23 @@ final class CompanionBagsView extends LinearLayout {
             anchor.topMargin=dp(21);addView(badge,anchor);
         }
         void bind(JSONObject item,int position){
+            version=gridVersion;
             setTag(item);
-            boolean numbered=bag>=0||page==Page.CARRIED;
-            number.setText(numbered?Integer.toString(position+1):"");
+            boolean numbered=bag>=0||page==Page.CARRIED||page==Page.PACKS;
+            boolean selectedSource=moving&&item!=null&&source==slot(item);
+            number.setText(selectedSource?"✓":numbered?Integer.toString((page==Page.PACKS?index(item):position)+1):"");
+            number.setTextColor(selectedSource?0xffffd477:skin.muted);
             if(icons!=null)icons.clear(icon);
             icon.setVisibility(INVISIBLE);
-            setAlpha(item==null?.38f:1f);
-            caption.setTextColor(skin.ink);setForeground(null);
-            if(item==null){
-                caption.setText("Empty");initial.setText("·");badge.setVisibility(GONE);
-                setContentDescription("Empty slot "+(position+1));setActivated(false);return;
+            boolean vacant=item==null||item.optInt("id")==0;
+            boolean available=vacant&&moving&&source>=0&&!pending;
+            setAlpha(vacant&&!available?.38f:1f);
+            caption.setTextColor(skin.ink);setForeground(null);setSelected(false);
+            if(vacant){
+                String label=page==Page.EQUIPPED&&item!=null?location(item):"Empty";
+                caption.setText(label);initial.setText(available?"+":"·");badge.setVisibility(GONE);
+                setContentDescription("Empty slot "+(position+1)+(item==null?"":", "+location(item)));
+                setActivated(false);return;
             }
             String name=name(item);
             caption.setText(name);
@@ -380,15 +528,25 @@ final class CompanionBagsView extends LinearLayout {
             String mark=container(item)?used.getOrDefault(slot(item),0)+"/"+item.optInt("bag_slots"):
                     item.optInt("count")>1?"×"+item.optInt("count"):item.optBoolean("clickable",item.optInt("click_effect")>0)?"Use":"";
             badge.setText(mark);badge.setVisibility(mark.isEmpty()?GONE:VISIBLE);
-            setContentDescription(name+", "+location(item)+(mark.isEmpty()?"":", "+mark));
-            boolean chosen=selection==slot(item);
+            setContentDescription(name+", "+location(item)+(mark.isEmpty()?"":", "+mark)
+                    +(selectedSource?", selected for move":""));
+            boolean chosen=(moving?source:selection)==slot(item);
+            setSelected(chosen);
             setActivated(chosen);
             caption.setTextColor(chosen?0xffffd477:skin.ink);
             setForeground(chosen?new ColorDrawable(0x22ffe1a2):null);
         }
     }
 
+    @Override protected void onVisibilityChanged(View changedView,int visibility){
+        super.onVisibilityChanged(changedView,visibility);
+        if(changedView==this&&visibility!=VISIBLE&&moving){
+            resetMove();render(false);
+        }
+    }
+
     @Override protected void onDetachedFromWindow(){
+        resetMove();
         if(icons!=null)icons.close();
         super.onDetachedFromWindow();
     }

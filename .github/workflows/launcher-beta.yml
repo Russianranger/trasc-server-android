@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/companion-tools-091]
+    branches: [feature/companion-move-092]
 permissions:
   contents: read
 concurrency:
@@ -99,11 +99,11 @@ jobs:
         run: |
           gradle --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.9.1-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.9.2-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='100' versionName='0.9.1-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='101' versionName='0.9.2-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -168,7 +168,7 @@ jobs:
           timeout 155 adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
           grep -F 'PASS launcher stick and WebView focus, secondary display and companion controls' focus.log
           mkdir -p "$RUNNER_TEMP/companion-preview"
-          for page in classic dark keys map bags spells; do
+          for page in classic dark keys map bags spells move; do
             adb exec-out run-as io.github.russianranger.trasc.release cat "cache/companion-$page.png" > "$RUNNER_TEMP/companion-preview/$page.png"
             test -s "$RUNNER_TEMP/companion-preview/$page.png"
           done
@@ -177,3 +177,57 @@ jobs:
           name: companion-preview
           path: ${{ runner.temp }}/companion-preview/
           retention-days: 4
+  zone-custom:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Russianranger/Triptych-Triumvirate
+          ref: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
+          path: triptych
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Release-NMS-Server/
+            !/Release-NMS-Server/database/
+            !/Release-NMS-Server/bin/
+      - name: Compile the zone inventory handler in the Custom ARM64 runtime
+        run: |
+          set -euo pipefail
+          url=https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1
+          curl -fsSL --retry 3 "$url/runtime-manifest.json" -o manifest.json
+          curl -fsSL --retry 3 "$url/runtime-arm64.tar.gz" -o runtime.tar.gz
+          python3 - <<'PY'
+          import json, hashlib
+          m = json.load(open('manifest.json'))
+          with open('runtime.tar.gz', 'rb') as f:
+              assert m['architecture']=='arm64' and hashlib.file_digest(f,'sha256').hexdigest()==m['sha256']
+          PY
+          docker import runtime.tar.gz trasc-runtime:1
+          docker run --rm -v "$PWD/triptych/Release-NMS-Server:/source" -v "$PWD/backend:/backend:ro" trasc-runtime:1 /bin/bash -ec '
+            python3 /backend/server_ferry.py /source
+            python3 /backend/modern_bot_bridge.py --source /source --profile custom --apply
+            python3 /backend/inventory_bridge.py /source custom
+            cmake -S /source -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DEQEMU_BUILD_LOGIN=ON -DEQEMU_BUILD_SERVER=ON -DEQEMU_BUILD_CLIENT_FILES=ON -DEQEMU_PREFER_LUA=ON -DLUA_INCLUDE_DIR=/usr/include/lua5.1 -DLUA_LIBRARY=/usr/lib/aarch64-linux-gnu/liblua5.1.so
+            ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o
+          '
+  zone-traditional:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Russianranger/Server
+          ref: 4aceae18b94ffaafc08e2b17bc41cd72c77f795d
+          path: traditional-source
+      - name: Compile the Traditional zone inventory handler on ARM64
+        run: |
+          git -C traditional-source submodule update --init --depth 1 submodules/websocketpp
+          docker run --rm -v "$PWD/traditional-source:/source" -v "$PWD/backend:/backend:ro" debian:bookworm-slim bash -ec '
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates curl git pkg-config cmake ninja-build build-essential libperl-dev python3 uuid-dev file time libboost-dev libcereal-dev rapidjson-dev libfmt-dev libglm-dev libluajit-5.1-dev librecast-dev libuv1-dev libmariadb-dev libssl-dev libsodium-dev zlib1g-dev
+            PYTHONPATH=/backend python3 -c "import traditional_build as b,subprocess,pathlib; root=pathlib.Path(\"/source\"); b._apply_patches(root); subprocess.run([\"cmake\",\"-S\",root,\"-B\",\"/build\",\"-G\",\"Ninja\",*b.BUILD_OPTIONS,\"-DTRASC_WEBSOCKETPP_INCLUDE_DIR=/source/submodules/websocketpp\"],check=True)"
+            ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o
+          '

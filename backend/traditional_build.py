@@ -18,6 +18,7 @@ import sys
 import tarfile
 import time
 import urllib.request
+import inventory_bridge
 import modern_bot_bridge
 import source_updates
 
@@ -105,6 +106,7 @@ SOURCE_HASHES.update({
     'libs/perlbind/CMakeLists.txt': 'aba3ea21f15f76bdd58b0c348490d20ad25e680c89aea0b63c9678fb385f8680',
 })
 SOURCE_HASHES.update(modern_bot_bridge.GUARDS['traditional'])
+SOURCE_HASHES.update(inventory_bridge.GUARDS['traditional'])
 
 # Exact, context-bound edits qualified by the native Bookworm trial.
 SOURCE_PATCHES = {'CMakeLists.txt': [['et(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/" ${CMAKE_MODULE_PATH})\n'
@@ -968,6 +970,7 @@ def _recipe_identity():
     helper = Path(__file__).with_name('traditional_verify.py')
     return _digest({'recipe': RECIPE, 'adapter': _sha(Path(__file__)), 'verifier': _sha(helper),
                     'websocket': WEBSOCKET_TREE_SHA256,
+                    'inventory_bridge': inventory_bridge.metadata('traditional'),
                     'bot_creation_bridge': modern_bot_bridge.metadata('traditional')})
 
 
@@ -1087,6 +1090,7 @@ def _patch_outputs(root):
             text = text.replace(before, after, 1)
         outputs[name] = text
     outputs.update({name: data.decode('utf-8') for name, data in modern_bot_bridge.output_files(root, 'traditional').items()})
+    outputs.update({name: data.decode('utf-8') for name, data in inventory_bridge.output_files(root, 'traditional').items()})
     return outputs
 
 
@@ -1648,6 +1652,7 @@ def build(engine, args):
                      'build_identity': build_identity, 'runtime_identity': runtime['identity'], 'built': time.time(),
                      'verification_sha256': _digest(report), 'compile_only': True,
                      'bot_creation_bridge': modern_bot_bridge.metadata('traditional'),
+                     'inventory_bridge': inventory_bridge.metadata('traditional'),
                      'zone_sha256': _sha(stage / 'zone')})
         engine.check_cancel()
         _promote_stage(engine, stage)

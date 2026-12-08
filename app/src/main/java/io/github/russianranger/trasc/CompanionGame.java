@@ -20,6 +20,10 @@ abstract class CompanionGame extends CompanionControl {
         this.profile = profile;
     }
     @Override void after(int milliseconds, Runnable callback) { main.postDelayed(callback, milliseconds); }
+    /** Called only on the panel worker. Never simulate a sequence of inventory clicks. */
+    String move(org.json.JSONObject request) throws Exception {
+        return "Move is unavailable for this game.";
+    }
     abstract int width();
     abstract int height();
     abstract void capture(Bitmap image, Consumer<Boolean> callback);

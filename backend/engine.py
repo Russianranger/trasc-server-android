@@ -45,6 +45,8 @@ import matched_release
 import quest_sync
 import opcode_support
 import companion
+import companion_move
+import inventory_bridge
 import opcode_repair
 import update_checklist
 import setup_workflow
@@ -68,7 +70,7 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.9.1-beta'
+VERSION = '0.9.2-beta'
 DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -809,6 +811,9 @@ class Engine(ManagedContent):
             if (server / 'zone/trasc-bot-bridge.json').exists(): raise
             bot_creation_bridge_unavailable = str(error)
             self.log('Offline bot generation unavailable for this source: ' + str(error))
+        inventory_support = inventory_bridge.prepare(server, 'custom')
+        if not inventory_support:
+            self.log('Second-screen Move unavailable for this server source. Live EQ remains available.')
         # The adapters have just independently verified their managed patches.
         # Record them so a future source delta can distinguish them from edits.
         source_updates.remember_patch_outputs(self, before_patches)
@@ -861,6 +866,7 @@ class Engine(ManagedContent):
             atomic_json(stage / 'build-info.json', {'source': source_info, 'built': time.time(), 'app': VERSION,
                 'client_compatibility': self.client_compatibility_record(),
                 'ferry_support': ferry_support, 'bot_creation_bridge': bot_creation_bridge,
+                'inventory_bridge': inventory_support,
                 'bot_creation_bridge_unavailable': bot_creation_bridge_unavailable,
                 'binaries': hashes, 'source_tree_sha256': source_tree,
                 'runtime_identity': runtime_identity, 'cache_identity': compatibility,
@@ -1002,8 +1008,9 @@ class Engine(ManagedContent):
     def launch(self, name, *args):
         runtime = self.work / 'server'
         rotate(self.work/'logs'/(name+'.log'))
+        env = companion_move.launch_environment(self, inventory_bridge.deployed) if name == 'eqlaunch' else None
         with open(self.work / 'logs' / (name + '.log'), 'ab') as out:
-            p = subprocess.Popen([str(runtime / 'bin' / name), *args], cwd=runtime, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
+            p = subprocess.Popen([str(runtime / 'bin' / name), *args], env=env, cwd=runtime, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True)
         self.processes[name] = p
         return p
 
@@ -1100,6 +1107,8 @@ class Engine(ManagedContent):
                         os.killpg(p.pid, signal.SIGKILL)
                         p.wait()
             self.processes.clear()
+            if not incomplete:
+                companion_move.shutdown(self)
             self.log('Server shutdown completed; errors=' + str(incomplete))
             return {'message': 'Server stopped. Database remains available for editing and backup.', 'clean_shutdown': not incomplete, 'shutdown_errors': incomplete}
         finally: self.stopping = False
@@ -1420,6 +1429,8 @@ class Engine(ManagedContent):
             result = custom_deployment.recover(self)
             self.custom_deployment_recovery_error = ''
             return dict(result, profile=self.profile, message='Custom content recovery completed; scan again before making further changes.')
+        if op == 'companion_move':
+            return self.companion.move(self, args)
         if op == 'companion_status':
             return self.companion.status(self, args)
         if op == 'opcode_scan':
@@ -1534,7 +1545,7 @@ def serve(work, port, token, profile='custom'):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','companion_status','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:

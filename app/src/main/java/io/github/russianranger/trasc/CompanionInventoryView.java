@@ -9,7 +9,7 @@ import org.json.JSONObject;
 import java.io.File;
 
 /** Saved inventory can be browsed without opening or moving any window in the game.
- *  Only the live surface is allowed to submit an item action or a quantity. */
+ *  Moves go through the local zone. The live surface retains ordinary EQ controls. */
 final class CompanionInventoryView extends LinearLayout {
     private final CompanionChrome skin;
     private final CompanionGame game;
@@ -124,6 +124,8 @@ final class CompanionInventoryView extends LinearLayout {
         if(!game.tap("KeyI"))message("Close the gear menu and return to EQ.");
         else message("Inventory toggled. Tap Focus, then a window to enlarge it.");
     }
+    void setMover(CompanionBagsView.Mover mover){ bags.setMover(mover); }
+
     private void locate(){
         removeCallbacks(tryFind);attempts=0;
         postDelayed(tryFind,90);

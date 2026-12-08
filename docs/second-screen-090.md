@@ -1,6 +1,6 @@
 # Second screen
 
-Second screen is optional and starts off for each world. Install 0.9.1 over the signed 0.9.0 or 0.8.2 beta and keep the existing app data. No server rebuild, new game installation or database import is needed.
+Second screen is optional and starts off for each world. Install 0.9.2 over your signed beta and keep the existing app data. Only the new Move control needs updated server binaries. The client, database, quests and artwork can stay in place.
 
 ## Set up the lower display
 
@@ -17,6 +17,15 @@ The launcher chooses an eligible secondary display and keeps controller focus on
 ## Bags and item actions
 
 **Inventory → Bags** shows the active character’s saved items, bag contents, stack counts and gear. Tap a pack to look inside. Use **Find** to search with the lower panel’s keyboard. Use the refresh control after a change. Data comes from the local server and may lag the game. The browser excludes bank, trade and cursor slots.
+
+### Move or swap whole stacks
+
+1. To enable moves for the first time, stop the game and local server. In **Manage → Updates & builds**, use **Build imported source**, then **Deploy successful build** when compilation finishes. Start the game normally. Use your existing source. An older staged build lacks this feature. If you only have a prebuilt installation, import the matching server source first. The supported source revisions are Triptych `8dd1cd0` and Traditional `4aceae1` with their reviewed inventory handlers. Other builds and TAKP keep the existing live controls.
+2. Open **Inventory → Bags → Move**. Tap an item, then an empty slot to move it or an occupied slot to swap the two items. Tap the selected source again to clear it. **Done** leaves Move mode.
+3. In Move mode, use **Open bag** to look inside a pack. Use **Back** to leave it and choose another pack. Tapping a pack tile selects the pack itself. You can also switch between Carried and Equipped. The corresponding windows can stay closed on the main display.
+4. Moves take the entire stack, even when swapping two stacks of the same item. No quantity prompt, splitting or merging occurs. The zone checks both slots, your cursor and the current game state. Use EQ for attunement, bank, trade or split-stack operations. If a result cannot be confirmed, check both slots in EQ before taking another action.
+
+### Live item controls
 
 **Show in EQ** opens the interactive view for a selected item. If the item is visible and TRASC can find a unique matching icon, it enlarges the area and briefly marks a possible match. Verify the item yourself. If its bag is closed, open it in EQ and tap **Locate** again. Duplicate or unavailable artwork may require manual focus. Image matching never clicks or moves an item.
 
@@ -44,4 +53,4 @@ Open **Hotkeys** and choose **Bar 1**, **Bar 2**, **Spells** or **Keys**. The fi
 
 ## Scope
 
-Live item actions, hotbars and the game map use the existing game image and pointer. No client injection or server rebuild is needed. The launcher never writes items, spell gems or class changes to the database. Background reads and frame capture are limited to the selected panel.
+Live item actions, hotbars and the game map use the existing game image and pointer. Move uses the running zone’s regular inventory handler, with a fresh check of both saved slots after the operation. The launcher never writes item, spell or class rows directly. Background reads and frame capture are limited to the selected panel.
