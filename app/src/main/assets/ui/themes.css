@@ -76,19 +76,19 @@ body[data-launcher-theme=monk][data-scene=bots]{--scene-image:url('theme-monk-me
 #theme .theme-setting label{color:var(--gold);font:600 17px/1.4 system-ui,sans-serif;margin:0}
 #theme #launcher-theme{min-height:48px;width:100%;max-width:360px;margin:0;font:16px/1.4 system-ui,sans-serif}
 #theme #launcher-theme-status{font:14px/1.5 system-ui,sans-serif;margin:0;color:var(--muted)}
-body[data-launcher-theme=default][data-profile=traditional][data-scene=theme]{--scene-image:url('classic-server.webp')}
+body[data-launcher-theme=default][data-profile=traditional]:is([data-scene=theme],[data-scene=second-screen]){--scene-image:url('classic-server.webp')}
 
 /* New navigation destinations keep the selected theme's own artwork. */
-body[data-launcher-theme=necromancer]:is([data-scene=play],[data-scene=theme]){--scene-image:url('theme-necromancer-crypt.webp')}
+body[data-launcher-theme=necromancer]:is([data-scene=play],[data-scene=theme],[data-scene=second-screen]){--scene-image:url('theme-necromancer-crypt.webp')}
 body[data-launcher-theme=necromancer][data-scene=appearance]{--scene-image:url('theme-necromancer-ritual.webp')}
-body[data-launcher-theme=monk]:is([data-scene=play],[data-scene=theme]){--scene-image:url('theme-monk-temple.webp')}
+body[data-launcher-theme=monk]:is([data-scene=play],[data-scene=theme],[data-scene=second-screen]){--scene-image:url('theme-monk-temple.webp')}
 body[data-launcher-theme=monk][data-scene=appearance]{--scene-image:url('theme-monk-combat.webp')}
 body[data-launcher-theme]:not([data-launcher-theme=default])[data-area=play] .readiness-hero{background-color:var(--theme-header);background-image:linear-gradient(90deg,var(--theme-header),var(--theme-card) 48%,transparent 100%),var(--scene-image);background-size:cover;background-position:center 44%}
 body[data-launcher-theme]:not([data-launcher-theme=default]) .navigation-tools{background:var(--theme-card);border-color:var(--line)}
 
 /* 1999: parchment lettering, bronze bevels and dark stone, like an old spellbook. */
 body[data-launcher-theme="1999"]{--bg:#14171c;--panel:#292720f5;--line:#a58e61;--text:#f3e9ce;--muted:#d1c2a1;--green:#c8d9aa;--gold:#e8c784;--red:#ffb5a0;--theme-card:#262720f5;--theme-card-edge:#38342bf5;--theme-surface:#171c25;--theme-header:#1b2028;--theme-button:#d7bd80;--theme-button-edge:#b79a60;--theme-button-text:#201a0e;--theme-secondary:#383d46;--theme-secondary-edge:#252b35;--theme-muted:#dcd0b2}
-body[data-launcher-theme="1999"]:is([data-scene=play],[data-scene=theme]),body[data-launcher-theme="1999"][data-scene=setup],body[data-launcher-theme="1999"][data-scene=server]{--scene-image:url('theme-1999-gates.webp')}
+body[data-launcher-theme="1999"]:is([data-scene=play],[data-scene=theme],[data-scene=second-screen]),body[data-launcher-theme="1999"][data-scene=setup],body[data-launcher-theme="1999"][data-scene=server]{--scene-image:url('theme-1999-gates.webp')}
 body[data-launcher-theme="1999"][data-scene=gameplay],body[data-launcher-theme="1999"][data-scene=appearance],body[data-launcher-theme="1999"][data-scene=client]{--scene-image:url('theme-1999-wilds.webp')}
 body[data-launcher-theme="1999"][data-scene=spire],body[data-launcher-theme="1999"][data-scene=database],body[data-launcher-theme="1999"][data-scene=bots],body[data-launcher-theme="1999"][data-scene=logs]{--scene-image:url('theme-1999-spellbook.webp')}
 body[data-launcher-theme="1999"][data-scene=build],body[data-launcher-theme="1999"][data-scene=files],body[data-launcher-theme="1999"][data-scene=fixes]{--scene-image:url('theme-1999-dragon.webp')}

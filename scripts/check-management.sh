@@ -58,6 +58,8 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     tests/java/io/github/russianranger/trasc/ClientProfilePolicyHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/ClientTransientPaths.java \
     tests/java/io/github/russianranger/trasc/ClientTransientPathsHostTest.java \
+    app/src/main/java/io/github/russianranger/trasc/CompanionMapProjection.java \
+    tests/java/io/github/russianranger/trasc/CompanionMapProjectionHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/ClientOverlayPosition.java \
     tests/java/io/github/russianranger/trasc/ClientOverlayPositionHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/RfbConnection.java \
@@ -96,6 +98,7 @@ java -cp "$classes" io.github.russianranger.trasc.ClientHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientProfilePolicyHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientTransientPathsHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientOverlayPositionHostTest
+java -cp "$classes" io.github.russianranger.trasc.CompanionMapProjectionHostTest
 java -cp "$classes" io.github.russianranger.trasc.ProotAccelerationHostTest
 if [[ $# -gt 0 ]]; then
     java -Xmx512m -cp "$classes" io.github.russianranger.trasc.RuntimeSessionHostTest "$1"

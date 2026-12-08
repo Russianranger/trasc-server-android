@@ -5,7 +5,7 @@ const launcherAreas={
  play:['play'],
  manage:['setup','server','build','files'],
  customize:['gameplay','spire','bots','appearance','database'],
- settings:['client','fixes','logs','theme']
+ settings:['client','second-screen','fixes','logs','theme']
 };
 const launcherAreaHistory={play:'play',manage:'setup',customize:'gameplay',settings:'client'};
 function launcherAreaForTab(name){return Object.keys(launcherAreas).find(area=>launcherAreas[area].includes(name))||'play';}
@@ -63,6 +63,7 @@ window.navigateLauncherArea=navigateLauncherArea;
 function renderImprovedUi(){
  if(typeof renderReadiness==='function')renderReadiness();
  if(typeof renderPreferences==='function')renderPreferences();
+ window.renderSecondScreenSettings?.();
  if(typeof window.renderLauncherHome==='function')window.renderLauncherHome();
 }
 document.querySelectorAll('.primary-nav [data-area]').forEach(button=>button.addEventListener('click',()=>navigateLauncherArea(button.dataset.area)));

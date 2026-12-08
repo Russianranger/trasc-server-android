@@ -15,6 +15,11 @@ import java.util.concurrent.*;
 /** The embedded Wine display. Android Back returns to management without killing the server. */
 public final class ClientActivity extends Activity {
     private ClientRuntime runtime;
+    private CompanionDisplay secondScreen;
+    private CompanionOptions secondOptions;
+    private Button secondButton;
+    private boolean secondDark;
+    private int secondStart;
     private ControllerManager controller;
     private ClientView display;
     private WorldProfiles.Lease profileLease;
@@ -49,6 +54,10 @@ public final class ClientActivity extends Activity {
             String phase=launch==null?runtime.status:launch.optString("phase").replace('_',' ');
             boolean alive=runtime.alive();if(!alive){phase="Client stopped · return to Client tab to launch again";display.input.setMouseLook(false);}
             updateLookControls();
+            if(secondScreen!=null) {
+                secondScreen.setRunning(alive && !failureShown);
+                if(menuOpen)updateSecondLabel();
+            }
             if(launch!=null&&launch.has("error"))phase=launch.optString("error");
             if(displayError!=null&&(launch==null||!launch.has("error")))phase=displayError;
             status.setText(phase+(launch!=null&&launch.optBoolean("native_loaded")?" · native dinput8 loaded":"")+
@@ -88,6 +97,23 @@ public final class ClientActivity extends Activity {
         addMenuButton("Return to Launcher",v->finish());
         addMenuButton("Keyboard",v->textDialog());
         addMenuButton("Controller mappings",v->controllerDialog());
+        String world=runtime.server.profiles.current();
+        secondOptions=new CompanionOptions(this,world);
+        secondScreen=new CompanionDisplay(this,context->new CompanionView(context,companionGame(),
+                secondOptions,profileWork,(chart,known)->{
+                    JSONObject args=new JSONObject().put("__profile",world).put("map",chart).put("map_key",known);
+                    JSONObject reply=runtime.server.request("companion_status",args,4500);
+                    return reply.optBoolean("ok")?reply.optJSONObject("result"):null;
+                },()->{
+                    if(!companionGame().ready())return false;
+                    sendGameCommand(GameCommand.chat("/loc"),"Location requested");
+                    return true;
+                }));
+        secondButton=addMenuButton("Second screen",v->secondOptions.show(this,secondScreen,()->{
+            applySecondScreen();
+            setMenuOpen(false);
+            Toast.makeText(this,"Second screen · "+secondScreen.status(),Toast.LENGTH_SHORT).show();
+        }));
         if(takpWorld){
             lookMenuButton=addMenuButton("Enable mouse look",v->{setMenuOpen(false);changeMouseLook(true);});lookMenuButton.setEnabled(false);
             CheckBox showLook=new CheckBox(this);showLook.setText("Show mouse look tile");showLook.setTextColor(Color.WHITE);showLook.setMinHeight(dp(48));showLook.setChecked(lookTileVisible);
@@ -198,7 +224,25 @@ public final class ClientActivity extends Activity {
         }else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
     private boolean gameInputActive(){return hasWindowFocus()&&!menuOpen&&!keyboardOpen&&!mappingsOpen&&!commandPending&&!failureShown&&!controlsDragging;}
+    private void updateSecondLabel() {
+        if(secondButton==null)return;
+        String title="Second screen · "+secondScreen.status();
+        if(!title.contentEquals(secondButton.getText()))secondButton.setText(title);
+    }
+    private void applySecondScreen() {
+        boolean enabled=secondOptions.enabled(),dark=secondOptions.dark();
+        int start=secondOptions.startPage();
+        boolean redraw=secondScreen.showing() && (dark!=secondDark||start!=secondStart);
+        secondDark=dark;secondStart=start;
+        secondScreen.setEnabled(enabled);
+        if(enabled&&redraw)secondScreen.rebuild();
+        updateSecondLabel();
+    }
     private void setMenuOpen(boolean open){
+        if(open){
+            if(companionInput!=null)companionInput.cancel();
+            updateSecondLabel();
+        }
         menuOpen=open;menuLayer.setVisibility(open?View.VISIBLE:View.GONE);
         gear.setContentDescription((open?"Close client controls":"Open client controls")+". Drag to move.");gear.setAlpha(open?1f:.78f);
         if(controller!=null)controller.capture(gameInputActive());
@@ -279,18 +323,58 @@ public final class ClientActivity extends Activity {
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){return gameInputActive()&&controller!=null&&controller.motion(event)||super.dispatchGenericMotionEvent(event);}
     @Override public void onBackPressed(){if(display.hasPointerCapture()){display.releasePointerCapture();setMenuOpen(true);return;}if(menuOpen)setMenuOpen(false);else super.onBackPressed();}
-    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&!keyboardOpen)immersive();if(!focus)cancelControlsGesture();if(controller!=null)controller.capture(gameInputActive());if(!focus&&display!=null){cancelCommand();}}
-    @Override protected void onPause(){cancelControlsGesture();cancelCommand();if(controller!=null)controller.capture(false);if(display!=null)display.input.releaseAll();super.onPause();}
-    @Override protected void onDestroy(){cancelCommand();handler.removeCallbacksAndMessages(null);if(layerBanner!=null)layerBanner.animate().cancel();if(controller!=null)controller.close();if(nativeDisplay!=null)nativeDisplay.close();if(display!=null)display.close();if(profileLease!=null){profileLease.close();profileLease=null;}super.onDestroy();}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&!keyboardOpen)immersive();if(!focus){cancelControlsGesture();if(companionInput!=null)companionInput.cancel();}if(controller!=null)controller.capture(gameInputActive());if(!focus&&display!=null){cancelCommand();}}
+    @Override protected void onResume(){
+        super.onResume();
+        if(secondScreen!=null) {
+            applySecondScreen();
+            secondScreen.setRunning(runtime.alive() && !failureShown);
+            secondScreen.resume();
+        }
+    }
+    @Override protected void onPause(){
+        if(secondScreen!=null)secondScreen.pause();
+        if(companionInput!=null)companionInput.cancel();
+        cancelControlsGesture();cancelCommand();if(controller!=null)controller.capture(false);if(display!=null)display.input.releaseAll();super.onPause();}
+    @Override protected void onDestroy(){
+        if(secondScreen!=null)secondScreen.close();
+        cancelCommand();handler.removeCallbacksAndMessages(null);if(layerBanner!=null)layerBanner.animate().cancel();if(controller!=null)controller.close();if(nativeDisplay!=null)nativeDisplay.close();if(display!=null)display.close();if(profileLease!=null){profileLease.close();profileLease=null;}super.onDestroy();}
+
+    private CompanionGame companionInput;
+    CompanionGame companionGame() {
+        if (companionInput == null) {
+            companionInput = new CompanionGame(runtime.server.profiles.current(), display.input) {
+                @Override boolean ready() {
+                    return gameInputActive() && !isFinishing() && !isDestroyed() && runtime.alive()
+                        && display.connection != null && !display.closed && displayError == null;
+                }
+                @Override int width() { return display.frameWidth; }
+                @Override int height() { return display.frameHeight; }
+                @Override void capture(Bitmap image, java.util.function.Consumer<Boolean> callback) {
+                    if (nativeActive) {
+                        copySurface(nativeDisplay, image, ok -> callback.accept(ok && nativeActive));
+                    } else {
+                        boolean copied;
+                        synchronized(display.pixelsLock) {
+                            copied = display.companionFrameReady && copyBitmap(display.bitmap, image);
+                        }
+                        callback.accept(copied);
+                    }
+                }
+            };
+        }
+        return companionInput;
+    }
 
     private final class ClientView extends View implements RfbConnection.Screen {
         private final Object pixelsLock=new Object();
         private Bitmap bitmap;
+        private volatile boolean companionFrameReady;
         private int[] copyBuffer=new int[0];
         private long measuredAt=System.nanoTime();
         private double displayRate;
         private String displayCost="";
-        private int frameWidth=800,frameHeight=600;
+        private volatile int frameWidth=800,frameHeight=600;
         private final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
         private final RectF bounds=new RectF();
         private final ExecutorService writer=Executors.newSingleThreadExecutor();
@@ -343,7 +427,7 @@ public final class ClientActivity extends Activity {
             finally {closeInput();try{if(socket!=null)socket.close();}catch(IOException ignored){}connection=null;}
         },"TRASC client display").start();}
         void failure(Exception error){if(closed)return;RuntimeManager.recordFailure(profileWork,"client_display",error);post(()->{displayError="Display disconnected: "+error.getMessage()+" · Return to Launcher to reconnect";if(!isDestroyed()){status.setText(displayError);setMenuOpen(true);}});}
-        @Override public void resize(int w,int h){frameWidth=w;frameHeight=h;synchronized(pixelsLock){if(!nativeActive)bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);}post(()->{input.size(w,h);arrangeSurface();});}
+        @Override public void resize(int w,int h){frameWidth=w;frameHeight=h;synchronized(pixelsLock){companionFrameReady=false;if(!nativeActive)bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);}post(()->{input.size(w,h);arrangeSurface();});}
         void arrangeSurface(){
             if(!nativeActive||nativeDisplay==null||getWidth()==0||getHeight()==0)return;
             float scale=Math.min((float)getWidth()/frameWidth,(float)getHeight()/frameHeight);
@@ -354,7 +438,7 @@ public final class ClientActivity extends Activity {
         @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);arrangeSurface();}
         @Override public void pixels(int x,int y,int w,int h,int[] colors){synchronized(pixelsLock){bitmap.setPixels(colors,0,w,x,y,w,h);}}
         @Override public void copy(int x,int y,int w,int h,int sx,int sy){synchronized(pixelsLock){if(copyBuffer.length<w*h)copyBuffer=new int[w*h];bitmap.getPixels(copyBuffer,0,w,sx,sy,w,h);bitmap.setPixels(copyBuffer,0,w,x,y,w,h);}}
-        @Override public void updated(){postInvalidateOnAnimation();}
+        @Override public void updated(){companionFrameReady=true;postInvalidateOnAnimation();}
         @Override protected void onDraw(Canvas canvas) {
             if(nativeActive)return;
             long started=System.nanoTime();

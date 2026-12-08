@@ -142,6 +142,25 @@ public final class MainActivity extends Activity {
         }
         void cancelPending(){if(pending!=null)resolve(pending,false);}
     }
+    // Read and save the same per-world settings used by the in-game gear menu.
+    // The bridge holds a lease on this profile, even with both runtimes stopped.
+    private JSONObject secondScreenSettings(String profile,JSONObject args)throws Exception {
+        CompanionOptions options=new CompanionOptions(this,profile);
+        String key=options.prefix;
+        java.util.List<String> views=Arrays.asList(CompanionOptions.PAGES);
+        if(args.has("enabled")||args.has("dark")||args.has("start")){
+            if(!(args.opt("enabled") instanceof Boolean)||!(args.opt("dark") instanceof Boolean)||
+                    !("last".equals(args.opt("start"))||views.contains(args.opt("start"))))
+                throw new IOException("Choose a valid second screen style and starting view.");
+            if(!options.store.edit().putBoolean(key+"enabled",args.getBoolean("enabled"))
+                    .putBoolean(key+"dark",args.getBoolean("dark")).putString(key+"start",args.getString("start")).commit())
+                throw new IOException("Could not save the second screen settings.");
+        }
+        String start=options.read("start","last");
+        return new JSONObject().put("profile",profile).put("enabled",options.enabled())
+            .put("dark",options.dark()).put("start",views.contains(start)?start:"last");
+    }
+
     private boolean compatibilityWarningsEnabled(String profile){return getSharedPreferences("client-compatibility-warnings",MODE_PRIVATE).getBoolean(profile+".enabled",true);}
     private void compatibilityWarningsEnabled(String profile,boolean enabled){getSharedPreferences("client-compatibility-warnings",MODE_PRIVATE).edit().putBoolean(profile+".enabled",enabled).apply();}
     private boolean clientReviewAllowed(String profile){return activityResumed&&!isFinishing()&&!isDestroyed()&&web!=null&&profile.equals(runtime.profiles.current());}
@@ -356,6 +375,7 @@ public final class MainActivity extends Activity {
                             profileUi(id,profile,()->{openMicrosoftLicense(args.getString("url"));return new JSONObject();});return;
                         case "client_directx_online": service();result=clientRuntime.installDirectX(null);break;
                         case "client_runtime_online": service();result=clientRuntime.installOnline();break;
+                        case "client_second_screen": result=secondScreenSettings(profile,args);break;
                         case "client_compatibility_warnings":
                             if(args.has("enabled")) {
                                 if(!(args.get("enabled") instanceof Boolean))throw new IOException("Compatibility warnings setting must be true or false");

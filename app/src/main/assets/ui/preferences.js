@@ -59,6 +59,8 @@
  client.prepend(searchCard);
 
  const aliases={
+  'second-enabled':'second screen dual display companion Thor lower bottom inventory class icon map hotkey bar',
+  'second-start':'second screen default starting view',
   'client-resolution':'resolution size screen display',
   'client-renderer':'graphics GPU FPS frame rate performance turnip virgl software',
   'client-display-fps':'FPS frame rate display updates refresh',
@@ -99,7 +101,7 @@
   return el.getAttribute('aria-label')||el.querySelector(':scope > summary, :scope > h3')?.textContent.trim()||(el.matches('button')?el.textContent.trim():'');
  }
  function locationFor(el){
-  const section=el.closest('.tab'),area={setup:'Manage · Setup',server:'Manage · Server',build:'Manage · Updates & builds',files:'Manage · Files',database:'Customize · Database',gameplay:'Customize · Rules',bots:'Customize · Companions',spire:'Customize · Content editor',appearance:'Customize · Appearance',fixes:'Settings · Troubleshooting',logs:'Settings · Logs',client:'Settings · Client',theme:'Settings · Launcher theme',play:'Play'}[section?.id]||'Launcher';
+  const section=el.closest('.tab'),area={setup:'Manage · Setup',server:'Manage · Server',build:'Manage · Updates & builds',files:'Manage · Files',database:'Customize · Database',gameplay:'Customize · Rules',bots:'Customize · Companions',spire:'Customize · Content editor',appearance:'Customize · Appearance',fixes:'Settings · Troubleshooting',logs:'Settings · Logs',client:'Settings · Client','second-screen':'Settings · Second screen',theme:'Settings · Launcher theme',play:'Play'}[section?.id]||'Launcher';
   const group=el.closest('#preferences-recommended,#preferences-experiments');
   return area+(group?' · '+group.querySelector('summary').textContent:'');
  }

@@ -26,6 +26,7 @@ async function job(operation,args={}){
  for(;;){await new Promise(r=>setTimeout(r,1400));const state=await api('state');render(state);const item=state.jobs.find(x=>x.id===j.id);if(!item)throw new Error('Operation status was lost. Check logs.');if(['error','cancelled'].includes(item.status))throw new Error(item.error||'Operation cancelled.');if(item.status==='done'){const result=item.result||{};notice(operation==='start'?'Server started. Verify zone readiness in server logs.':result.message||'Operation completed.');return result;}}
 }
 const tabStories={
+ 'second-screen':['Second screen','Keep your map, inventory, class icon or hotkeys on a separate display during play.'],
  theme:['Launcher appearance','Choose the artwork and colors for all three worlds. Your in-game interface stays the same.'],
  play:['Your next adventure.','Check your world, finish setup and return to the game.'],
  appearance:['Make it your world.','Choose player models and the look of your game interface.'],

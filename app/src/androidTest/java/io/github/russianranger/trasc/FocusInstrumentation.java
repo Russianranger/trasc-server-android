@@ -83,7 +83,20 @@ public final class FocusInstrumentation extends Instrumentation {
             step(-1,"setup-mode-existing");
             js("document.getElementById('setup-opcodes').click()");
             await("document.getElementById('opcode-panel')?.open && document.getElementById('opcode-scan')?.offsetWidth");
-            result.putString("stream","PASS launcher stick and WebView focus, opened Opcode files");
+            js("tab('second-screen')");
+            await("!$('second-enabled').disabled && $('second-enabled').getAttribute('aria-checked')==='false'");
+            js("$('second-enabled').click();$('second-dark').click();$('second-start').value='inventory';$('second-start').dispatchEvent(new Event('change'))");
+            await("$('second-status').textContent.startsWith('Saved.') && $('second-start').value==='inventory'");
+            js("tab('theme');tab('second-screen')");
+            await("!$('second-enabled').disabled && $('second-start').value==='inventory' && $('second-dark').getAttribute('aria-pressed')==='true'");
+            js("$('second-enabled').click();$('second-stone').click();$('second-start').value='last';$('second-start').dispatchEvent(new Event('change'))");
+            await("$('second-status').textContent.startsWith('Saved.') && !$('second-enabled').disabled && $('second-enabled').getAttribute('aria-checked')==='false'");
+            CompanionDisplayTest.run(this,activity);
+            CompanionMapViewTest.run(this,activity);
+            CompanionEmblemTest.run(this,activity);
+            CompanionMirrorInstrumentation.check(this,activity);
+            CompanionPanelTest.run(this,activity);
+            result.putString("stream","PASS launcher stick and WebView focus, secondary display and companion controls");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){
             result.putString("stream",android.util.Log.getStackTraceString(error));

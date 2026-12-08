@@ -44,6 +44,7 @@ import gameplay_rules
 import matched_release
 import quest_sync
 import opcode_support
+import companion
 import opcode_repair
 import update_checklist
 import setup_workflow
@@ -67,7 +68,7 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.8.2-beta'
+VERSION = '0.9.0-beta'
 DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -217,6 +218,7 @@ class Engine(ManagedContent):
         self.config.setdefault('root_password', secrets.token_hex(20))
         self.save()
         self.processes = {}
+        self.companion = companion.Companion()
         self.process_lock = threading.RLock()
         self.db = None
         self.queue = queue.Queue()
@@ -1418,6 +1420,8 @@ class Engine(ManagedContent):
             result = custom_deployment.recover(self)
             self.custom_deployment_recovery_error = ''
             return dict(result, profile=self.profile, message='Custom content recovery completed; scan again before making further changes.')
+        if op == 'companion_status':
+            return self.companion.status(self, args)
         if op == 'opcode_scan':
             return opcode_support.scan(self, args)
         if op in ('opcode_apply', 'opcode_restore'):
@@ -1530,7 +1534,7 @@ def serve(work, port, token, profile='custom'):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','companion_status','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:

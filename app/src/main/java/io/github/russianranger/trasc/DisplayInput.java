@@ -58,6 +58,10 @@ final class DisplayInput {
         }
     }
     private int mask(){int mask=0;for(int button:buttons.values())mask|=button;return mask;}
+    boolean anotherPointerHeld(String source){
+        for(String owner:buttons.keySet())if(!owner.equals(source))return true;
+        return false;
+    }
     boolean mouseLookEnabled(){return buttons.containsKey(LOOK_SOURCE);}
     void toggleMouseLook(){setMouseLook(!mouseLookEnabled());}
     void setMouseLook(boolean enabled){
