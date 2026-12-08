@@ -128,18 +128,30 @@ jobs:
           gradle-version: '8.11.1'
       # This clean checkout has no ARM64 runtime payload. Exercise only the
       # launcher, input dispatcher and actual Android WebView on x86_64.
-      - name: Run the launcher on Android 13
+      - name: Prepare the Android 13 system image
+        timeout-minutes: 6
         run: |
-          set -euo pipefail
           sudo chown "$(id -un)" /dev/kvm
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'emulator' 'system-images;android-33;google_apis;x86_64'
           echo no | avdmanager create avd -n focus -k 'system-images;android-33;google_apis;x86_64' --force
-          "$ANDROID_HOME/emulator/emulator" -avd focus -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > emulator.log 2>&1 &
-          trap 'tail -45 emulator.log; adb logcat -d -t 100 || true; adb emu kill || true' EXIT
-          gradle --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
-          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+      - name: Build the test launcher and instrumentation
+        timeout-minutes: 6
+        run: gradle --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
+      - name: Check left-stick focus in the Android WebView
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd focus -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
+          emulator_pid=$!
+          trap 'tail -45 emulator.log; timeout 8 adb logcat -d -t 100 || true; timeout 8 adb emu kill || true' EXIT
+          until timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
+            kill -0 "$emulator_pid" || exit 1
+            if (( SECONDS > 200 )); then echo "Emulator boot timed out"; exit 1; fi
+            sleep 2
+          done
           adb shell input keyevent 82
-          adb install -g app/build/outputs/apk/debug/app-debug.apk
-          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
+          timeout 40 adb install -g app/build/outputs/apk/debug/app-debug.apk
+          timeout 40 adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          timeout 100 adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
           grep -F 'PASS launcher stick and WebView focus' focus.log
