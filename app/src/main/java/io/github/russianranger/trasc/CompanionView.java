@@ -1,11 +1,8 @@
 package io.github.russianranger.trasc;
 
 import android.content.Context;
-import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.TextUtils;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
@@ -17,7 +14,7 @@ import java.util.concurrent.Executors;
 /** Touch panel on the presentation display. No synthetic character or offline inventory. */
 final class CompanionView extends FrameLayout {
     interface Data {
-        JSONObject read(boolean map,String knownMap) throws Exception;
+        JSONObject read(String panel,String knownMap) throws Exception;
     }
     interface Locate { boolean request(); }
     private final CompanionOptions options;
@@ -33,11 +30,13 @@ final class CompanionView extends FrameLayout {
     private final Runnable clearNotice=()->hideNotice();
     private final Runnable refresh=this::read;
     private ExecutorService worker;
-    private int page=-1,generation;
+    private int page=-1;
+    private volatile int generation;
     private boolean liveMap;
     private CompanionMapView map;
-    private CompanionEmblem emblem;
-    private TextView hero,subtitle;
+    private CompanionClassView classes;
+    private CompanionActionsView actions;
+    private CompanionInventoryView inventory;
     private CompanionMirror mirror;
 
     CompanionView(Context c,CompanionGame game,CompanionOptions options,File work,Data source,Locate locate) {
@@ -115,11 +114,21 @@ final class CompanionView extends FrameLayout {
         main.removeCallbacks(refresh);main.removeCallbacks(clearNotice);hideNotice();
         if(mirror!=null){mirror.cancel();mirror=null;}
         body.removeAllViews();
+        classes=null;actions=null;inventory=null;
         if(map!=null&&map.getParent() instanceof LinearLayout)((LinearLayout)map.getParent()).removeView(map);
         if(page==0&&!liveMap)showChart();
-        else if(page==1||liveMap)showMirror();
-        else if(page==2)showClass();
-        else showKeys();
+        else if(liveMap)showMirror();
+        else if(page==1){
+            inventory=new CompanionInventoryView(getContext(),game,options,skin,work,this::refreshPanel);
+            body.addView(inventory,new LayoutParams(-1,-1));
+        }else if(page==2){
+            classes=new CompanionClassView(getContext(),game,options,work,skin);
+            body.addView(classes,new LayoutParams(-1,-1));
+        }else{
+            actions=new CompanionActionsView(getContext(),game,options,skin,work);
+            actions.setPageChanged(this::refreshPanel);
+            body.addView(actions,new LayoutParams(-1,-1));
+        }
         if(worker!=null&&needsData())main.post(refresh);
     }
     private void showChart(){
@@ -136,114 +145,46 @@ final class CompanionView extends FrameLayout {
     }
     private void showMirror(){
         LinearLayout l=column();body.addView(l,new LayoutParams(-1,-1));
-        mirror=new CompanionMirror(getContext(),game,liveMap?"map":"inventory");
+        mirror=new CompanionMirror(getContext(),game,"map");
         l.addView(mirror,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout row=footer(l);
-        if(liveMap){
-            action(row,"Chart","Return to the zone chart",1.3f,()->{liveMap=false;showPage();});
-            action(row,"Map · M","Send the M key to the game",1.5f,()->send("KeyM"));
-        }else{
-            action(row,"Bags · I","Toggle the EQ inventory with I",1.47f,()->send("KeyI"));
-            TextView use=action(row,"Use","Right-click the next item",1,()->{
-                if(!mirror.hasFrame()||!game.canPoint()){flash("Return to the game and turn off mouse look.");return;}
-                mirror.toggleRightClick();
-            });
-            mirror.setRightClickListener(()->{
-                boolean armed=mirror!=null&&mirror.rightClickArmed();
-                use.setSelected(armed);use.setText(armed?"Use ✓":"Use");
-            });
-            action(row,"Stone","Frame the default 1280 × 720 StoneUI inventory",1.12f,()->{
-                if(!mirror.focusInventory())flash("For the StoneUI crop use 1280 × 720, or pinch and pan with two fingers.");
-            });
-        }
+        action(row,"Chart","Return to the zone chart",1.3f,()->{liveMap=false;showPage();});
+        action(row,"Map · M","Send the M key to the game",1.5f,()->send("KeyM"));
         action(row,"−","Zoom out",.78f,()->mirror.zoomOut());
         action(row,"Fit","Show the entire game",.81f,()->mirror.resetZoom());
         action(row,"+","Zoom in",.78f,()->mirror.zoomIn());
-        TextView help=skin.label(liveMap?"M toggles the game map  ·  Pinch to zoom":
-                "Tap or drag items  ·  Hold to use  ·  Pinch to zoom",12,false);
-        help.setSingleLine();help.setAutoSizeTextTypeUniformWithConfiguration(8,13,1,TypedValue.COMPLEX_UNIT_DIP);
-        l.addView(help,new LinearLayout.LayoutParams(-1,skin.dp(21)));
-    }
-    private void showClass(){
-        LinearLayout l=column();body.addView(l,new LayoutParams(-1,-1));
-        hero=skin.label("Waiting for character",25,true);
-        hero.setSingleLine();hero.setAutoSizeTextTypeUniformWithConfiguration(11,26,1,TypedValue.COMPLEX_UNIT_DIP);
-        hero.setPadding(skin.dp(10),0,skin.dp(10),0);
-        l.addView(hero,new LinearLayout.LayoutParams(-1,skin.dp(42)));
-        emblem=new CompanionEmblem(getContext(),skin.dark);
-        if(work!=null)emblem.setProfileWork(work);
-        l.addView(emblem,new LinearLayout.LayoutParams(-1,0,1));
-        subtitle=skin.label("Enter the world to see your primary class.",17,true);
-        subtitle.setTextColor(skin.accent);subtitle.setSingleLine();
-        subtitle.setPadding(skin.dp(8),0,skin.dp(8),0);
-        subtitle.setAutoSizeTextTypeUniformWithConfiguration(10,20,1,TypedValue.COMPLEX_UNIT_DIP);
-        l.addView(subtitle,new LinearLayout.LayoutParams(-1,skin.dp(43)));
-        updateClass(null);
-    }
-    private void updateClass(JSONObject data){
-        int id=data!=null?data.optInt("class_id",0):0;
-        if(id<1||id>16)id=0;
-        String name=data==null?"":data.optString("character","");
-        String title=CompanionEmblem.className(id);
-        int level=data==null?0:data.optInt("level");
-        hero.setText(name.isEmpty()?"Waiting for character":name);
-        subtitle.setText(id==0?"Enter the world to see your primary class.":
-                (level>0?"Level "+level+"   ·   ":"")+title);
-        emblem.setClassId(id);
-        emblem.setContentDescription(id==0?"No class selected":title+" class icon");
     }
 
-    private void showKeys(){
-        LinearLayout grid=column();
-        int columns=getResources().getDisplayMetrics().widthPixels>getResources().getDisplayMetrics().heightPixels*1.55f?6:4;
-        int gap=skin.dp(4);grid.setPadding(gap,gap,gap,gap);
-        LinearLayout row=null;
-        for(int i=0;i<12;i++){
-            if(i%columns==0){
-                row=bar();LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,0,1);
-                if(i!=0)p.topMargin=gap;
-                grid.addView(row,p);
-            }
-            String binding=options.binding(i),key=CompanionOptions.keyName(binding),label=options.caption(i);
-            boolean enabled=!"Off".equals(binding);
-            LinearLayout button=column();
-            button.setGravity(Gravity.CENTER);button.setBackground(skin.keyFrame());
-            button.setPadding(gap,gap,gap,gap);
-            TextView symbol=skin.label(key,28,true);
-            symbol.setTextColor(skin.accent);symbol.setSingleLine();
-            symbol.setAutoSizeTextTypeUniformWithConfiguration(10,36,1,TypedValue.COMPLEX_UNIT_DIP);
-            button.addView(symbol,new LinearLayout.LayoutParams(-1,0,label.isEmpty()?1:1.65f));
-            if(!label.isEmpty()){
-                TextView name=skin.label(label,14,false);
-                name.setTextColor(skin.ink);name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
-                name.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,TypedValue.COMPLEX_UNIT_DIP);
-                button.addView(name,new LinearLayout.LayoutParams(-1,0,1));
-            }
-            button.setContentDescription("Slot "+(i+1)+", "+key+(label.isEmpty()?"":", "+label));
-            if(enabled)button.setOnClickListener(v->send(binding));else button.setAlpha(.45f);
-            cell(row,button,1);
-        }
-        body.addView(grid,new LayoutParams(-1,-1));
+    private boolean needsData(){
+        return classes!=null || page==0&&!liveMap || inventory!=null&&inventory.browsing()
+                || actions!=null&&actions.activeSpells();
     }
-
-    private boolean needsData(){return page==2||page==0&&!liveMap;}
+    private void refreshPanel(){
+        generation++;
+        main.removeCallbacks(refresh);
+        if(worker!=null&&needsData())main.post(refresh);
+    }
     private void read(){
         if(worker==null||!needsData())return;
         final int ticket=generation;
-        final boolean chart=page==0;
-        final String key=chart?map.mapKey():"";
+        final String panel=page==0?"map":page==1?"inventory":page==2?"class":"spells";
+        final String key=page==0?map.mapKey():"";
         worker.execute(()->{
+            if(generation!=ticket)return;
             JSONObject data=null;
             try{
-                JSONObject sample=source.read(chart,key);
+                JSONObject sample=source.read(panel,key);
                 if(sample!=null&&game.profile.equals(sample.optString("profile")))data=sample;
-            }catch(Exception ignored){ /* A stopped service or a zoning character has no reliable position. */ }
+            }catch(Exception ignored){ /* The current character is unknown until the next local server response. */ }
             final JSONObject result=data;
             main.post(()->{
-                if(worker==null||generation!=ticket)return;
-                if(chart)map.update(result);else updateClass(result);
+                if(worker==null||generation!=ticket||!needsData())return;
+                if(page==0)map.update(result);
+                else if(inventory!=null)inventory.update(result);
+                else if(classes!=null)classes.update(result);
+                else if(actions!=null)actions.update(result);
                 main.removeCallbacks(refresh);
-                main.postDelayed(refresh,chart?4000:10000);
+                main.postDelayed(refresh,page==0?4000:page==2?8000:2300);
             });
         });
     }

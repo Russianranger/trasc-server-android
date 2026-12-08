@@ -11,6 +11,7 @@ import threading
 import time
 
 from managed_content import client_file
+from companion_items import Panels
 
 
 # All three pinned servers log the character and short zone name on EnterWorld.
@@ -97,7 +98,7 @@ def _player(engine, event):
     row = json.loads(rows[0])
     if row['name'].casefold() != character.casefold():
         return {}
-    result = {}
+    result = {'_character_id': int(row.get('id') or 0)}
     if 1 <= int(row['class']) <= 16:
         result['class_id'] = int(row['class'])
     if 1 <= int(row['level']) <= 255:
@@ -229,6 +230,7 @@ class Companion:
         self.session = session
         self.db_check = self.map_check = self.log_check = self.client_check = 0
         self.player = {}
+        self.panels = Panels()
         self.files = []
         self.map_key = self.map_note = ''
         self.loc = None
@@ -338,7 +340,19 @@ class Companion:
                     self.player = {}
                 self.db_check = now + (DB_INTERVAL if 'x' in self.player else 5)
             result.update(self.player)
-            if args.get('map') is True:
+            character_id = result.pop('_character_id', None)
+            panel = args.get('panel')
+            if panel in ('inventory', 'spells'):
+                result.update(self.panels.read(engine, panel, character_id, now))
+                # Reject a character change or logout while the query was in flight.
+                try:
+                    current = self._event(engine, world)
+                except (OSError, ValueError):
+                    current = None
+                if event != current:
+                    self.session = None
+                    return dict(profile=engine.profile, panel_detail='Waiting for a new world session.')
+            elif args.get('map') is True:
                 try:
                     if now >= self.client_check:
                         self.client = engine._local_client(False)

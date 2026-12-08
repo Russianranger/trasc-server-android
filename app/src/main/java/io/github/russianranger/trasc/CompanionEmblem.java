@@ -14,10 +14,10 @@ import android.os.Looper;
 import android.view.View;
 
 import java.io.File;
-import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 
-/** Static class medallion. The game's first class ID is selected by the caller. */
+/** Class medallion shared by both themes. Frame playback is active only while visible. */
 final class CompanionEmblem extends View {
     private static final int INK = 0xff10161c;
     private static final int[] ENAMEL = {
@@ -29,8 +29,29 @@ final class CompanionEmblem extends View {
     private final Path path = new Path();
     private final RectF icon = new RectF(-35, -69, 35, 69);
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Bitmap[] installed = new Bitmap[ENAMEL.length];
-    private final boolean[] tried = new boolean[ENAMEL.length];
+    private Clip installed;
+    private boolean checked;
+    private int frame;
+    private final Runnable tick = this::advance;
+    private static final class Clip {
+        final Bitmap[] frames;
+        final int[] delays;
+        Clip(CompanionStoneArt.Animation animation) {
+            delays = animation.delays;
+            frames = new Bitmap[delays.length];
+            // Repeated and reversed sequences share the same decoded cells.
+            IdentityHashMap<CompanionStoneArt.Frame, Bitmap> cells = new IdentityHashMap<>();
+            for (int i = 0; i < frames.length; i++) {
+                CompanionStoneArt.Frame f = animation.frames[i];
+                Bitmap b = cells.get(f);
+                if (b == null) {
+                    b = Bitmap.createBitmap(f.pixels, f.width, f.height, Bitmap.Config.ARGB_8888);
+                    cells.put(f, b);
+                }
+                frames[i] = b;
+            }
+        }
+    }
     private File work;
     private Thread reading;
     private int id, light, metal, shade, edge;
@@ -51,6 +72,7 @@ final class CompanionEmblem extends View {
         int next = value > 0 && value < ENAMEL.length ? value : 0;
         if (next == id) return;
         id = next;
+        resetAnimation();
         update();
     }
 
@@ -62,10 +84,8 @@ final class CompanionEmblem extends View {
 
     void setProfileWork(File directory) {
         if (Objects.equals(work, directory)) return;
-        cancelRead();
         work = directory;
-        Arrays.fill(installed, null);
-        Arrays.fill(tried, false);
+        resetAnimation();
         loadIfVisible();
         invalidate();
     }
@@ -78,6 +98,7 @@ final class CompanionEmblem extends View {
 
     @Override protected void onDetachedFromWindow() {
         visible = false;
+        main.removeCallbacks(tick);
         cancelRead();
         super.onDetachedFromWindow();
     }
@@ -87,29 +108,53 @@ final class CompanionEmblem extends View {
         reading = null;
     }
 
-    // Never poll the client directory. Even absent art is cached until the profile/view changes.
+    boolean hasClientAnimation() { return installed != null; }
+
+    private void resetAnimation() {
+        cancelRead();
+        checked = false;
+        frame = 0;
+        installed = null;
+        main.removeCallbacks(tick);
+    }
+
+    private void advance() {
+        if (!visible || id == 0) return;
+        frame = (frame + 1) % (installed == null ? 32 : installed.frames.length);
+        invalidate();
+        schedule();
+    }
+
+    private void schedule() {
+        main.removeCallbacks(tick);
+        if (visible && id > 0) main.postDelayed(tick, installed == null ? 125 : installed.delays[frame]);
+    }
+
+    // No polling or per-frame disk access. Load one class on demand away from the UI.
     private void loadIfVisible() {
-        if (dark || !visible || id == 0 || work == null) {
+        schedule();
+        if (!visible || id == 0 || work == null) {
             cancelRead();
             return;
         }
-        if (reading != null || tried[id]) return;
+        if (reading != null || checked) return;
         int key = id;
         File directory = work;
         reading = new Thread(() -> {
             Thread owner = Thread.currentThread();
-            int[] pixels = CompanionStoneArt.load(directory, key);
+            CompanionStoneArt.Animation a = CompanionStoneArt.loadAnimation(directory, key);
             if (owner.isInterrupted()) return;
+            Clip clip = a == null ? null : new Clip(a);
             main.post(() -> {
-                if (reading != owner) return;
+                if (reading != owner || key != id) return;
                 reading = null;
-                tried[key] = true;
-                if (pixels != null) {
-                    installed[key] = Bitmap.createBitmap(pixels, CompanionStoneArt.WIDTH,
-                            CompanionStoneArt.HEIGHT, Bitmap.Config.ARGB_8888);
-                    if (key == id) invalidate();
+                checked = true;
+                if (clip != null) {
+                    installed = clip;
+                    frame = 0;
+                    schedule();
+                    invalidate();
                 }
-                if (key != id) loadIfVisible();
             });
         }, "Companion class art");
         reading.start();
@@ -175,13 +220,33 @@ final class CompanionEmblem extends View {
             c.rotate(45);
         }
         c.restore();
-        if (!dark && installed[id] != null) {
+        if (installed != null) {
             paint.setColor(0xffffffff);
             paint.setStyle(Paint.Style.FILL);
-            c.drawBitmap(installed[id], null, icon, paint);
+            c.drawBitmap(installed.frames[frame], null, icon, paint);
         } else {
+            c.save();
             crest(c);
+            c.restore();
+            if (id != 0 && visible) gleam(c);
         }
+        c.restore();
+    }
+
+    // The original built-in emblem remains available without an installed texture pack.
+    // An orbiting highlight picks up the color of each class's inlaid stones.
+    private void gleam(Canvas c) {
+        c.save();
+        c.rotate(frame * 11.25f);
+        for (int i = 0; i < 7; i++) {
+            float r = 1.75f - i * .22f;
+            disc(c, 0, -69, r, (ENAMEL[id] & 0x00ffffff) | ((220 - i * 28) << 24));
+            c.rotate(-4);
+        }
+        c.rotate(28);
+        float w = 2.5f + 1.1f * (float)Math.cos(frame * Math.PI / 4);
+        lozenge(c, 0, -69, w, 1, light);
+        lozenge(c, 0, -69, 1, w * 1.35f, light);
         c.restore();
     }
 
@@ -361,7 +426,10 @@ final class CompanionEmblem extends View {
                 disc(c, 0, 15, 11, edge);
                 ring(c, 0, 15, 13, 1.5f, shade);
                 line(c, shade, 4, -13,35, 13,35);
-                for (int x = -3; x <= 3; x += 3) line(c, light, 1.2f, x,-45, x,35);
+                for (int x = -3; x <= 3; x += 3) {
+                    float wave = visible ? 1.1f * (float)Math.sin(frame * Math.PI / 4 + x) : 0;
+                    line(c, light, 1.2f, x,-45, x+wave,15, x,35);
+                }
                 jewel(c, 0, -50, 5);
                 break;
             case 9: // Rogue
@@ -430,6 +498,7 @@ final class CompanionEmblem extends View {
                     line(c, shade, 2, 4,-47, 17,-45, 27,-39);
                     c.rotate(180);
                 }
+                if (visible) c.rotate(frame * 5.625f);
                 ring(c, 0, 0, 27, 1.2f, metal);
                 jewel(c, 0, 0, 22);
                 lozenge(c, 3, 2, 4, 14, light);

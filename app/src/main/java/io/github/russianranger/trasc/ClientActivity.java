@@ -17,6 +17,7 @@ public final class ClientActivity extends Activity {
     private ClientRuntime runtime;
     private CompanionDisplay secondScreen;
     private CompanionOptions secondOptions;
+    private CompanionArtPicker secondArt;
     private Button secondButton;
     private boolean secondDark;
     private int secondStart;
@@ -100,8 +101,8 @@ public final class ClientActivity extends Activity {
         String world=runtime.server.profiles.current();
         secondOptions=new CompanionOptions(this,world);
         secondScreen=new CompanionDisplay(this,context->new CompanionView(context,companionGame(),
-                secondOptions,profileWork,(chart,known)->{
-                    JSONObject args=new JSONObject().put("__profile",world).put("map",chart).put("map_key",known);
+                secondOptions,profileWork,(panelName,known)->{
+                    JSONObject args=new JSONObject().put("__profile",world).put("map","map".equals(panelName)).put("map_key",known).put("panel",panelName);
                     JSONObject reply=runtime.server.request("companion_status",args,4500);
                     return reply.optBoolean("ok")?reply.optJSONObject("result"):null;
                 },()->{
@@ -109,7 +110,8 @@ public final class ClientActivity extends Activity {
                     sendGameCommand(GameCommand.chat("/loc"),"Location requested");
                     return true;
                 }));
-        secondButton=addMenuButton("Second screen",v->secondOptions.show(this,secondScreen,()->{
+        secondArt=new CompanionArtPicker(this,runtime.server.profiles,world,profileWork,secondScreen,saved);
+        secondButton=addMenuButton("Second screen",v->secondOptions.show(this,secondScreen,secondArt,()->{
             applySecondScreen();
             setMenuOpen(false);
             Toast.makeText(this,"Second screen · "+secondScreen.status(),Toast.LENGTH_SHORT).show();
@@ -324,6 +326,14 @@ public final class ClientActivity extends Activity {
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){return gameInputActive()&&controller!=null&&controller.motion(event)||super.dispatchGenericMotionEvent(event);}
     @Override public void onBackPressed(){if(display.hasPointerCapture()){display.releasePointerCapture();setMenuOpen(true);return;}if(menuOpen)setMenuOpen(false);else super.onBackPressed();}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&!keyboardOpen)immersive();if(!focus){cancelControlsGesture();if(companionInput!=null)companionInput.cancel();}if(controller!=null)controller.capture(gameInputActive());if(!focus&&display!=null){cancelCommand();}}
+    @Override protected void onSaveInstanceState(Bundle out){
+        super.onSaveInstanceState(out);
+        if(secondArt!=null)secondArt.save(out);
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        if(secondArt!=null&&secondArt.result(request,result,data))return;
+        super.onActivityResult(request,result,data);
+    }
     @Override protected void onResume(){
         super.onResume();
         if(secondScreen!=null) {
@@ -337,6 +347,7 @@ public final class ClientActivity extends Activity {
         if(companionInput!=null)companionInput.cancel();
         cancelControlsGesture();cancelCommand();if(controller!=null)controller.capture(false);if(display!=null)display.input.releaseAll();super.onPause();}
     @Override protected void onDestroy(){
+        if(secondArt!=null)secondArt.close();
         if(secondScreen!=null)secondScreen.close();
         cancelCommand();handler.removeCallbacksAndMessages(null);if(layerBanner!=null)layerBanner.animate().cancel();if(controller!=null)controller.close();if(nativeDisplay!=null)nativeDisplay.close();if(display!=null)display.close();if(profileLease!=null){profileLease.close();profileLease=null;}super.onDestroy();}
 

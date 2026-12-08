@@ -85,7 +85,7 @@ final class CompanionOptions {
     private static ScrollView scroll(LinearLayout l) {
         ScrollView s=new ScrollView(l.getContext());s.addView(l);return s;
     }
-    void show(Activity a,CompanionDisplay display,Runnable applied) {
+    void show(Activity a,CompanionDisplay display,CompanionArtPicker artwork,Runnable applied) {
         LinearLayout l=form(a);
         Switch on=new Switch(a);on.setText("Use second screen");on.setChecked(enabled());
         on.setMinHeight((int)(48*a.getResources().getDisplayMetrics().density));l.addView(on);
@@ -99,8 +99,8 @@ final class CompanionOptions {
         start.setContentDescription("Opening view");l.addView(start);
         Button edit=new Button(a);edit.setAllCaps(false);edit.setText("Customize hotkeys");
         edit.setOnClickListener(v->editKeys(a,display));l.addView(edit);
-        line(l,"Use an extended display with touch. Close the gear menu before using game controls. "
-                +"Inventory and Game map share the live game window. Use I or M to toggle the matching window in EQ.");
+        artwork.addTo(l);
+        line(l,"Close the gear menu before using game controls on the second display. Use Customize hotkeys to edit the manual Keys view.");
         new AlertDialog.Builder(a).setTitle("Second screen").setView(scroll(l))
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Apply",(d,w)->{

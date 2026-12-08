@@ -95,7 +95,11 @@ public final class FocusInstrumentation extends Instrumentation {
             CompanionMapViewTest.run(this,activity);
             CompanionEmblemTest.run(this,activity);
             CompanionMirrorInstrumentation.check(this,activity);
+            CompanionClassViewTest.run(this,activity);
+            CompanionBagsTest.run(this,activity);
+            CompanionActionsTest.run(this,activity);
             CompanionPanelTest.run(this,activity);
+            CompanionFocusTest.run(this,activity);
             result.putString("stream","PASS launcher stick and WebView focus, secondary display and companion controls");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){

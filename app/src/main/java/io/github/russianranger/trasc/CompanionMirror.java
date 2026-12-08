@@ -27,6 +27,12 @@ final class CompanionMirror extends View {
     private long lastCapture, lastTouch;
     private int generation, frameWidth, frameHeight;
     private Runnable listener;
+    private CompanionFocus focus;
+    private java.util.function.Consumer<String> info;
+    private final Paint guide=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private float priorX,priorY,priorZoom,markerX,markerY;
+    private long markerUntil;
+    private boolean chooseFocus,prior;
     private final Runnable refresh = this::capture;
     private final Runnable hold = this::rightClick;
 
@@ -54,6 +60,61 @@ final class CompanionMirror extends View {
         invalidate();
     }
     boolean toggleRightClick() { arm(!armed); return armed; }
+    void inventoryMode(java.util.function.Consumer<String> message){
+        info=message;
+        focus=new CompanionFocus(this,this::reveal,message);
+    }
+    void follow(boolean enabled){focus.stop();focus.follow=enabled;}
+    void watchWindow(){
+        if(focus!=null&&hasFrame())focus.watch(frame);
+    }
+    void locate(java.io.File work,int id){
+        if(focus!=null)focus.locate(work,id,hasFrame()?frame:null);
+    }
+    boolean sameRegion(int[] pixels,int w,int h,CompanionWindowFinder.Box b){
+        if(!hasFrame()||frameWidth!=w||frameHeight!=h||touching||pinching||chooseFocus)return false;
+        int diff=0,n=0;
+        for(int y=b.y;y<b.y+b.h;y+=4)for(int x=b.x;x<b.x+b.w;x+=4){
+            diff+=CompanionWindowFinder.distance(pixels[y*w+x],frame.getPixel(x,y));n++;
+        }
+        return n>0&&diff/n<55;
+    }
+    private void remember(){
+        priorZoom=viewport.zoom();priorX=viewport.centerX();priorY=viewport.centerY();prior=true;
+    }
+    private void reveal(float x,float y,float w,float h,boolean item){
+        if(!hasFrame()||touching||pinching||dragging||chooseFocus)return;
+        float left=viewport.left()+x*(viewport.right()-viewport.left())/frameWidth;
+        float top=viewport.top()+y*(viewport.bottom()-viewport.top())/frameHeight;
+        float right=left+w*(viewport.right()-viewport.left())/frameWidth;
+        float bottom=top+h*(viewport.bottom()-viewport.top())/frameHeight;
+        if(!item&&left>=0&&top>=0&&right<=getWidth()&&bottom<=getHeight()&&
+                (bottom-top)>getHeight()*.53f)return;
+        remember();
+        float padX=item?w*2.9f:Math.max(18,w*.12f),padY=item?h*2.2f:Math.max(16,h*.16f);
+        viewport.fit(x-padX,y-padY,w+2*padX,h+2*padY);
+        if(item){
+            markerX=(x+w/2)/frameWidth;markerY=(y+h/2)/frameHeight;
+            markerUntil=SystemClock.uptimeMillis()+2500;
+            info.accept("Possible match. Check the item before tapping.");
+        }else info.accept("Window in view. Tap Back to restore your crop.");
+        invalidate();
+    }
+    void chooseArea(){
+        if(!hasFrame())return;
+        cancel();
+        if(chooseFocus){restoreCrop();return;}
+        remember();chooseFocus=true;markerUntil=0;
+        viewport.restore(1,.5f,.5f);
+        info.accept("Tap the bag or dialog to enlarge it. No click is sent.");
+        invalidate();
+    }
+    boolean restoreCrop(){
+        if(!prior)return false;
+        cancel();chooseFocus=false;prior=false;markerUntil=0;
+        viewport.restore(priorZoom,priorX,priorY);invalidate();
+        return true;
+    }
     private String cropKey() { return prefix + frameWidth + "x" + frameHeight + "."; }
     private void saveCrop() {
         if (frameWidth == 0 || getWidth() == 0 || getHeight() == 0) return;
@@ -64,6 +125,7 @@ final class CompanionMirror extends View {
     private void changeZoom(float zoom) {
         if (frameWidth == 0) return;
         cancel();
+        chooseFocus=false;prior=false;markerUntil=0;
         viewport.restore(zoom, viewport.centerX(), viewport.centerY());
         saveCrop();
         invalidate();
@@ -76,6 +138,7 @@ final class CompanionMirror extends View {
         // that any other skin, resolution, or a moved window is in this spot.
         if (frameWidth != 1280 || frameHeight != 720 || !hasFrame()) return false;
         cancel();
+        chooseFocus=false;prior=false;markerUntil=0;
         viewport.fit(100 - 10, 50 - 10, 428 + 20, 500 + 20);
         saveCrop();
         invalidate();
@@ -88,6 +151,7 @@ final class CompanionMirror extends View {
     }
     private void setFrameSize(int width, int height) {
         cancel();
+        chooseFocus=false;prior=false;markerUntil=0;
         frame = spare = null;
         frameWidth = width;
         frameHeight = height;
@@ -147,6 +211,7 @@ final class CompanionMirror extends View {
             spare = frame;
             frame = next;
             lastCapture = SystemClock.uptimeMillis();
+            if(focus!=null)focus.inspect(next);
             invalidate();
             // Only request frames on a visible mirror. Slow down between gestures.
             postDelayed(refresh, touching || lastCapture - lastTouch < 1000 ? 60 : 155);
@@ -166,12 +231,21 @@ final class CompanionMirror extends View {
         }
         bounds.set(viewport.left(), viewport.top(), viewport.right(), viewport.bottom());
         canvas.drawBitmap(frame, null, bounds, imagePaint);
+        if(chooseFocus){
+            guide.setStyle(Paint.Style.STROKE);guide.setStrokeWidth(5);guide.setColor(0xffffdd89);
+            canvas.drawRect(bounds,guide);
+        }else if(SystemClock.uptimeMillis()<markerUntil){
+            guide.setStyle(Paint.Style.STROKE);guide.setStrokeWidth(4);guide.setColor(0xffffdd89);
+            canvas.drawCircle(bounds.left+markerX*bounds.width(),bounds.top+markerY*bounds.height(),
+                    Math.min(getWidth(),getHeight())*.126f,guide);
+        }
         if (!game.canPoint()) {
             canvas.drawText("Release other mouse controls to use touch.", getWidth() * .5f, getHeight() - notice.getTextSize(), notice);
         }
     }
 
     void cancel() {
+        if(focus!=null)focus.stop();
         removeCallbacks(hold);
         if (pinching) saveCrop();
         touching = dragging = pinching = false;
@@ -181,6 +255,7 @@ final class CompanionMirror extends View {
     private void rightClick() {
         if (!touching || dragging || pinching) return;
         touching = false;
+        watchWindow();
         if (hasFrame() && game.click(viewport.x(downX), viewport.y(downY), true)) {
             arm(false);
             performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -206,8 +281,26 @@ final class CompanionMirror extends View {
             return true;
         }
         float x = event.getX(), y = event.getY();
+        if(chooseFocus){
+            if(action==MotionEvent.ACTION_DOWN){
+                downX=x;downY=y;touching=viewport.contains(x,y);
+            }else if(action==MotionEvent.ACTION_POINTER_DOWN)touching=false;
+            else if(action==MotionEvent.ACTION_UP){
+                if(touching&&viewport.contains(x,y)){
+                    int cx=viewport.x(x),cy=viewport.y(y);
+                    viewport.restore(Math.max(3.6f,priorZoom),cx/(float)frameWidth,cy/(float)frameHeight);
+                    chooseFocus=false;
+                    info.accept("Focused here. Tap Back to return.");
+                    invalidate();
+                }
+                touching=false;
+            }
+            return true;
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                markerUntil=0;
+                if(focus!=null)focus.stop();
                 downX = x;
                 downY = y;
                 touching = viewport.contains(x, y);
@@ -245,6 +338,7 @@ final class CompanionMirror extends View {
                 removeCallbacks(hold);
                 if (!touching) break; // A pinch or long press already consumed this gesture.
                 if (!viewport.contains(x, y)) { cancel(); break; }
+                watchWindow();
                 if (dragging) game.drag(viewport.x(x), viewport.y(y), true);
                 else if (game.click(viewport.x(downX), viewport.y(downY), armed)) {
                     arm(false);

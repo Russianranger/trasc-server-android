@@ -56,13 +56,13 @@ final class CompanionPanelTest {
         }while(SystemClock.uptimeMillis()<end);
         throw new AssertionError("Missing "+label);
     }
-    private JSONObject sample(boolean chart,String known) throws Exception {
+    private JSONObject sample(String page,String known) throws Exception {
         reads++;
         JSONObject obj=new JSONObject().put("profile",WORLD).put("character","Soriel").put("level",42)
                 .put("class_id",13).put("zone","qeynos").put("zone_name","South Qeynos")
                 .put("position_source","loc").put("age_seconds",4).put("x",11).put("y",-10)
                 .put("z",2).put("heading",96).put("map_key","one");
-        if(chart&&!"one".equals(known)){
+        if("map".equals(page)&&!"one".equals(known)){
             JSONArray lines=new JSONArray();
             for(int[] r:new int[][]{{-110,-65,110,65},{-100,-55,-50,0},{-100,15,-50,55},{-35,-55,5,-25},{20,-55,100,-25},{12,5,55,55},{70,-10,100,55}}){
                 int[] x={r[0],r[2],r[2],r[0]},y={r[1],r[1],r[3],r[3]};
@@ -71,6 +71,15 @@ final class CompanionPanelTest {
             }
             obj.put("map",new JSONObject().put("lines",lines).put("labels",
                     new JSONArray("[[-75,-30,0,\"Docks\"],[60,-40,0,\"Gate\"]]")).put("key","one"));
+        }
+        if("inventory".equals(page)){
+            JSONArray items=new JSONArray();
+            String[] names={"Backpack","Cloth robe","Silk swatch","Water flask","Ration","Bandages"};
+            for(int i=0;i<names.length;i++)items.put(new JSONObject().put("kind","carried")
+                    .put("slot",23+i).put("index",i).put("id",i+100).put("name",names[i])
+                    .put("parent",-1).put("bag_slots",i==0?8:0).put("stackable",i>=3)
+                    .put("count",i<3?1:7+i).put("slot_label","Carried "+(i+1)));
+            obj.put("inventory",items).put("carried_capacity",10).put("inventory_key","sample");
         }
         return obj;
     }
@@ -124,10 +133,14 @@ final class CompanionPanelTest {
                     ui(()->{
                         touch("Show the live game and map controls");
                         touch("Return to the zone chart");
-                        touch("Inventory");
+                        touch("Inventory");return null;
+                    });
+                    waitFor("Saved inventory for Soriel");
+                    screenshot("bags");
+                    ui(()->{
                         touch("Toggle the EQ inventory with I");
                         if(pressed!='i')throw new AssertionError("Inventory key");
-                        touch("Hotkeys");touch("Slot 1, F2, Assist");
+                        touch("Hotkeys");touch("Custom keys");touch("Slot 1, F2, Assist");
                         if(pressed!=DisplayInput.symbol("F2"))throw new AssertionError("Custom binding");
                         if(!"hotkeys".equals(options.read("last","")))throw new AssertionError("Last page");
                         return null;

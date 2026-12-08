@@ -7,7 +7,7 @@ import unittest
 
 
 class CompanionStoneArtTests(unittest.TestCase):
-    def test_first_frame_and_bounds(self):
+    def test_all_frames_timings_and_bounds(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         package = 'io/github/russianranger/trasc'
         compiler = ['javac'] if shutil.which('javac') else ['java', '-m', 'jdk.compiler/com.sun.tools.javac.Main']
