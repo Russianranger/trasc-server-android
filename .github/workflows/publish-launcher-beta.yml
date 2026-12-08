@@ -1,20 +1,20 @@
-name: Publish signed guided launcher 0.8.0
+name: Publish signed launcher beta
 on:
   push:
     branches: [main]
     paths:
-      - 'docs/offline-signature-080.json'
-      - 'scripts/publish-guided-080.py'
-      - '.github/workflows/publish-guided-080.yml'
+      - 'docs/offline-signature-081.json'
+      - 'scripts/publish-launcher-beta.py'
+      - '.github/workflows/publish-launcher-beta.yml'
 permissions:
   actions: read
   contents: write
 concurrency:
-  group: publish-guided-080
+  group: publish-launcher-beta
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'Russianranger/trasc-server-android' && contains(github.event.head_commit.message, '[release-080]')
+    if: github.repository == 'Russianranger/trasc-server-android' && contains(github.event.head_commit.message, '[release-081]')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -32,4 +32,4 @@ jobs:
       - name: Verify the exact signed upgrade, publish the beta and check the public download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/publish-guided-080.py
+        run: python3 scripts/publish-launcher-beta.py
