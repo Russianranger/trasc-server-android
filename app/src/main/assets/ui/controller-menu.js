@@ -203,5 +203,5 @@
   if(event.detail>0||event.pointerType){delete document.body.dataset.controllerMenu;mark(null);}
  },true);
  prepareCards();
- const help=document.createElement('p');help.className='controller-menu-help';help.textContent='LB / RB: main areas · D-pad: move · A: select / keyboard · B: collapse / back';document.querySelector('nav')?.insertAdjacentElement('afterend',help);
+ const help=document.createElement('p');help.className='controller-menu-help';help.textContent='LB / RB: main areas · Left stick or D-pad: move · A: select / keyboard · B: collapse / back';document.querySelector('nav')?.insertAdjacentElement('afterend',help);
 })();

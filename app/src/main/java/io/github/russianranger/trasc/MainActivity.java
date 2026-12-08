@@ -42,7 +42,11 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);runtime=RuntimeManager.get(this);clientRuntime=ClientRuntime.get(this);
         getWindow().setStatusBarColor(0xff10191c); getWindow().setNavigationBarColor(0xff10191c);
-        web=new WebView(this);setContentView(web);
+        web=new WebView(this);
+        // The page draws a ring on the selected control. Android's default
+        // highlight would paint over the entire focusable launcher WebView.
+        web.setDefaultFocusHighlightEnabled(false);
+        setContentView(web);
         controller=createController();
         launcherController=new LauncherController(command->{
             if(web!=null&&!isDestroyed()&&hasWindowFocus()&&!launcherMenuSuspended&&!controller.active())

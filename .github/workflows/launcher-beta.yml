@@ -1,11 +1,11 @@
-name: Verify and package guided setup 0.8.0
+name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/guided-setup-080]
+    branches: [fix/launcher-focus-081]
 permissions:
   contents: read
 concurrency:
-  group: guided-080
+  group: launcher-beta
   cancel-in-progress: true
 jobs:
   regression:
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: guided-080-browser-reports-${{ matrix.shard }}
+          name: launcher-beta-browser-reports-${{ matrix.shard }}
           path: ui-reports/
           if-no-files-found: ignore
   apk:
@@ -99,15 +99,47 @@ jobs:
         run: |
           gradle --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.8.0-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.8.1-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='96' versionName='0.8.0-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='97' versionName='0.8.1-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: guided-080-unsigned
+          name: launcher-beta-unsigned
           path: dist/
+  android-focus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      # This clean checkout has no ARM64 runtime payload. Exercise only the
+      # launcher, input dispatcher and actual Android WebView on x86_64.
+      - name: Run the launcher on Android 13
+        run: |
+          set -euo pipefail
+          sudo chown "$(id -un)" /dev/kvm
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'emulator' 'system-images;android-33;google_apis;x86_64'
+          echo no | avdmanager create avd -n focus -k 'system-images;android-33;google_apis;x86_64' --force
+          "$ANDROID_HOME/emulator/emulator" -avd focus -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics > emulator.log 2>&1 &
+          trap 'tail -45 emulator.log; adb logcat -d -t 100 || true; adb emu kill || true' EXIT
+          gradle --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install -g app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
+          grep -F 'PASS launcher stick and WebView focus' focus.log

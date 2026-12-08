@@ -5,7 +5,7 @@ const root=path.resolve('app/src/main/assets/ui');
 (async()=>{
  const browser=await chromium.launch({headless:true});
  try{
-  const page=await browser.newPage({viewport:{width:393,height:852}});
+  const page=await browser.newPage({hasTouch:true,viewport:{width:393,height:852}});
   page.setDefaultTimeout(8000);
   const errors=[];
   page.on('pageerror',e=>{console.error(e.stack);errors.push(e.message)});
@@ -25,7 +25,7 @@ const root=path.resolve('app/src/main/assets/ui');
     const configured=!!FirstRun.configured[profile];
     let result={};
     if(op==='native_state')result={profile,installed:configured,alive:false,status:'Stopped',free_bytes:48e9,
-     setup_profiles:Object.fromEntries(['custom','traditional','takp'].map(k=>[k,{configured:!!FirstRun.configured[k]}]))};
+     setup_profiles:Object.fromEntries(['custom','traditional','takp'].map(k=>[k,{configured:!!FirstRun.configured[k],saved:k===profile?FirstRun.saved:undefined}]))};
     if(op==='client_native_state')result={profile,installed:configured,alive:false,busy:false,directx_installed:configured,launch_options:{}};
     if(op==='profile_switch'){
      if(FirstRun.reject){queueMicrotask(()=>window.nativeReply(id,{ok:false,error:'Transfer in progress'}));return;}
@@ -82,6 +82,50 @@ const root=path.resolve('app/src/main/assets/ui');
   }
   await page.click('[data-world=custom]');
   await page.click('#welcome-existing');await page.waitForFunction(()=>currentTab==='setup'&&window.guidedSetupState?.().mode==='existing');
+  // Revisit an interrupted Triptych installation on a landscape handheld.
+  // Navigation may focus Review & resume, but only an explicit press may run it.
+  await page.setViewportSize({width:836,height:446});
+  await page.evaluate(async()=>{
+   window.restoreLauncherAppearance({theme:'1999'});
+   FirstRun.configured.custom=true;
+   FirstRun.saved={profile:'custom',rows:{},plan:{state:'interrupted',completed:0,steps:[
+    {operation:'export_client',label:'Refresh generated client data from the current database'},
+    {operation:'setup_scan',label:'Verify the current installation and retain each result'}
+   ]}};
+   await poll();
+  });
+  await idle();
+  assert(await visible('setup-next'));
+  assert.equal(await page.textContent('#setup-next'),'Review & resume');
+  await page.locator('#setup-mode-existing').focus();
+  const movement=await page.evaluate(()=>{
+   const surfaces=()=>['body','main','#setup-guide','.setup-progress-bar'].map(selector=>{
+    const s=getComputedStyle(document.querySelector(selector));
+    return [s.backgroundColor,s.opacity,s.filter,s.boxShadow];
+   });
+   const before=surfaces(),start=FirstRun.history.length;
+   const moves=['down','down','down','up'].map(direction=>{
+    window.launcherMenuController.command(direction);
+    const target=document.activeElement;
+    return {target:target.id,ring:[...document.querySelectorAll('.controller-menu-focus')].map(e=>e.id),
+     outlined:getComputedStyle(target).outlineStyle==='solid',mode:window.guidedSetupState().mode,
+     unchanged:JSON.stringify(surfaces())===JSON.stringify(before)};
+   });
+   return {moves,calls:FirstRun.history.slice(start).map(h=>h.op)};
+  });
+  assert.deepEqual(movement.calls,[],'Moving through setup must not start a setup or profile operation');
+  assert.deepEqual(movement.moves,['setup-mode-restore','setup-check','setup-next','setup-check'].map(target=>({
+   target,ring:[target],outlined:true,mode:'existing',unchanged:true
+  })),'Only the focused control gets a ring and the selected path stays unchanged');
+  await page.locator('#setup-mode-existing').tap();
+  assert.equal(await page.locator('.controller-menu-focus').count(),0,'Touch removes the controller ring');
+  assert.equal(await page.getAttribute('body','data-controller-menu'),null);
+  assert.equal(await page.evaluate(()=>window.guidedSetupState().mode),'existing');
+  await page.evaluate(async()=>{
+   window.restoreLauncherAppearance({theme:'default'});
+   FirstRun.configured.custom=false;delete FirstRun.saved;await poll();
+  });
+  await idle();
   await page.click('#launcher-home');await page.click('#welcome-restore');await page.waitForFunction(()=>currentTab==='setup'&&window.guidedSetupState?.().mode==='restore');
   await page.click('#launcher-home');await page.click('[data-world=takp]');
   await Promise.all([page.waitForEvent('load'),page.click('#welcome-start')]);await idle();
@@ -94,6 +138,6 @@ const root=path.resolve('app/src/main/assets/ui');
   assert(!await visible('welcome'));assert(await visible('play-primary'));
   await page.click('.primary-nav [data-area=settings]');await page.click('#settings-theme');assert(await visible('launcher-theme'));
   assert.deepEqual(errors,[]);
-  console.log('PASS: first run, responsive choices, safe native transition, known profile and restore paths');
+  console.log('PASS: first run, responsive choices, controller focus and touch handoff, safe native transition, known profile and restore paths');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

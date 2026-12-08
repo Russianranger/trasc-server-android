@@ -16,6 +16,8 @@ final class LauncherController {
     private final Commands commands;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final Set<String> keys=new HashSet<>(),hats=new HashSet<>(),held=new LinkedHashSet<>();
+    private static final float STICK_PRESS=.55f,STICK_RELEASE=.38f,AXIS_MARGIN=.15f;
+    private String stick;
     private int device=-1;
     private final Runnable repeat=new Runnable(){@Override public void run(){
         if(held.isEmpty())return;
@@ -45,23 +47,41 @@ final class LauncherController {
         else return false;
         update();return true; // Consume down and up: WebView must not activate a second time.
     }
+    private String stickDirection(float x,float y){
+        float ax=Math.abs(x),ay=Math.abs(y);
+        String horizontal=x<0?"left":"right",vertical=y<0?"up":"down";
+        // Stay on one axis near a diagonal. A lower release threshold keeps a
+        // held direction from firing extra steps as the thumb moves slightly.
+        if(horizontal.equals(stick)&&ax>=STICK_RELEASE&&ay<=ax+AXIS_MARGIN)return stick;
+        if(vertical.equals(stick)&&ay>=STICK_RELEASE&&ax<=ay+AXIS_MARGIN)return stick;
+        if(Math.max(ax,ay)<STICK_PRESS)return null;
+        return ax>ay?horizontal:vertical;
+    }
     boolean motion(MotionEvent event){
-        if(event.getAction()!=MotionEvent.ACTION_MOVE||!gamepad(event))return false;
+        if(!gamepad(event))return false;
+        if(event.getAction()==MotionEvent.ACTION_CANCEL){deviceUnavailable(event.getDeviceId());return true;}
+        if(event.getAction()!=MotionEvent.ACTION_MOVE)return false;
+        // Even neutral, ignored and secondary-pad samples must not reach
+        // Android's fallback joystick navigation and move focus a second time.
+        if(device>=0&&device!=event.getDeviceId())return true;
         float x=event.getAxisValue(MotionEvent.AXIS_HAT_X),y=event.getAxisValue(MotionEvent.AXIS_HAT_Y);
-        if(hats.isEmpty()&&Math.abs(x)<.55f&&Math.abs(y)<.55f)return false;
-        if(!owns(event))return false;
+        String nextStick=stickDirection(event.getAxisValue(MotionEvent.AXIS_X),event.getAxisValue(MotionEvent.AXIS_Y));
+        if(hats.isEmpty()&&Math.abs(x)<.55f&&Math.abs(y)<.55f&&java.util.Objects.equals(nextStick,stick))return true;
+        device=event.getDeviceId();
+        stick=nextStick;
         hats.clear();if(x<=-.55f)hats.add("left");else if(x>=.55f)hats.add("right");
         if(y<=-.55f)hats.add("up");else if(y>=.55f)hats.add("down");
         update();return true;
     }
     private void update(){
         Set<String> next=new LinkedHashSet<>(keys);next.addAll(hats);
+        if(stick!=null&&hats.isEmpty()&&keys.stream().noneMatch(LauncherController::direction))next.add(stick);
         boolean changed=!next.equals(held);
         for(String command:next)if(!held.contains(command))commands.emit(command);
         held.clear();held.addAll(next);
         if(changed){handler.removeCallbacks(repeat);if(held.stream().anyMatch(LauncherController::direction))handler.postDelayed(repeat,380);}
         if(held.isEmpty())device=-1;
     }
-    void reset(){handler.removeCallbacks(repeat);keys.clear();hats.clear();held.clear();device=-1;}
+    void reset(){handler.removeCallbacks(repeat);keys.clear();hats.clear();held.clear();stick=null;device=-1;}
     void deviceUnavailable(int id){if(device==id)reset();}
 }
