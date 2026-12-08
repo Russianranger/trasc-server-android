@@ -32,7 +32,12 @@ public final class FocusInstrumentation extends Instrumentation {
             if("true".equals(js("Boolean("+condition+")")))return;
             SystemClock.sleep(100);
         }while(SystemClock.uptimeMillis()<deadline);
-        throw new AssertionError("Timed out waiting for "+condition+" (focus "+js("document.activeElement.id")+")");
+        String state=js("({ready:document.readyState,focused:document.hasFocus(),active:document.activeElement?.id,"+
+            "menu:typeof window.launcherMenuController,guide:typeof window.openGuidedSetup,"+
+            "scene:document.body?.dataset.scene,profile:document.body?.dataset.profile,"+
+            "status:document.getElementById('runtime-status')?.textContent,"+
+            "visible:document.body?.innerText.slice(0,300),ua:navigator.userAgent})");
+        throw new AssertionError("Timed out waiting for "+condition+" "+state);
     }
     private boolean motion(float y){
         MotionEvent.PointerProperties pointer=new MotionEvent.PointerProperties();
@@ -57,13 +62,20 @@ public final class FocusInstrumentation extends Instrumentation {
         try {
             activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->web=(WebView)((ViewGroup)activity.findViewById(android.R.id.content)).getChildAt(0));
-            await("window.launcherMenuController && window.lastNative!==null && document.getElementById('welcome-existing')?.offsetWidth && !document.getElementById('welcome-existing').disabled && document.hasFocus()");
-            js("document.getElementById('welcome-existing').click()");
-            await("document.getElementById('setup-mode-existing')?.offsetWidth && window.guidedSetupState?.().mode==='existing'");
+            // The window can be active before the WebView has focus. Request
+            // native focus before testing the DOM, just as menu input does.
+            await("window.launcherMenuController && window.openGuidedSetup && document.readyState==='complete'");
             setInTouchMode(false);
             boolean[] focused=new boolean[1];
-            runOnMainSync(()->focused[0]=web.requestFocus() && web.hasFocus() && !web.getDefaultFocusHighlightEnabled());
+            runOnMainSync(()->{
+                web.requestFocus();
+                focused[0]=web.hasWindowFocus() && web.hasFocus() && !web.getDefaultFocusHighlightEnabled();
+            });
             if(!focused[0])throw new AssertionError("Expected a focusable WebView without a full-window highlight");
+            // Enter Setup directly so navigation is independent of the landing
+            // page shown by the runtime on fresh versus configured profiles.
+            js("window.openGuidedSetup('existing')");
+            await("document.getElementById('setup-mode-existing')?.offsetWidth && window.guidedSetupState?.().mode==='existing'");
             js("document.getElementById('setup-mode-existing').focus()");
             step(1,"setup-mode-restore");
             SystemClock.sleep(650);

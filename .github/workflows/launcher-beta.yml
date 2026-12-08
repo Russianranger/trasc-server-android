@@ -154,13 +154,15 @@ jobs:
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd focus -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > emulator.log 2>&1 &
           emulator_pid=$!
-          trap 'tail -45 emulator.log; timeout 8 adb logcat -d -t 100 || true; timeout 8 adb emu kill || true' EXIT
+          trap 'tail -45 emulator.log; timeout 8 adb logcat -d -s chromium:E AndroidRuntime:E ActivityTaskManager:W | tail -60 || true; timeout 8 adb emu kill || true' EXIT
           until timeout 6 adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do
             kill -0 "$emulator_pid" || exit 1
             if (( SECONDS > 200 )); then echo "Emulator boot timed out"; exit 1; fi
             sleep 2
           done
           adb shell input keyevent 82
+          adb shell wm dismiss-keyguard
+          adb shell settings put secure show_ime_with_hard_keyboard 0
           timeout 40 adb install -g app/build/outputs/apk/debug/app-debug.apk
           timeout 40 adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           timeout 100 adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
