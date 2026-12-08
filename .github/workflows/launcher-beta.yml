@@ -133,7 +133,17 @@ jobs:
         run: |
           sudo chown "$(id -un)" /dev/kvm
           sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'emulator' 'system-images;android-33;google_apis;x86_64'
-          echo no | avdmanager create avd -n focus -k 'system-images;android-33;google_apis;x86_64' --force
+          # Recent command-line tools and the emulator can resolve different
+          # default AVD directories. Give both the same explicit device path.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n focus -p "$ANDROID_AVD_HOME/focus.avd" -k 'system-images;android-33;google_apis;x86_64' --force
+          test -f "$ANDROID_AVD_HOME/focus.avd/config.ini"
+          if [ ! -f "$ANDROID_AVD_HOME/focus.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$ANDROID_AVD_HOME/focus.avd" > "$ANDROID_AVD_HOME/focus.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx focus
       - name: Build the test launcher and instrumentation
         timeout-minutes: 6
         run: gradle --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
