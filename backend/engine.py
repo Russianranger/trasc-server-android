@@ -43,6 +43,8 @@ import custom_deployment
 import gameplay_rules
 import matched_release
 import quest_sync
+import opcode_support
+import opcode_repair
 import update_checklist
 import setup_workflow
 import content_baseline
@@ -65,7 +67,7 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.8.0-beta'
+VERSION = '0.8.2-beta'
 DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -285,7 +287,7 @@ class Engine(ManagedContent):
             job = {'id': secrets.token_hex(6), 'operation': op, 'status': 'queued', 'started': time.time()}
             self.jobs.append(job)
             for old in self.jobs[:-1]:
-                if old['operation'] == 'gameplay' or old['operation'].startswith('spire_'): old.pop('result', None)
+                if old['operation'] == 'gameplay' or old['operation'].startswith(('spire_', 'opcode_')): old.pop('result', None)
             self.jobs = self.jobs[-20:]
             self.queue.put((job, args))
             return job
@@ -937,13 +939,10 @@ class Engine(ManagedContent):
             dest = runtime / name
             if not dest.exists(): dest.symlink_to(self.work / name, target_is_directory=True)
         for folder in ('shared', 'logs', 'export'): (runtime / folder).mkdir(exist_ok=True)
-        for p in src.rglob('*.conf'):
-            if p.name.startswith(('patch_', 'opcodes', 'mail_opcodes', 'login_opcodes')):
-                target = runtime / p.name
-                if not target.exists(): shutil.copy2(p, target)
         if not (runtime / 'eqemu_config.json').exists() and not (self.work / 'eqemu_config.json').exists():
             example = src / 'eqemu_config.json.example'
             if example.exists(): shutil.copy2(example, runtime / 'eqemu_config.json')
+        opcode_support.install_missing(self)
         if not (runtime / 'login.json').exists():
             example = src / 'login.json.example'
             if example.exists(): shutil.copy2(example, runtime / 'login.json')
@@ -1419,6 +1418,15 @@ class Engine(ManagedContent):
             result = custom_deployment.recover(self)
             self.custom_deployment_recovery_error = ''
             return dict(result, profile=self.profile, message='Custom content recovery completed; scan again before making further changes.')
+        if op == 'opcode_scan':
+            return opcode_support.scan(self, args)
+        if op in ('opcode_apply', 'opcode_restore'):
+            mutate = opcode_repair.apply if op == 'opcode_apply' else opcode_repair.restore
+            message = mutate(self, args)
+            # The durable transaction already committed. Discard any late
+            # cancel before retrieving the updated, read-only comparison.
+            self.cancel.clear()
+            return dict(opcode_support.scan(self), message=message)
         if op.startswith('quest_sync_'):
             methods = {'status': quest_sync.status, 'scan': quest_sync.scan, 'files': quest_sync.files,
                        'diff': quest_sync.diff, 'apply': quest_sync.apply}

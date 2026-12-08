@@ -13,6 +13,7 @@ import time
 import custom_deployment as deployment
 import client_launch_compatibility
 import content_baseline
+import opcode_support
 import quest_sync
 import source_updates
 import traditional_build
@@ -22,13 +23,13 @@ import takp_runtime
 
 LABELS = {'source': 'Imported server source', 'build': 'Built server',
           'deployed': 'Deployed server', 'quests': 'Quests', 'plugins': 'Perl plugins',
-          'lua_modules': 'Lua modules', 'maps': 'Maps', 'assets': 'Server support files',
+          'lua_modules': 'Lua modules', 'maps': 'Maps', 'assets': 'Opcodes & patches',
           'lon': 'Legends of Norrath', 'client_data': 'Generated client data',
           'database': 'Database migrations', 'compatibility': 'Client/server compatibility'}
 TARGETS = {'source': 'source-update-check', 'build': 'source-update-build',
            'deployed': 'source-update-deploy', 'quests': 'quest-scan',
            'plugins': 'quest-scan', 'lua_modules': 'quest-scan', 'maps': 'maps-git',
-           'assets': 'assets-git', 'lon': 'lon-verify', 'client_data': 'export-client',
+           'assets': 'opcode-scan', 'lon': 'lon-verify', 'client_data': 'export-client',
            'database': 'load-backups', 'compatibility': 'client-spellbook-check'}
 STATES = ('current', 'attention', 'review', 'not_applicable')
 
@@ -251,44 +252,13 @@ def _independent_content(engine):
 
 
 def _assets(engine):
-    try:
-        root = _path(engine, 'sources/current')
-        if engine.profile == 'traditional':
-            pairs = traditional_content.assets_plan(root)
-            target = _path(engine, 'server/assets')
-        elif engine.profile == 'takp':
-            pairs = {name: root / relative for name, relative in takp_runtime.ASSETS.items()}
-            target = _path(engine, 'server/assets')
-        else:
-            root = root / 'Release-NMS-Server' if (root / 'Release-NMS-Server').is_dir() else root
-            pairs = {}
-            for path in root.rglob('*.conf'):
-                _check(engine)
-                if path.name.startswith(('patch_', 'opcodes', 'mail_opcodes', 'login_opcodes')):
-                    if path.name in pairs:
-                        raise ValueError('Duplicate source support filename; review configured destinations: ' + path.name)
-                    pairs[path.name] = path
-            target = _path(engine, 'server')
-        if not pairs:
-            raise ValueError('Imported source has no comparable support-file set; review its opcode/patch configuration')
-        counts = dict(new=0, changed=0, matching=0, runtime_only=0, errors=0)
-        for name, path in pairs.items():
-            _check(engine)
-            destination = deployment.confined(engine, target / name)
-            if not destination.exists():
-                counts['new'] += 1
-            elif _digest(engine, path) == _digest(engine, destination):
-                counts['matching'] += 1
-            else:
-                counts['changed'] += 1
-        row = _comparison_row('assets', counts)
-        if engine.profile != 'traditional':
-            row['action']['target'] = 'source-update-deploy'
-            row['detail'] += ' Existing support files may be preserved during deployment; review differences with the file manager before replacing them.'
-        return row
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        _check(engine)
-        return _row('assets', 'review', str(error))
+    report = opcode_support.scan(engine, history=False)
+    counts = report['counts']
+    condition = ('modified' if counts['changed'] else 'missing' if counts['missing'] else report['state'])
+    return _row('assets', report['state'], report['detail'], condition=condition,
+                counts=dict(new=counts['missing'], changed=counts['changed'], matching=counts['matching'],
+                            runtime_only=0, errors=counts['unavailable']), source_label=report['source_label'],
+                watch_paths=opcode_support.watch_paths(engine, report) if report['state']=='current' else [])
 
 
 def _maps(engine):

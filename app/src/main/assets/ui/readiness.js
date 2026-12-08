@@ -11,6 +11,7 @@
  function button(id,text,handler,className='secondary'){const node=el('button',text,className);node.type='button';node.id=id;node.addEventListener('click',handler);return node;}
  async function go(id){
   try{
+   if(id==='opcode-scan'){await window.openOpcodeReview();return;}
    if(/^takp-content-(quests|maps)$/.test(id)&&typeof window.reviewTakpContent==='function'){
     window.reviewTakpContent(id.slice('takp-content-'.length));return;
    }
@@ -114,7 +115,7 @@
   if(action.kind==='play'&&currentTab==='setup'){tab('play');window.scrollTo(0,0);}
   if(action.kind==='setup'){
    await setup(action.mode);
-   if(action.row&&selected===activeProfile)go('setup-fix-'+action.row);
+   if(action.row&&selected===activeProfile)await go(action.row==='opcodes'?'opcode-scan':'setup-fix-'+action.row);
    return;
   }
   if(action.kind==='refresh'){await poll();return;}
@@ -196,11 +197,11 @@
   }
  }
  function updateTarget(row){
-  const targets={source:'source-update-check',build:profileState()?.source_update?.requires_fresh_build?'source-update-fresh':'source-update-build',deployed:'source-update-deploy',quests:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',plugins:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',lua_modules:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',maps:activeProfile==='takp'?'takp-setup':'maps-git',assets:activeProfile==='traditional'?'assets-git':activeProfile==='takp'?'takp-setup':'source-update-check',lon:'lon-scan',client_data:'export-client',database:'database'};
+  const targets={source:'source-update-check',build:profileState()?.source_update?.requires_fresh_build?'source-update-fresh':'source-update-build',deployed:'source-update-deploy',quests:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',plugins:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',lua_modules:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',maps:activeProfile==='takp'?'takp-setup':'maps-git',assets:'opcode-scan',lon:'lon-scan',client_data:'export-client',database:'database'};
   if(row.state==='not_applicable')return null;
   if(activeProfile==='takp'&&['quests','lua_modules','maps'].includes(row.id))return 'takp-content-'+(row.id==='maps'?'maps':'quests');
   if(row.id==='build')return targets.build;
-  if(row.id==='assets'&&activeProfile!=='traditional')return 'file-path';
+  if(row.id==='assets'||row.id==='opcodes')return 'opcode-scan';
   const target=row.action?.target;
   return target&&(!window.launcherControlAvailable||window.launcherControlAvailable($(target)))?target:targets[row.id];
  }
@@ -240,7 +241,7 @@
   quick.append(button('play-controls','Controller mappings',()=>go('controller-layer')),button('play-content','Customize gameplay',()=>go('gameplay')),button('play-backup','Back up this world',()=>go('session-export')),button('play-updates','Review server updates',()=>go('update-checklist')));
   play.append(quick);
   updates.append(el('h2','Source comparison'),el('p','Compare the installed world with your imported source and recorded component revisions. This check does not download, replace, or delete files.','hint'));
-  const buttons=el('div',undefined,'buttons');buttons.append(button('update-checklist-scan','Compare with imported source',scan,''),button('update-checklist-source','Review source updates',()=>go('source-update-check')));updates.append(buttons);
+  const buttons=el('div',undefined,'buttons');buttons.append(button('update-checklist-scan','Compare with imported source',scan,''),button('update-checklist-source','Review source updates',()=>go('source-update-check')),button('update-opcodes','Opcodes',()=>go('opcode-scan')));updates.append(buttons);
   const summary=el('p');summary.id='update-checklist-summary';summary.setAttribute('role','status');summary.setAttribute('aria-live','polite');updates.append(summary);
   const revisions=el('p',undefined,'hint');revisions.id='update-checklist-revisions';updates.append(revisions);
   const updateRows=el('ul',undefined,'readiness-list');updateRows.id='update-checklist-rows';updates.append(updateRows);
@@ -305,7 +306,7 @@
   text('update-checklist-summary',message);
   const revision=record=>record?.revision||record?.commit||'Not recorded';
   text('update-checklist-revisions',report?'Imported source: '+revision(report.source)+' · Staged build: '+revision(report.staged)+' · Deployed: '+revision(report.deployed):'');
-  renderRows($('update-checklist-rows'),report?report.rows.map(row=>({...row,target:updateTarget(row),actionLabel:'Review'})):[],'update-row-');
+  renderRows($('update-checklist-rows'),report?report.rows.map(row=>({...row,target:updateTarget(row),actionLabel:['assets','opcodes'].includes(row.id)?'Review opcodes':'Review'})):[],'update-row-');
  };
  Object.assign(operationLabels,{update_checklist_scan:'Checking installed world files'});
  // Native imports/restores can replace a world outside the backend job queue.

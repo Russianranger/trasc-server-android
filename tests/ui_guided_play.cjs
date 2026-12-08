@@ -11,10 +11,10 @@ async function pageFor(browser,profile,alive=true){
  page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(({profile,alive})=>{
   const f=window.fixture={profile,alive,client:false,running:false,allowStart:true,failStart:false,missingZone:false,cancel:false,failCheck:false,helpers:true,jobs:[],calls:[]};
-  const rows=['server','database','maps','scripts','client_files','client_data','compatibility','connection','account','bots','rules'].map(id=>({
+  const rows=['server','database','maps','scripts','opcodes','client_files','client_data','compatibility','connection','account','bots','rules'].map(id=>({
    id,label:id,group:({database:'imports',maps:'imports',client_files:'imports',client_data:'client',compatibility:'client',connection:'client',account:'account'})[id]||'server',
    state:profile==='traditional'&&id==='compatibility'?'optional':'verified',detail:'Profile-local check',target:'client-prepare'}));
-  f.setup={profile,ready:true,rows,verified:profile==='traditional'?10:11,required:profile==='traditional'?10:11,checked_at:100,events:[]};
+  f.setup={profile,ready:true,rows,verified:profile==='traditional'?11:12,required:profile==='traditional'?11:12,checked_at:100,events:[]};
   const state=()=>({
    profile:f.profile,running:f.running,source:{commit:'fixture'},source_update:{deployed_revision:'fixture'},
    settings:{ip:'127.0.0.1',login_port:profile==='takp'?6000:5999,repo:'local',ref:'main',workers:1,jobs:1},
@@ -35,7 +35,7 @@ async function pageFor(browser,profile,alive=true){
    if(op==='runtime_start'){f.alive=true;f.setup.checking=false;}
    if(op==='setup_scan'){
     f.setup.ready=!f.failCheck;
-    rows[5].state=f.failCheck?'attention':'verified';rows[5].detail=f.failCheck?'Client data needs repair':'Files match';
+    rows[6].state=f.failCheck?'attention':'verified';rows[6].detail=f.failCheck?'Client data needs repair':'Files match';
     result=job(op);
    }
    if(op==='start'){f.running=!f.failStart;result=job(op,f.failStart);}
@@ -77,7 +77,7 @@ async function pageFor(browser,profile,alive=true){
    assert.equal(await page.evaluate(()=>fixture.calls.find(c=>c.op==='client_start').args.mode),'client');
    assert.equal(await page.evaluate(()=>fixture.calls.find(c=>c.op==='client_start').args.native_dinput8),p==='custom','Keep the per-profile client adapter');
    assert.equal(await page.evaluate(()=>fixture.calls.find(c=>c.op==='client_start').args.audio),true,'Keep saved client options');
-   if(p==='traditional')assert.match(await page.textContent('#play-sync-summary'),/10 of 10/);
+   if(p==='traditional')assert.match(await page.textContent('#play-sync-summary'),/11 of 11/);
    assert.equal(await page.textContent('#play-primary'),'Return to game');
    await click();assert.deepEqual((await calls()).slice(-2),['client_view','client_view']);
    await done();
@@ -116,7 +116,7 @@ async function pageFor(browser,profile,alive=true){
   {
    const {page,calls,click,done}=await pageFor(browser,'custom',false);
    // A saved scan flag cannot mean a job is still running after Android killed the runtime.
-   await page.evaluate(async()=>{fixture.setup.checking=true;fixture.setup.rows[5].state='verifying';await poll();});
+   await page.evaluate(async()=>{fixture.setup.checking=true;fixture.setup.rows[6].state='verifying';await poll();});
    await page.waitForFunction(()=>window.guidedPlayDecision().kind==='verify');
    assert(!await page.isDisabled('#play-primary'));
    await click();assert.deepEqual(await calls(),['runtime_start','setup_scan']);
@@ -126,7 +126,7 @@ async function pageFor(browser,profile,alive=true){
    const {page,calls,click,done}=await pageFor(browser,'traditional',false);
    await page.evaluate(async()=>{
     Object.assign(fixture.setup,{checking:true,plan:{profile:'traditional',state:'running',steps:[],completed:0}});
-    fixture.setup.rows[5].state='verifying';await poll();
+    fixture.setup.rows[6].state='verifying';await poll();
    });
    await page.waitForFunction(()=>window.guidedSetupState().resumable);
    assert.equal(await page.textContent('#play-primary'),'Resume setup');

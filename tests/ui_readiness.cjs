@@ -14,7 +14,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
    if(['custom','traditional','takp'].includes(fresh)){
     Object.assign(f,{profile:fresh,installed:false,alive:false,ready:false,staging:true,setup:{profile:fresh,rows:[],ready:false}});
    }
-   const fields=[['server','server'],['database','imports'],['maps','imports'],['scripts','server'],['client_files','imports'],['client_data','client'],['compatibility','client'],['connection','client'],['account','account'],['bots','server'],['rules','server']];
+   const fields=[['server','server'],['database','imports'],['maps','imports'],['scripts','server'],['opcodes','server'],['client_files','imports'],['client_data','client'],['compatibility','client'],['connection','client'],['account','account'],['bots','server'],['rules','server']];
    f.state=()=>({profile:f.profile,source:f.ready?{commit:'old'}:null,source_update:{deployed_revision:'old'},settings:{ip:'127.0.0.1',login_port:5999,repo:'https://github.com/Russianranger/Triptych-Triumvirate',ref:'main',workers:3,jobs:2},processes:{},jobs:f.jobs,client:{imported:f.ready,prepared:f.ready,files:1,bytes:200,spell_test:{state:'off'}},maps_ready:f.ready,database_imported:f.ready,binaries_ready:f.ready,build_ready:false,running:f.running,free_bytes:50e9,setup:f.setup});
    function finish(op,result){const job={id:'job-'+f.jobs.length,operation:op,status:'done',result};f.jobs.push(job);return {id:job.id};}
    window.Trasc={call(id,op,input){setTimeout(()=>{
@@ -35,7 +35,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
     else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
     else if(op==='source_update_status')result={profile:f.profile,source_available:f.ready};
     else if(op==='setup_scan'){
-     f.setup={profile:f.profile,checked_at:Date.now()/1000,required:11,ready:true,rows:fields.map(([id,group])=>({id,group,label:id,state:'verified',detail:'Verified existing '+id,checked_at:Date.now()/1000})),events:[{at:Date.now()/1000,text:'Existing installation verified'}]};result=finish(op,f.setup);
+     f.setup={profile:f.profile,checked_at:Date.now()/1000,required:12,ready:true,rows:fields.map(([id,group])=>({id,group,label:id,state:'verified',detail:'Verified existing '+id,checked_at:Date.now()/1000})),events:[{at:Date.now()/1000,text:'Existing installation verified'}]};result=finish(op,f.setup);
     }else if(op==='setup_plan')result=finish(op,f.setup.plan={profile:f.profile,token:'review-token',state:'reviewed',completed:0,steps:[{operation:'setup_scan',label:'Verify retained installation'}],message:'Existing database, accounts and rules retained.'});
     else if(op==='setup_run'){f.setup.plan.state='complete';f.setup.plan.completed=1;result=finish(op,{...f.setup,message:'Reviewed work completed and verified.'});}
     else if(op==='pick')result={cancelled:true};
@@ -53,7 +53,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   assert.equal(await page.locator('#setup-step-list #client-import').count(),1,'Real client import form is inline');
   assert.equal(await page.locator('#setup-step-list #source-updates-panel').count(),1,'Matched updates remain on setup');
   assert.equal(await page.locator('#setup-step-list #takp-create-account').count(),1);
-  assert((await page.textContent('#setup-progress')).includes('0 / 11'),'Presence alone is not verified');
+  assert((await page.textContent('#setup-progress')).includes('0 / 12'),'Presence alone is not verified');
   await page.click('#setup-mode-restore');
   for(const selector of ['.setup-progress-bar','#setup-step-list','#setup-plan-wrap','#setup-tools'])assert(await page.isHidden(selector),'Restore hides '+selector);
   for(const [id,heading,action] of [['session-import','Single Profile Restore','Choose single-profile ZIP'],['session-import-all','All Profile Restore','Choose all-profile ZIP']]){
@@ -65,7 +65,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
   await page.click('#session-import');await idle();assert.equal(await page.evaluate(()=>currentTab),'setup','Cancelled picker remains on setup');
   await page.click('#setup-mode-existing');
   assert(await page.isHidden('#setup-next'),'Existing setup leads with Verify, without a competing review action');
-  await page.click('#setup-check');await page.waitForFunction(()=>document.getElementById('setup-progress').textContent.includes('11 / 11'));
+  await page.click('#setup-check');await page.waitForFunction(()=>document.getElementById('setup-progress').textContent.includes('12 / 12'));
   assert.equal(await page.evaluate(()=>fixture.calls.filter(c=>['import_database','takp_create_account','save_gameplay','start','client_start'].includes(c.op)).length),0,'Inspection cannot reset accounts/rules or launch');
   assert.equal(await page.locator('#setup-group-server').getAttribute('data-state'),'verified');
   assert(await page.isVisible('#setup-launch'),'Verified installation offers Play');
@@ -146,10 +146,10 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
    }
    if(profile==='traditional'){
     await page.evaluate(()=>{
-     fixture.setup.rows=['server','scripts','database','maps','client_files','client_data','connection','account','bots','rules','compatibility'].map(id=>({id,group:'client',state:id==='compatibility'?'optional':'verified',label:id,detail:'Checked'}));
+     fixture.setup.rows=['server','scripts','opcodes','database','maps','client_files','client_data','connection','account','bots','rules','compatibility'].map(id=>({id,group:'client',state:id==='compatibility'?'optional':'verified',label:id,detail:'Checked'}));
      fixture.setup.ready=true;render(fixture.state());
     });
-    assert((await page.textContent('#setup-progress')).includes('10 / 10 required checks passed'));
+    assert((await page.textContent('#setup-progress')).includes('11 / 11 required checks passed'));
     assert((await page.textContent('#setup-first-login')).includes('first login'));
    }
   }

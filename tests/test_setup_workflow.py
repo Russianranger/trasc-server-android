@@ -1,4 +1,5 @@
 """Check isolation, evidence freshness and durable reviewed work."""
+import hashlib
 import json
 import zipfile
 from pathlib import Path
@@ -17,8 +18,12 @@ class SetupTests(unittest.TestCase):
             current_job={},check_cancel=lambda:None,server_running=lambda:False,
             _local_client=lambda required=True:None,dispatch=Mock(),ensure_db=Mock(),
             mysql=Mock(return_value='column\n1\n'),db=types.SimpleNamespace(poll=lambda:None))
+    @staticmethod
+    def checked(engine,key,*args):
+        watch={'watch_paths':['server/patch_RoF2.conf']} if key=='opcodes' else {}
+        return setup._row(key,'verified','checked',**watch)
     def verified(self, engine=None):
-        with patch.object(setup,'_check',side_effect=lambda e,k,a,args:setup._row(k,'verified','checked')):
+        with patch.object(setup,'_check',side_effect=self.checked):
             return setup.scan(engine or self.engine)
     def rows(self,engine=None):return {r['id']:r for r in setup.status(engine or self.engine)['rows']}
     def put(self,path,text):
@@ -43,6 +48,170 @@ class SetupTests(unittest.TestCase):
         setup.invalidate(self.engine,'import_maps')
         self.assertEqual(self.rows()['maps']['state'],'stale')
         self.assertEqual(self.rows()['server']['state'],'verified')
+    def test_opcode_failures_do_not_mask_good_scripts_in_any_world(self):
+        for profile in ('custom','traditional','takp'):
+            engine=self.make(profile)
+            scripts=[{'state':'current','label':'Quests','detail':'Match'}]
+            with self.subTest(profile=profile), patch.object(setup.checklist,'_custom_scripts' if profile=='custom' else '_independent_content',return_value=scripts), \
+                    patch.object(setup.checklist,'_assets',return_value={'state':'review','detail':'Check patch_SoD.conf'}) as assets:
+                setup.scan(engine,{'checks':['scripts','opcodes']})
+                rows=self.rows(engine)
+                self.assertEqual(rows['scripts']['state'],'verified')
+                self.assertNotIn('opcode',rows['scripts']['label'].lower())
+                self.assertEqual(rows['opcodes']['state'],'attention')
+                self.assertEqual(rows['opcodes']['target'],'opcode-scan')
+                self.assertIn('patch_SoD.conf',rows['opcodes']['detail'])
+                assets.assert_called_once_with(engine)
+                engine.ensure_db.assert_not_called()
+                engine.mysql.assert_not_called()
+
+    def test_matched_opcode_changes_stay_out_of_quest_receipt(self):
+        self.put('server/quests/player.lua','script')
+        self.put('server/patch_RoF2.conf','changed')
+        self.put('logs/matched-release.json',json.dumps({'source_commit':'a'*40,'installed':{
+            'server/quests/player.lua':hashlib.sha256(b'script').hexdigest(),
+            'server/patch_RoF2.conf':hashlib.sha256(b'expected').hexdigest()}}))
+        self.put('server/eqemu_config.json','{"server":{}}')
+        setup.scan(self.engine,{'checks':['scripts','opcodes']})
+        self.assertEqual(self.rows()['scripts']['state'],'verified')
+        self.assertEqual(self.rows()['opcodes']['state'],'attention')
+        self.put('server/quests/player.lua','edit')
+        setup.scan(self.engine,{'checks':['scripts']})
+        self.assertEqual(self.rows()['scripts']['state'],'attention')
+        self.assertIn('player.lua',self.rows()['scripts']['detail'])
+        self.put('server/patch_RoF2.conf','expected')
+        setup.operation_finished(self.engine,'opcode_scan')
+        self.assertEqual(self.rows()['opcodes']['state'],'verified')
+        self.assertEqual(self.rows()['scripts']['state'],'attention')
+
+    def test_reopen_old_duplicate_warning_and_scan_once(self):
+        self.put('server/eqemu_config.json',json.dumps({'server':{'directories':{
+            'plugins':'quests/plugins','lua_modules':'quests/lua_modules'}}}))
+        for source,target in [('Release-NMS-Quests/global/a.lua','quests/global/a.lua'),
+                              ('Release-NMS-Plugins/test.pl','quests/plugins/test.pl'),
+                              ('Release-NMS-Quests/lua_modules/lib.lua','quests/lua_modules/lib.lua'),
+                              ('Release-NMS-Server/utils/patches/patch_SoD.conf','patch_SoD.conf'),
+                              ('Release-NMS-Server/utils/patches/patch_RoF2.conf','patch_RoF2.conf')]:
+            self.put('sources/current/'+source,'original')
+            self.put('server/'+target,'original')
+        self.put('sources/current/Release-NMS-Server/utils/EQExtractor2/EQExtractor2/patch_SoD.conf','developer')
+        self.verified()
+        record=setup.load(self.engine)
+        del record['rows']['opcodes']
+        record['rows']['scripts'].update(label='Quests, plugins and opcodes',state='attention',
+            detail='Server support files: Duplicate source support filename; review configured destinations: patch_SoD.conf')
+        record['plan']={'state':'interrupted','steps':[{'operation':'export_client','args':{}}],'completed':0}
+        setup._save(self.engine,record)
+        setup.initialize(self.engine)
+        self.assertEqual(self.rows()['opcodes']['state'],'stale')
+        self.assertNotIn('patch_SoD.conf',self.rows()['scripts']['detail'])
+        with patch.object(setup.checklist,'_custom_scripts',wraps=setup.checklist._custom_scripts) as scripts:
+            setup.operation_finished(self.engine,'opcode_scan')
+            self.assertTrue(setup.status(self.engine)['ready'])
+            self.assertEqual(self.rows()['opcodes']['target'],'opcode-scan')
+            setup.operation_finished(self.engine,'opcode_scan')
+            scripts.assert_called_once_with(self.engine)
+        self.assertEqual(setup.load(self.engine)['plan'],record['plan'])
+        self.put('sources/current/Release-NMS-Server/utils/patches/patch_New.conf','new')
+        self.assertEqual(self.rows()['opcodes']['state'],'stale')
+        self.assertEqual(self.rows()['scripts']['state'],'verified')
+        self.engine.ensure_db.assert_not_called()
+        self.engine.mysql.assert_not_called()
+
+    def test_changed_build_revision_blocks_repairs_from_other_source(self):
+        self.put('server/eqemu_config.json','{"server":{}}')
+        self.put('sources/current/trasc-source.json',json.dumps({'commit':'a'*40}))
+        self.put('sources/current/utils/patches/patch_RoF2.conf','runtime')
+        self.put('server/patch_RoF2.conf','runtime')
+        self.put('server/bin/build-info.json',json.dumps({'source':{'commit':'a'*40}}))
+        setup.operation_finished(self.engine,'opcode_scan')
+        self.assertEqual(self.rows()['opcodes']['state'],'verified')
+        self.put('server/bin/build-info.json',json.dumps({'source':{'commit':'b'*40},'built':123}))
+        self.assertEqual(self.rows()['opcodes']['state'],'stale')
+        report=setup.opcode_support.scan(self.engine)
+        self.assertFalse(report['can_repair'])
+        self.assertIn('differs from the deployed build',report['detail'])
+
+    def test_prior_combined_success_requires_separate_opcode_evidence(self):
+        self.verified()
+        record=setup.load(self.engine)
+        del record['rows']['opcodes']
+        record['rows']['scripts'].update(label='Quests, plugins and opcodes')
+        setup._save(self.engine,record)
+        setup.initialize(self.engine)
+        self.assertEqual(self.rows()['scripts']['state'],'verified')
+        self.assertFalse(setup.status(self.engine)['ready'])
+        with patch.object(setup.checklist,'_assets',return_value={'state':'current','detail':'Verified files','watch_paths':['server/patch_RoF2.conf']}), \
+                patch.object(setup.checklist,'_custom_scripts',side_effect=AssertionError('Unneeded quest scan')):
+            setup.operation_finished(self.engine,'opcode_scan')
+            self.assertTrue(setup.status(self.engine)['ready'])
+
+    def test_opcode_change_invalidates_only_opcode_evidence_and_preserves_resume(self):
+        self.put('server/cfg/patch_SoD.conf','original')
+        evidence={'state':'current','detail':'Verified files','watch_paths':['server/cfg/patch_SoD.conf']}
+        with patch.object(setup.checklist,'_assets',return_value=evidence) as assets:
+            self.verified()
+            setup.operation_finished(self.engine,'opcode_scan')
+            plan=setup.preview(self.engine,{})
+            self.put('server/cfg/patch_SoD.conf','different')
+            self.assertEqual(self.rows()['opcodes']['state'],'stale')
+            self.assertEqual(self.rows()['scripts']['state'],'verified')
+            with self.assertRaisesRegex(ValueError,'changed after review'):
+                setup.run(self.engine,{'token':plan['token'],'confirmed':True})
+            assets.assert_called_once_with(self.engine)  # Polling never repeats the scan.
+            for op,state in [('opcode_apply','paused'),('opcode_restore','interrupted')]:
+                record=setup.load(self.engine)
+                record['plan']={'state':state,'steps':[{'operation':'export_client','args':{}}],'completed':0}
+                setup._save(self.engine,record)
+                setup.invalidate(self.engine,op)
+                self.assertEqual(self.rows()['opcodes']['state'],'stale')
+                setup.operation_finished(self.engine,op)
+                self.assertEqual(self.rows()['opcodes']['state'],'verified')
+                self.assertEqual(setup.load(self.engine)['plan'],record['plan'])
+                self.assertEqual(self.rows()['database']['state'],'verified')
+                self.assertEqual(self.rows()['scripts']['state'],'verified')
+            plan=setup.preview(self.engine,{})
+            setup.invalidate(self.engine,'opcode_apply')
+            with self.assertRaisesRegex(ValueError,'expired'):
+                setup.run(self.engine,{'token':plan['token'],'confirmed':True})
+            self.assertEqual(setup.load(self.engine)['plan']['state'],'interrupted')
+
+    def test_legacy_or_unsafe_opcode_paths_do_not_erase_other_checks(self):
+        self.verified()
+        record=setup.load(self.engine)
+        self.put('server/real.conf','opcodes')
+        (self.engine.work/'server/patch_SoD.conf').symlink_to('real.conf')
+        row=record['rows']['opcodes']
+        row.pop('watch_paths')
+        setup._save(self.engine,record)
+        self.assertEqual(self.rows()['opcodes']['state'],'stale')
+        for paths in [['../secret'],['/etc/passwd'],['database/local.ibd'],['server/patch_SoD.conf'],[None],['.'],
+                      ['server/patch_RoF2.conf']*161,['server/'+'x'*1025]]:
+            row['watch_paths']=paths
+            setup._save(self.engine,record)
+            self.assertEqual(self.rows()['opcodes']['state'],'attention',paths)
+            self.assertEqual(self.rows()['database']['state'],'verified')
+        with patch.object(setup.checklist,'_assets',return_value={'state':'review','detail':'Unsafe target'}):
+            setup.scan(self.engine,{'checks':['opcodes']})
+        self.assertNotIn('watch_paths',self.rows()['opcodes'])
+        self.assertEqual(self.rows()['server']['state'],'verified')
+
+    def test_stop_before_opcode_repair_keeps_interrupted_steps(self):
+        previous=setup.preview(self.engine,{})
+        record=setup.load(self.engine)
+        record['plan']['state']='interrupted'
+        setup._save(self.engine,record)
+        setup.invalidate(self.engine,'stop')
+        self.assertEqual(setup.load(self.engine)['plan']['steps'],previous['steps'])
+        self.assertEqual(setup.load(self.engine)['plan']['state'],'interrupted')
+
+    def test_opcode_invalidation_is_component_specific(self):
+        for operation in ('import_source','source_update_apply','deploy','deploy_update','matched_release_apply','takp_setup','rollback'):
+            self.assertIn('opcodes',setup.affected(operation))
+        self.assertEqual(setup.affected('import_content',{'kind':'assets'}),{'opcodes'})
+        self.assertEqual(setup.affected('import_content',{'kind':'quests'}),{'scripts'})
+        self.assertEqual(setup.affected('quest_sync_apply'),{'scripts'})
+        self.assertEqual(setup.affected('opcode_scan'),set())
     def test_restore_epoch_discards_archived_green_results(self):
         self.verified();self.engine.config.update(setup_restore_epoch='new',setup_restored_at=123)
         self.assertFalse(setup.status(self.engine)['ready'])
@@ -117,7 +286,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(renewed['state'],'reviewed')
     def test_plan_single_use_with_real_completion(self):
         p=setup.preview(self.engine,{})
-        with patch.object(setup,'_check',side_effect=lambda e,k,a,args:setup._row(k,'verified','checked')):
+        with patch.object(setup,'_check',side_effect=self.checked):
             result=setup.run(self.engine,{'token':p['token'],'confirmed':True})
         self.assertEqual(result['plan']['state'],'complete');self.assertEqual(result['plan']['completed'],1)
         with self.assertRaises(ValueError):setup.run(self.engine,{'token':p['token'],'confirmed':True})
@@ -159,7 +328,7 @@ class SetupTests(unittest.TestCase):
             self.assertTrue(engine.config['database_imported']);order.append('review matched');return {'token':'reviewed','conflicts':[]}
         self.engine.dispatch.side_effect=dispatch
         release={'sha256':'a'*64,'version':'0.7.1-beta'}
-        with patch.object(matched_release,'pin',return_value=release),patch.object(matched_release,'preview',side_effect=review),patch.object(matched_release,'apply',side_effect=lambda e,a:order.append('apply matched')),patch.object(setup,'_check',side_effect=lambda e,k,a,args:setup._row(k,'verified','checked')):
+        with patch.object(matched_release,'pin',return_value=release),patch.object(matched_release,'preview',side_effect=review),patch.object(matched_release,'apply',side_effect=lambda e,a:order.append('apply matched')),patch.object(setup,'_check',side_effect=self.checked):
             p=setup.preview(self.engine,{'tasks':[{'operation':'import_database','args':{'selection':'seed'}},{'operation':'setup_matched_install'},{'operation':'prepare_client','args':{'resolution':'1280x720'}}]})
             self.assertIn('matched Custom release 0.7.1-beta',p['steps'][1]['label'])
             setup.run(self.engine,{'token':p['token'],'confirmed':True})
@@ -181,11 +350,11 @@ class SetupTests(unittest.TestCase):
     def test_traditional_first_login_excluded_from_required_total(self):
         engine=self.make('traditional')
         def checked(e,key,*args):
-            return setup._row(key,'optional' if key=='compatibility' else 'verified','ok')
+            return setup._row(key,'optional','ok') if key=='compatibility' else self.checked(e,key)
         with patch.object(setup,'_check',side_effect=checked):
             result=setup.scan(engine)
         self.assertTrue(result['ready'])
-        self.assertEqual((result['verified'],result['required']),(10,10))
+        self.assertEqual((result['verified'],result['required']),(11,11))
         self.assertEqual(result['first_login'],['Client/server compatibility'])
         setup.invalidate(engine,'client_dll_deploy')
         self.assertFalse(setup.status(engine)['ready'])
@@ -199,9 +368,9 @@ class SetupTests(unittest.TestCase):
         self.assertTrue(setup.status(self.engine)['ready'])
         self.put('server/eqemu_config.json','{"other":1}')
         self.assertEqual(self.rows()['connection']['state'],'stale')
-        with patch.object(setup,'_check',side_effect=lambda e,k,*a:setup._row(k,'verified','ok')) as check:
+        with patch.object(setup,'_check',side_effect=self.checked) as check:
             setup.operation_finished(self.engine,'start')
-        self.assertEqual({call.args[1] for call in check.call_args_list},{'scripts','connection'})
+        self.assertEqual({call.args[1] for call in check.call_args_list},{'scripts','opcodes','connection'})
         self.assertTrue(setup.status(self.engine)['ready'])
         self.put('server/login.json','{"account":{}}')
         self.assertEqual(self.rows()['account']['state'],'stale')

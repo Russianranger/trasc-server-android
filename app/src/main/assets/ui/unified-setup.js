@@ -18,6 +18,9 @@
  let running=false,mode='new',profile=null,plan=null,mounted=false,staged={},forcedMode=null,changingInputs=false;
  let restored=false;
  try{restored=!!sessionStorage.getItem('trasc.open-restored-setup');}catch{}
+ const checkCount=12;
+ const oldOpcodeWarning=r=>r.id==='scripts'&&(r.recheck_with_opcodes||/duplicate source support filename|server support files|(?:patch_|opcodes).*\.conf/i.test(r.detail||''));
+ let opcodes;
  const followed=new Set();let followJob=null;
  const docks=new Map(),renderOriginal=window.renderReadiness;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -35,17 +38,17 @@
    const rows=Object.values(saved.rows||{}).map(r=>stopped&&r.state==='verifying'
     ?{...r,state:'stale',detail:'Check interrupted. Verify this world again.'}:r);
    const plan=stopped&&saved.plan?.state==='running'?{...saved.plan,state:'interrupted'}:saved.plan;
-   return {...saved,rows,plan,checking:!stopped&&!!saved.checking,ready:rows.length===11&&rows.every(r=>['verified','optional'].includes(r.state)),historical:true};
+   return {...saved,rows,plan,checking:!stopped&&!!saved.checking,ready:rows.length===checkCount&&rows.some(r=>r.id==='opcodes'&&r.state==='verified')&&rows.every(r=>['verified','optional'].includes(r.state)),historical:true};
   }
   return {profile:activeProfile,rows:[],origin:snapshot?.origin,configured:snapshot?.configured};
  }
  function status(){
   const e=evidence(),rows=e.rows||[],historical=!!e.historical;
-  const verified=rows.filter(r=>r.state==='verified').length,required=11-rows.filter(r=>r.state==='optional').length;
+  const verified=rows.filter(r=>r.state==='verified').length,required=checkCount-rows.filter(r=>r.state==='optional').length;
   const runtimeReady=!!(lastNative?.installed&&lastClientNative?.installed&&lastClientNative?.directx_installed);
   const resumable=['paused','interrupted'].includes(e.plan?.state);
   return {mode,evidence:e,verified,required,historical,runtimeReady,resumable,
-   ready:!!(runtimeReady&&lastNative?.alive&&!historical&&e.ready&&!e.checking&&verified===required)};
+   ready:!!(runtimeReady&&lastNative?.alive&&!historical&&e.ready&&!e.checking&&rows.some(r=>r.id==='opcodes'&&r.state==='verified')&&verified===required)};
  }
  function locked(){return !!(running||busy||sessionAction||lastNative?.installing||lastNative?.session_busy||lastNative?.lon_input?.busy||lastClientNative?.busy||state()?.jobs?.some(j=>['queued','running'].includes(j.status)));}
  function rememberMode(value){
@@ -85,6 +88,7 @@
  function repair(r){
   const takp=activeProfile==='takp',trad=activeProfile==='traditional',custom=activeProfile==='custom';
   const s=state();
+  if(r.id==='opcodes'||oldOpcodeWarning(r))return ['opcode-scan','Review opcodes'];
   const actions={
    runtime:[lastNative?.installed?'setup-runtime-open':'setup-install-runtimes',lastNative?.installed?'Open runtime':'Install services'],
    client_runtime:['setup-install-runtimes','Install missing helpers'],
@@ -92,7 +96,7 @@
    database:takp?[s?.database_imported?'takp-setup':'takp-initialize','Review TAKP world']:custom&&s?.database_imported?['matched-update-check','Review migrations']:['database-deployment','Review database'],
    server:custom?['matched-update-check','Review matched server']:[s?.build_ready?'deploy-build':'build-server','Review server build'],
    maps:takp?['review-takp-maps','Review TAKP maps']:['maps-git','Review maps'],
-   scripts:custom?['quest-scan','Check scripts']:takp?(s?.takp?.components?.assets?.imported?['review-takp-quests','Review TAKP quests']:['takp-setup','Review TAKP world']):[s?.traditional?.components?.quests?.imported&&!/Quests:|Perl plugins:|Lua modules:/.test(r.detail)?'assets-git':'content-git','Review quests & assets'],
+   scripts:custom?['quest-scan','Check scripts']:takp?(s?.takp?.components?.assets?.imported?['review-takp-quests','Review TAKP quests']:['takp-setup','Review TAKP world']):['content-git','Review quests & helpers'],
    compatibility:custom?['client-spellbook-check','Review client compatibility']:['client-prepare','Prepare client'],
    connection:['client-connection-reload','Check login address'],
    client_data:s?.client?.imported&&s?.database_imported&&s?.binaries_ready&&!s?.running?['review-client-data','Review file refresh']:['client-prepare','Review client preparation'],
@@ -124,6 +128,7 @@
  };
  function openGroup(group){const panel=$('setup-group-'+group);if(panel){panel.open=true;panel.scrollIntoView({block:'start'});panel.querySelector('summary').focus({preventScroll:true});}}
  async function inline(id,group){
+  if(id==='opcode-scan'){await window.openOpcodeReview();return;}
   if(id==='review-client-data'){rememberMode('existing');await review(true);return;}
   if(id==='review-takp-maps'||id==='review-takp-quests'){
    // A damaged installed component can still have a valid marker. The
@@ -321,7 +326,7 @@
   const actions=node('div',undefined,'buttons');
   actions.append(button('setup-check','Verify this world',()=>check().catch(()=>{})),button('setup-next','Review setup',()=>review()),button('setup-pause','Pause after current task',async()=>{try{const result=await api('setup_pause');feedback(result.message);}catch(e){feedback(e.message,true);}}));
   const route=button('setup-empty-action','Choose setup files',()=>window.openGuidedSetup('new'));
-  route.className='';actions.append(route);
+  route.className='';actions.append(route,button('setup-opcodes','Opcodes',()=>window.openOpcodeReview()));
   const bar=node('div',undefined,'setup-progress-bar');
   const result=named('p','setup-result');result.setAttribute('role','status');
   const meter=named('progress','setup-meter');meter.setAttribute('aria-label','Required checks verified');
@@ -342,6 +347,8 @@
    }
    d.append(body);item.append(d);list.append(item);
   }
+  opcodes=window.createOpcodeReview({work,locked,openRuntime,state,inline});
+  $('setup-body-server').prepend(opcodes.panel);
   const picker=named('div','guide-inputs'),files=node('div',undefined,'guide-files'),auto=node('div',undefined,'guide-services');
   files.append(node('h3','You provide'));
   for(const [key,label]of [['client','Choose ZIP'],['database','Choose file']]){
@@ -437,6 +444,8 @@
   const filesReady=renderFiles(s),fresh=mode==='new',restore=mode==='restore';
   const missingRuntime=mode==='existing'&&lastNative&&!lastNative.installed&&!lastNative.installing;
   const partial=!!(lastNative?.setup_profiles?.[activeProfile]?.configured||lastClientNative?.installed||rows.length||staged.client||staged.database);
+  $('setup-opcodes').hidden=!lastNative?.installed&&!rows.some(r=>r.id==='opcodes'||oldOpcodeWarning(r));
+  opcodes.render(rows.find(r=>r.id==='opcodes'),rows.find(oldOpcodeWarning));
   const firstIssue=rows.find(r=>['attention','input'].includes(r.state))||rows.find(r=>r.state==='found'&&r.checked_at)||rows.find(r=>r.state==='stale');
   const launch=window.guidedPlayDecision?.();
   const canPlay=g.ready&&(!launch||launch.kind==='play');
@@ -511,7 +520,7 @@
      box.append(node('strong',r.label),node('span',isHistorical&&r.state==='verified'&&id!=='runtime'?'Previously verified':labels[r.state]||r.state,'setup-badge'),node('p',r.detail));
      if(r.id==='rules'&&Array.isArray(r.values)){const table=node('table');for(const value of r.values){if(!Array.isArray(value))continue;const tr=node('tr');for(const item of value)tr.append(node('td',String(item)));table.append(tr);}box.append(table);}
      if(r.checked_at)box.append(node('small','Checked '+new Date(r.checked_at*1000).toLocaleString()));
-     if(r.target&&!['verified','optional','verifying'].includes(r.state)){
+     if((r.target||r.id==='opcodes'||oldOpcodeWarning(r))&&!['verified','optional','verifying'].includes(r.state)){
       const [target,label]=repair(r);
       if(target==='review-client-data')box.append(node('p','Refresh only the generated game data from the current database. Your world and characters stay in place.','hint'));
       box.append(button('setup-fix-'+r.id,label,()=>inline(target,id)));
@@ -526,7 +535,7 @@
    say('setup-status-'+id,badge);
    const panel=$('setup-group-'+id),previous=panel.dataset.state;
    panel.dataset.state=all&&!isHistorical?'verified':checking?'verifying':'pending';
-   if(all&&!isHistorical&&previous!=='verified'){
+   if(all&&!isHistorical&&previous!=='verified'&&!(id==='server'&&opcodes.panel.open)){
     let expanded=false;try{expanded=localStorage.getItem('trasc.panels.'+activeProfile+'.setup-'+id)==='true';}catch{}
     if((!expanded||panel.dataset.autoOpened==='true')&&!panel.contains(document.activeElement)){delete panel.dataset.autoOpened;panel.open=false;}
    }
@@ -539,6 +548,10 @@
  window.renderReadiness=function(){renderOriginal();render();};
  window.guidedSetupState=status;
  window.verifyGuidedSetup=check;
+ window.openOpcodeReview=async function(){
+  if(currentTab!=='setup'||mode==='restore')await window.openGuidedSetup('existing');
+  $('setup-group-server').open=true;opcodes.open();
+ };
  window.openGuidedSetup=async function(value='existing',runCheck=false){
   rememberMode(value);tab('setup');
   const g=status();

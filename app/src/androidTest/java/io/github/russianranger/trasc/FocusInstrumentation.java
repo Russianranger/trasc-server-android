@@ -81,7 +81,9 @@ public final class FocusInstrumentation extends Instrumentation {
             SystemClock.sleep(650);
             if(!"true".equals(js("document.activeElement.id==='setup-mode-restore'")))throw new AssertionError("Stick kept scrolling after release");
             step(-1,"setup-mode-existing");
-            result.putString("stream","PASS launcher stick and WebView focus");
+            js("document.getElementById('setup-opcodes').click()");
+            await("document.getElementById('opcode-panel')?.open && document.getElementById('opcode-scan')?.offsetWidth");
+            result.putString("stream","PASS launcher stick and WebView focus, opened Opcode files");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable error){
             result.putString("stream",android.util.Log.getStackTraceString(error));

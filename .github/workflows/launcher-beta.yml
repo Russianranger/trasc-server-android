@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [fix/launcher-focus-081]
+    branches: [fix/opcode-review-082]
 permissions:
   contents: read
 concurrency:
@@ -99,11 +99,11 @@ jobs:
         run: |
           gradle --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.8.1-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.8.2-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='97' versionName='0.8.1-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='98' versionName='0.8.2-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)

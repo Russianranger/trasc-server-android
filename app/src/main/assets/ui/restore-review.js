@@ -4,7 +4,7 @@
 (()=>{
  const labels={custom:'Triptych',traditional:'Traditional',takp:'TAKP'};
  const issues={client_data:'Generated client files',client_files:'Client installation',compatibility:'Client compatibility',
-  server:'Server files',maps:'World maps',scripts:'Quests and scripts',database:'Database',connection:'Login address',
+  server:'Server files',maps:'World maps',scripts:'Quests and scripts',opcodes:'Opcodes and patches',database:'Database',connection:'Login address',
   account:'Login account',rules:'Gameplay rules',bots:'Companion data'};
  const build=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
  const pendingKey='trasc.show-restore-result';

@@ -1,12 +1,14 @@
 # TRASC Server for Android
 
-**[Download TRASC Android Beta 0.8.1 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.8.1-beta/trasc-server-android-beta-0.8.1.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.8.1-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
+**[Download TRASC Android Beta 0.8.2 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.8.2-beta/trasc-server-android-beta-0.8.2.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.8.2-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
 
-Install over the signed 0.8.0 or 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
+Install over the signed 0.8.1, 0.8.0 or 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
+
+**Manage → Setup → Opcodes** compares each installed patch and opcode file with its server source. If an earlier check flagged a duplicate `patch_SoD.conf`, choose **Check opcodes**. TRASC ignores the EQExtractor2 developer copy. Triptych can back up and repair selected differences. Matching files need no changes.
 
 **Controls** contains the six manual start and stop buttons. For server restart, open **Manage → Server**. **Settings → Launcher theme** changes the artwork across all three worlds. Gameplay rules, native runtime components and the matched server package are unchanged in this launcher update.
 
-[Previous beta 0.8.0](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.8.0-beta) · [Stable 0.6.42](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.6.42)
+[Previous beta 0.8.1](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.8.1-beta) · [Stable 0.6.42](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.6.42)
 
 **Russianranger foreword;**
 

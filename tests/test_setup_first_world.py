@@ -26,6 +26,11 @@ class FirstWorld(unittest.TestCase):
             archive.writestr('game/freeport.eqg', b'map')
         return engine
 
+    @staticmethod
+    def checked(engine,key,*args):
+        watch={'watch_paths':['server/patch_RoF2.conf']} if key=='opcodes' else {}
+        return setup._row(key,'verified','checked',**watch)
+
     def test_new_directories_do_not_skip_maps_or_replace_existing_content(self):
         for profile in ['custom', 'traditional']:
             engine = self.engine(profile)
@@ -37,7 +42,7 @@ class FirstWorld(unittest.TestCase):
     def test_real_import_rotates_identity_preserves_pause_and_resumes(self):
         for profile in ['custom', 'traditional']:
             engine = self.engine(profile)
-            with patch.object(setup, '_check', side_effect=lambda e, k, a, args: setup._row(k, 'verified', 'old')):
+            with patch.object(setup, '_check', side_effect=self.checked):
                 setup.scan(engine)
             plan = setup.preview(engine, {'guided': True, 'tasks': [
                 {'operation': 'import_client_zip', 'args': {'file': 'client.zip'}},
@@ -61,7 +66,7 @@ class FirstWorld(unittest.TestCase):
                 reopened = Engine(engine.work, profile)
             resumed = setup.preview(reopened, {'resume': True, 'guided': True})
             self.assertEqual([s['operation'] for s in resumed['steps']], ['import_maps', 'setup_scan'])
-            with patch.object(reopened, 'import_maps'), patch.object(setup, '_check', side_effect=lambda e, k, a, args: setup._row(k, 'verified', 'new')):
+            with patch.object(reopened, 'import_maps'), patch.object(setup, '_check', side_effect=self.checked):
                 self.assertTrue(setup.run(reopened, {'token': resumed['token'], 'confirmed': True})['ready'])
 
     def test_interruption_after_client_activation_keeps_installed_files(self):

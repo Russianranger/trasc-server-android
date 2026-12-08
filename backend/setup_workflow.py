@@ -18,6 +18,7 @@ import threading
 import subprocess
 
 import custom_deployment as dep
+import opcode_support
 import update_checklist as checklist
 
 LOCK = threading.RLock()
@@ -26,7 +27,8 @@ CHECKS = {
     'server': ('server', 'Server binaries', 'matched-update-check'),
     'database': ('imports', 'Database schema', 'database-deployment'),
     'maps': ('imports', 'World maps', 'maps-git'),
-    'scripts': ('server', 'Quests, plugins and opcodes', 'quest-scan'),
+    'scripts': ('server', 'Quests, plugins and Lua modules', 'quest-scan'),
+    'opcodes': ('server', 'Opcodes & patches', 'opcode-scan'),
     'client_files': ('imports', 'Owned client files', 'client-import'),
     'client_data': ('client', 'Generated client data', 'client-prepare'),
     'compatibility': ('client', 'Client/server compatibility', 'client-spellbook-check'),
@@ -37,10 +39,10 @@ CHECKS = {
 }
 ALL = set(CHECKS)
 MUTATIONS = {
-    'import_source': {'scripts'}, 'source_update_apply': {'scripts'},
+    'import_source': {'scripts','opcodes'}, 'source_update_apply': {'scripts','opcodes'},
     'build': set(), 'build_update': set(),
-    'deploy': {'server','scripts','database','client_data','compatibility','bots','rules','connection'},
-    'deploy_update': {'server','scripts','database','client_data','compatibility','bots','rules','connection'},
+    'deploy': {'server','scripts','opcodes','database','client_data','compatibility','bots','rules','connection'},
+    'deploy_update': {'server','scripts','opcodes','database','client_data','compatibility','bots','rules','connection'},
     'matched_release_apply': ALL - {'maps','client_files','account'},
     'setup_matched_install': ALL - {'maps','client_files','account'},
     'import_database': {'database','client_data','account','rules','bots'},
@@ -54,14 +56,15 @@ MUTATIONS = {
     'client_4gb_apply': {'client_files','compatibility'},
     'client_4gb_restore': {'client_files','compatibility'},
     'client_host_save': {'connection'}, 'client_host_restore': {'connection'},
-    'quest_sync_apply': {'scripts'}, 'import_content': {'scripts','maps'},
+    'quest_sync_apply': {'scripts'}, 'import_content': {'scripts','maps','opcodes'},
+    'opcode_apply': {'opcodes'}, 'opcode_restore': {'opcodes'},
     'save_gameplay': {'rules'}, 'era_apply': {'rules','client_data'},
     'era_restore': {'rules','client_data'}, 'network': {'connection'},
-    'takp_setup': {'scripts','maps'}, 'takp_initialize_database': {'database','bots','account'},
+    'takp_setup': {'scripts','maps','opcodes'}, 'takp_initialize_database': {'database','bots','account'},
     'takp_create_account': {'account'}, 'bots_storage_enable': {'bots'},
     'player_restore': {'account','bots'}, 'sql': {'database','client_data','rules','bots','account'},
     'spire_apply': {'client_data'}, 'edit_file': ALL,
-    'rollback': {'server','scripts','database','compatibility','bots'},
+    'rollback': {'server','scripts','opcodes','database','compatibility','bots'},
     'lon_data_apply': {'scripts'},
     'stop': {'database','rules','bots'},
 }
@@ -70,6 +73,8 @@ WATCHES = {
     'database': ['server/bin/build-info.json','logs/matched-release.json'],
     'maps': ['maps/.trasc-maps-import.json','maps/.trasc-takp-content.json','run/maps-import-pending.json'],
     'scripts': ['logs/matched-release.json','sources/current/trasc-source.json','server/eqemu_config.json'],
+    'opcodes': ['logs/matched-release.json','sources/current/trasc-source.json','server/bin/build-info.json',
+                'server/eqemu_config.json','eqemu_config.json','server/login.json'],
     'client_files': ['client/current/eqgame.exe'],
     'client_data': ['logs/client-data-sync.json','client/current/spells_us.txt','client/current/dbstr_us.txt',
                     'client/current/SkillCaps.txt','client/current/BaseData.txt','client/current/Resources/spells_us.txt',
@@ -117,6 +122,23 @@ def _event(record, text, state='complete'):
     record['events'] = (record.get('events', []) + [{'at': time.time(), 'text': text, 'state': state}])[-40:]
 
 
+def _split_legacy_check(record):
+    """A combined failure cannot tell us whether any quest actually differs."""
+    rows = record['rows']
+    old = rows.get('scripts')
+    if not isinstance(old, dict) or old.get('label') != 'Quests, plugins and opcodes':
+        return False
+    old['label'] = CHECKS['scripts'][1]
+    if old.get('state') == 'verified':
+        old['detail'] = 'Scripts passed the previous combined check. Verify opcodes separately.'
+    else:
+        old.update(state='stale', recheck_with_opcodes=True,
+                   detail='The previous check included opcodes. Check again to verify scripts separately.')
+    rows.setdefault('opcodes', _row('opcodes', 'stale',
+                    'Opcodes now have a separate check. Review the patch and opcode files for this world.'))
+    return True
+
+
 def initialize(engine):
     with LOCK:
         try:
@@ -125,6 +147,7 @@ def initialize(engine):
             record = _new(engine)
             _event(record, 'Saved verification could not be read. Run a fresh setup check.', 'attention')
             _save(engine, record)
+        changed = _split_legacy_check(record)
         plan = record.get('plan') or {}
         if record.get('checking') or plan.get('state') == 'running':
             record['checking'] = False
@@ -134,10 +157,12 @@ def initialize(engine):
                 if row['state'] == 'verifying':
                     row.update(state='stale', detail='Check interrupted. Check again before continuing.')
             _event(record, 'Interrupted work retained. Review remaining tasks before resuming.', 'attention')
+            changed = True
+        if changed:
             _save(engine, record)
 
 
-def _signature(engine, key):
+def _signature(engine, key, opcode_paths=None):
     values = []
     # Resolve Windows names exactly as the exporter does, including
     # differently cased Resources folders. Scan a large client directory at
@@ -157,11 +182,25 @@ def _signature(engine, key):
         matches = directory_names[parent].get(name.casefold(), [])
         return matches[0] if len(matches) == 1 else parent / name
     paths = WATCHES[key]
+    if key == 'opcodes' and opcode_paths is not None:
+        # The verified scan records its exact sources and destinations. Treat
+        # even this small list as untrusted after a backup has been restored.
+        if not isinstance(opcode_paths, list) or not 1 <= len(opcode_paths) <= 160:
+            raise ValueError('Check opcode files again to refresh their saved paths.')
+        for relative in opcode_paths:
+            if relative == '.' or len(dep.name(relative)) > 1024 or len(Path(relative).parts) > 64:
+                raise ValueError('Invalid saved opcode path. Check opcode files again.')
+            path = Path(relative)
+            source = relative == 'sources/current' or relative.startswith('sources/current/')
+            target = len(path.parts) == 1 or relative.startswith(('server/', 'builds/matched-'))
+            if not source and not (target and opcode_support.is_opcode(path.name)):
+                raise ValueError('Unexpected saved opcode location. Check opcode files again.')
+        paths = paths + sorted(set(opcode_paths))
     if key == 'compatibility' and engine.profile == 'takp':
         from takp_client import PATCHES
         paths = paths + ['client/current/' + name for name in PATCHES]
     for relative in paths:
-        path = dep.confined(engine, engine.work / relative)
+        path = dep.confined(engine, engine.work / relative, key == 'opcodes' and relative.startswith('server/') and relative not in WATCHES[key])
         if relative.startswith('client/current/') and not path.exists():
             path = dep.confined(engine, engine.work / 'client/current')
             for name in Path(relative).parts[2:]:
@@ -170,7 +209,7 @@ def _signature(engine, key):
             info = path.stat()
             # Launch rewrites these two small generated configs on every start.
             # A byte-identical rewrite must not invalidate the preceding live scan.
-            if relative in ('server/eqemu_config.json', 'server/login.json') and info.st_size <= 1024**2 and stat.S_ISREG(info.st_mode):
+            if relative in ('server/eqemu_config.json', 'eqemu_config.json', 'server/login.json') and info.st_size <= 1024**2 and stat.S_ISREG(info.st_mode):
                 values.append([relative, hashlib.sha256(path.read_bytes()).hexdigest()])
             else:
                 values.append([relative, info.st_size, info.st_mtime_ns, info.st_ctime_ns])
@@ -190,14 +229,29 @@ def status(engine):
     with LOCK:
         try:
             record = load(engine)
+            _split_legacy_check(record)
             for key, row in record['rows'].items():
-                if key in CHECKS and row['state'] == 'verified' and row.get('signature') != _signature(engine, key):
+                if key not in CHECKS or row['state'] != 'verified':
+                    continue
+                try:
+                    if key == 'opcodes' and not row.get('watch_paths'):
+                        row.update(state='stale', detail='Check opcodes again to verify the current files.')
+                        continue
+                    unchanged = row.get('signature') == _signature(engine, key, row.get('watch_paths'))
+                except (OSError, ValueError) as error:
+                    row.update(state='attention', detail=str(error))
+                    continue
+                if not unchanged:
                     row.update(state='stale', detail='A relevant file changed after verification. Choose Verify in Setup.')
         except (OSError, ValueError, TypeError, KeyError) as error:
             record = _new(engine)
             record['error'] = str(error)
-        record['rows'] = [record['rows'].get(key, _row(key, 'found' if _detected(engine, key) else 'pending',
-            'Found on this device; not verified yet.' if _detected(engine, key) else 'Not configured or not yet checked.')) for key in CHECKS]
+        for key in CHECKS:
+            if key not in record['rows']:
+                found = _detected(engine, key)
+                record['rows'][key] = _row(key, 'found' if found else 'pending',
+                    'Found on this device; not verified yet.' if found else 'Not configured or not yet checked.')
+        record['rows'] = [record['rows'][key] for key in CHECKS]
         record['verified'] = sum(row['state'] == 'verified' for row in record['rows'])
         # Traditional's compatibility row becomes optional only after the local
         # client checks have actually run. Missing files still block launch.
@@ -209,6 +263,9 @@ def status(engine):
 
 
 def _detected(engine, key):
+    if key == 'opcodes':
+        return any((engine.work / path).is_file() for path in (
+            'server/patch_RoF2.conf', 'server/assets/patches/patch_RoF2.conf', 'server/assets/patches/patch_Mac.conf'))
     paths = {'server':'server/bin/world','database':'database/mysql','maps':'maps',
              'scripts':'server/quests','client_files':'client/current/trasc-client.json',
              'client_data':'logs/client-data-sync.json','compatibility':'client/current/eqgame.exe',
@@ -219,6 +276,12 @@ def _detected(engine, key):
 def affected(operation, args=None):
     if operation == 'sql' and not (args or {}).get('write'):
         return set()
+    if operation == 'import_content':
+        kind = (args or {}).get('kind')
+        if kind in ('assets', 'maps'):
+            return {'opcodes'} if kind == 'assets' else {'maps'}
+        if kind in ('quests', 'plugins', 'lua_modules'):
+            return {'scripts'}
     return MUTATIONS.get(operation, set())
 
 
@@ -233,15 +296,25 @@ def invalidate(engine, operation, args=None):
             if previous:
                 previous.update(state='stale', detail='Work is changing this component; verification will follow.')
         record.pop('device_checks', None)
-        record['plan'] = None if not record.get('plan') or record['plan'].get('state') != 'running' else record['plan']
+        plan = record.get('plan') or {}
+        # Stopping the server and repairing opcodes must not lose unfinished
+        # import/export steps. Prior approvals are invalid after a repair.
+        if operation in ('opcode_apply', 'opcode_restore') and plan.get('state') == 'reviewed':
+            plan.update(state='interrupted', error='Opcode files may have changed. Review remaining work again.')
+        resumable = operation in ('stop','opcode_apply','opcode_restore') and plan.get('state') in ('interrupted','paused')
+        if plan.get('state') != 'running' and not resumable:
+            record['plan'] = None
         _event(record, operation.replace('_',' ') + ' started', 'running')
         _save(engine, record)
 
 
 def operation_finished(engine, operation, args=None, error=None):
+    if operation == 'opcode_scan' and not error:
+        scan(engine, {'checks': ['opcodes'], 'allow_database_start': False}, automatic=True)
+        return
     if operation == 'start' and not error:
         changed = [row['id'] for row in status(engine)['rows']
-                   if row['id'] in ('scripts', 'connection') and row['state'] == 'stale']
+                   if row['id'] in ('scripts', 'opcodes', 'connection') and row['state'] == 'stale']
         if changed:
             scan(engine, {'checks': changed, 'allow_database_start': False}, automatic=True)
         return
@@ -301,7 +374,8 @@ def _matched_files(engine, key):
     for relative, digest in receipt['installed'].items():
         binary = relative.startswith('server/bin/')
         client = relative.startswith('client/')
-        if (key == 'server' and not binary) or (key == 'scripts' and (binary or client)):
+        if (key == 'server' and not binary) or (key == 'scripts' and (
+                binary or client or (relative.startswith('server/') and opcode_support.is_opcode(Path(relative).name)))):
             continue
         engine.check_cancel()
         path = dep.confined(engine, engine.work / relative)
@@ -325,14 +399,18 @@ def _check(engine, key, allow_start, args):
     if key == 'maps':
         result = checklist._maps(engine)
         return _row(key, 'verified' if result['state'] == 'current' else 'attention' if result['state'] == 'attention' else 'found', result['detail'], target=result['action']['target'])
+    if key == 'opcodes':
+        result = checklist._assets(engine)
+        if result['state'] == 'current':
+            return _row(key, 'verified', result['detail'], watch_paths=result['watch_paths'])
+        return _row(key, 'attention', result['detail'])
     if key == 'scripts':
         matched = _matched_files(engine, key) if engine.profile == 'custom' else None
         if matched:
             return matched
         values = checklist._custom_scripts(engine) if engine.profile == 'custom' else checklist._independent_content(engine)
-        values.append(checklist._assets(engine))
         passed = all(row['state'] in ('current','not_applicable') for row in values)
-        return _row(key, 'verified' if passed else 'attention', 'Scripts and opcode files match their recorded source.' if passed else ' '.join(row['label']+': '+row['detail'] for row in values if row['state'] not in ('current','not_applicable')))
+        return _row(key, 'verified' if passed else 'attention', 'Scripts match their recorded source.' if passed else ' '.join(row['label']+': '+row['detail'] for row in values if row['state'] not in ('current','not_applicable')))
     if key == 'client_files':
         import client_connection
         client, executable, identity = client_connection.local(engine)
@@ -449,6 +527,9 @@ def scan(engine, args=None, automatic=False):
         raise ValueError('Invalid database check option')
     with LOCK:
         record = load(engine)
+        _split_legacy_check(record)
+        if 'opcodes' in keys and 'scripts' not in keys and record['rows'].get('scripts', {}).get('recheck_with_opcodes'):
+            keys = [*keys, 'scripts']
         record['checking'] = True
         _save(engine, record)
     try:
@@ -465,7 +546,12 @@ def scan(engine, args=None, automatic=False):
             except (ValueError, OSError, KeyError, TypeError, AttributeError, IndexError, subprocess.TimeoutExpired) as error:
                 engine.check_cancel()
                 row = _row(key, 'attention' if _detected(engine,key) else 'input', str(error))
-            row.update(checked_at=time.time(), signature=_signature(engine, key))
+            try:
+                row['signature'] = _signature(engine, key, row.get('watch_paths'))
+            except (OSError, ValueError) as error:
+                engine.check_cancel()
+                row = _row(key, 'attention', str(error))
+            row['checked_at'] = time.time()
             with LOCK:
                 record = load(engine)
                 record['rows'][key] = row
@@ -675,10 +761,12 @@ def preview(engine, args):
                 raise ValueError('A five-part PEQ archive belongs to Traditional. Choose the full Triptych SQL database.')
             if seed['kind'] == 'sql' and re.search(r'(?:^|[!/])(?:\d+-)?create_tables_(?:content|login|player|state|system)\.sql(?:\.gz)?$', selection, re.I):
                 raise ValueError('Choose the complete five-part PEQ ZIP for Traditional or a full matching SQL database. A single PEQ component is incomplete.')
+    opcode_paths = rows['opcodes'].get('watch_paths') if rows['opcodes']['state'] == 'verified' else None
     plan = {'token':secrets.token_hex(16),'profile':engine.profile,'epoch':_epoch(engine),
             'space':space, 'input_stamps':_input_stamps(engine, steps),
             'created_at':time.time(),'state':'reviewed','steps':steps,'completed':0,
-            'signature':{key:_signature(engine,key) for key in CHECKS},
+            'opcode_watch_paths':opcode_paths,
+            'signature':{key:_signature(engine,key,opcode_paths) for key in CHECKS},
             'message':'Existing database, accounts and gameplay choices are retained. Only the listed tasks will run.'}
     with LOCK:
         saved = load(engine)
@@ -727,7 +815,7 @@ def run(engine, args):
         if not isinstance(plan,dict) or plan.get('token') != args.get('token') or plan.get('state') != 'reviewed' or plan.get('epoch') != _epoch(engine):
             raise ValueError('This setup plan expired or already ran. Review remaining work again.')
         try:
-            if any(plan['signature'].get(key) != _signature(engine,key) for key in CHECKS):
+            if any(plan['signature'].get(key) != _signature(engine,key,plan.get('opcode_watch_paths')) for key in CHECKS):
                 raise ValueError('Installation changed after review. Review remaining tasks again.')
             if plan.get('input_stamps', {}) != _input_stamps(engine, plan['steps']):
                 raise ValueError('A selected file changed after review. Review setup again.')

@@ -30,7 +30,7 @@ MAX_RECORD = 128 * 1024**2
 MAX_JOURNAL = 512 * 1024**2
 RECOVERY = 'backups/custom-deployment'
 _LOCK = threading.RLock()
-_KINDS = {'quest_sync', 'quests', 'lon_data'}
+_KINDS = {'quest_sync', 'quests', 'lon_data', 'opcode_repair'}
 
 
 def require_custom(engine):
@@ -660,8 +660,9 @@ def _journal_event(engine, value):
 
 def _read_journal(engine, path):
     journal = read(engine, path)
-    if journal.get('phase') in ('committed', 'rolled_back'):
-        # Committing writes the complete journal once, making event removal safe.
+    # Small opcode batches snapshot every before-image and operation before
+    # the first mutation, including when undoing a completed repair.
+    if journal.get('kind') == 'opcode_repair' or journal.get('phase') in ('committed', 'rolled_back'):
         return journal
     events = confined(engine, _base(engine) / 'journal.events')
     if not events.is_file():

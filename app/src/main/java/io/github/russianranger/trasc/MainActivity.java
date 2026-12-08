@@ -414,6 +414,7 @@ public final class MainActivity extends Activity {
                         case "source_update_preview": case "source_update_apply":
                         case "build_update": case "deploy_update":
                         case "client_dll_sdk": case "client_dll_download":
+                        case "opcode_apply": case "opcode_restore":
                         case "quest_sync_apply": case "lon_data_apply": case "custom_deployment_recover":
                             // Serialize submission with native launch; start also checks queued/running jobs.
                             synchronized(clientRuntime) {
