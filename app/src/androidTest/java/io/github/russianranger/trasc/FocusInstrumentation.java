@@ -17,7 +17,12 @@ public final class FocusInstrumentation extends Instrumentation {
     private Activity activity;
     private WebView web;
 
-    @Override public void onCreate(Bundle arguments){super.onCreate(arguments);start();}
+    private String upgradePhase;
+    @Override public void onCreate(Bundle arguments){
+        super.onCreate(arguments);
+        upgradePhase=arguments == null ? null : arguments.getString("upgradePhase");
+        start();
+    }
 
     private String js(String script)throws Exception {
         ArrayBlockingQueue<String> reply=new ArrayBlockingQueue<>(1);
@@ -60,6 +65,11 @@ public final class FocusInstrumentation extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();
         try {
+            if(upgradePhase!=null) {
+                result.putString("stream",WorldUpgradeTest.run(this,upgradePhase));
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             activity=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(()->web=(WebView)((ViewGroup)activity.findViewById(android.R.id.content)).getChildAt(0));
             // The window can be active before the WebView has focus. Request

@@ -97,7 +97,7 @@ jobs:
           echo 'cc1c2af77b75f25e2644988d7c4ea11f3159ece6fc4cf43a14ea7bd6259574de  backend/matched-release.json' | sha256sum -c -
       - name: Build unsigned candidate for permanent offline signing
         run: |
-          gradle --no-daemon --max-workers=2 assembleRelease
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
           cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.11.0-unsigned.apk
           cp backend/matched-release.json dist/
@@ -147,22 +147,14 @@ jobs:
       - name: Build the test launcher and instrumentation
         timeout-minutes: 6
         run: |
-          # The canonical Maven Central endpoint can rate-limit a clean CI runner.
-          # Use the Central mirror for the two debug builds and share their local cache.
-          cat > "$RUNNER_TEMP/ci-central.gradle" <<'GRADLE'
-          beforeSettings { s ->
-              s.pluginManagement.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-              s.dependencyResolutionManagement.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
-          }
-          GRADLE
-          gradle -I "$RUNNER_TEMP/ci-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
       - name: Build the signed debug upgrade baseline from TRASC 0.10.0
         timeout-minutes: 6
         run: |
           baseline=18279c0dfae0f21e39ca22daec2ed837d8d84355
           git fetch --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/upgrade-0100" "$baseline"
-          gradle -I "$RUNNER_TEMP/ci-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0100" assembleDebug
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0100" assembleDebug
       - name: Upgrade the previous profile and check Android WebView focus
         timeout-minutes: 9
         run: |

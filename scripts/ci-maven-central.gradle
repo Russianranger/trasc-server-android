@@ -1,0 +1,6 @@
+// Use the Google-hosted Maven Central mirror for fresh hosted Android builds.
+beforeSettings { settings ->
+    def centralMirror = "https://maven-central.storage-download.googleapis.com/maven2/"
+    settings.pluginManagement.repositories.maven { url = uri(centralMirror) }
+    settings.dependencyResolutionManagement.repositories.maven { url = uri(centralMirror) }
+}

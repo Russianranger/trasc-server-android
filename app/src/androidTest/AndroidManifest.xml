@@ -1,5 +1,0 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <instrumentation
-        android:name="io.github.russianranger.trasc.WorldUpgradeInstrumentation"
-        android:targetPackage="io.github.russianranger.trasc.release" />
-</manifest>
