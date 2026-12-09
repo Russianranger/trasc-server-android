@@ -1,0 +1,45 @@
+name: Cold build, deploy and start offline worlds
+on:
+  push:
+    branches: [feature/offline-guide-0110]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  world:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[offline-worlds]')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 190
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [custom, traditional, takp]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the exact archived runtime and world inputs
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          python3 scripts/offline-world-fixtures.py "$FAMILY"
+          docker import offline-ci/runtime.tar.gz offline-runtime:qualified
+          rm offline-ci/runtime.tar.gz
+      - name: Import source online and export a prepared source ZIP
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          docker run --rm -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
+            -v "$PWD/offline-ci/fixtures:/fixtures" offline-runtime:qualified \
+            python3 -u /tests/qualify_offline_world.py prepare "$FAMILY"
+      - name: Import into a fresh named world, compile, deploy and start with only loopback
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          mkdir -p offline-ci/evidence
+          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
+            -v "$PWD/offline-ci/fixtures:/fixtures:ro" -v "$PWD/offline-ci/evidence:/evidence" \
+            offline-runtime:qualified python3 -u /tests/qualify_offline_world.py offline "$FAMILY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-world-${{ matrix.family }}
+          path: offline-ci/evidence/result.json
+          if-no-files-found: error

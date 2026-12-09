@@ -971,6 +971,12 @@ def _atomic_json(path, value):
 V092_ADAPTER_SHA256 = 'e2be14bbdea97cf48085456d45426f7ed01b27f6ab109f5557204d1f68c8ea9c'
 
 
+V0100_ADAPTER_SHA256 = '82eeefffc28d3f9634b853ff0552cd9eeddec0d24d6f3bf1adb9cae227491d52'
+
+def compatible_recipes():
+    return tuple(_recipe_identity(digest) for digest in (None, V0100_ADAPTER_SHA256, V092_ADAPTER_SHA256))
+
+
 def _recipe_identity(adapter_hash=None):
     helper = Path(__file__).with_name('traditional_verify.py')
     return _digest({'recipe': RECIPE, 'adapter': adapter_hash or _sha(Path(__file__)), 'verifier': _sha(helper),
@@ -1218,25 +1224,10 @@ def _extract_websocket(engine, archive, destination):
     _qualified_websocket(destination, engine.check_cancel)
 
 
-def _hydrate_websocket(engine, original, overlay, base):
-    destination = overlay / 'submodules/websocketpp'
-    imported = original / 'submodules/websocketpp'
-    try:
-        _confined(engine, imported)
-        entries = _qualified_websocket(imported, engine.check_cancel)
-    except (OSError, ValueError):
-        engine.check_cancel()
-        entries = None
-    if entries is not None:
-        _copy_tree(engine, imported, destination, entries)
-        return
-    archive = base / ('websocket-' + secrets.token_hex(8) + '.tar.gz')
-    try:
-        engine.log('Fetching the qualified websocketpp dependency at ' + WEBSOCKET_REVISION)
-        _fetch_websocket(engine, archive)
-        _extract_websocket(engine, archive, destination)
-    finally:
-        archive.unlink(missing_ok=True)
+def _hydrate_websocket(engine, original, overlay):
+    import offline_sources
+    imported, entries = offline_sources.websocket_tree(engine, original)
+    _copy_tree(engine, imported, overlay / 'submodules/websocketpp', entries)
 
 
 def _tool(args):
@@ -1350,7 +1341,7 @@ def _prepare_overlay(engine, root, provenance, source_identity, entries, runtime
             if _sha(temporary / name) != guard_sha:
                 raise ValueError('Traditional source changed before applying its build recipe: ' + name)
         _apply_patches(temporary)
-        _hydrate_websocket(engine, root, temporary, base)
+        _hydrate_websocket(engine, root, temporary)
         actual = _inventory(temporary, engine.check_cancel)
         if not _overlay_valid(actual, expected):
             raise ValueError('Traditional patched overlay failed its complete expected-input validation')
@@ -1439,7 +1430,7 @@ def _staged(engine, source_identity, runtime_identity):
         info_path, report_path = stage / 'build-info.json', stage / 'verification.json'
         info, report = _json(info_path), _json(report_path)
         recipe_identity = info.get('recipe_identity')
-        if recipe_identity == _recipe_identity(V092_ADAPTER_SHA256):
+        if recipe_identity in compatible_recipes()[1:]:
             _, _, source_identity = _guard_source(engine, recipe_identity)
         elif recipe_identity != _recipe_identity():
             return False, 'Build the imported Traditional source with the installed build recipe'
@@ -1560,7 +1551,16 @@ def _cmake(engine, args, timeout):
     # toolchain and search overrides so retrying cannot select a stale vcpkg/NDK.
     unset = ('CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'LDFLAGS', 'CMAKE_TOOLCHAIN_FILE', 'CMAKE_PREFIX_PATH', 'CPATH', 'CPLUS_INCLUDE_PATH',
              'LIBRARY_PATH', 'PKG_CONFIG_PATH', 'PKG_CONFIG_SYSROOT_DIR', 'PKG_CONFIG_LIBDIR', 'VCPKG_ROOT', 'LD_LIBRARY_PATH', 'LD_PRELOAD')
-    engine.run(['/usr/bin/env', *[part for name in unset for part in ('-u', name)], '/usr/bin/cmake', *args], timeout=timeout)
+    if '-S' in args:
+        cache = Path(args[args.index('-B') + 1])
+        # Create durable evidence only for a genuinely empty object directory.
+        # Existing incremental builds still run offline without making this claim.
+        if all(file.name == 'incremental-cache.json' for file in cache.iterdir()):
+            engine._offline_cold_source = True
+        args = [*args, '-DFETCHCONTENT_FULLY_DISCONNECTED=ON', '-DFETCHCONTENT_UPDATES_DISCONNECTED=ON']
+    guard = Path(__file__).with_name('offline_exec.py')
+    engine.run([sys.executable, '-I', str(guard), '/usr/bin/env', *[part for name in unset for part in ('-u', name)],
+                '/usr/bin/cmake', *args], timeout=timeout)
 
 
 def _memory_jobs(jobs):
@@ -1588,6 +1588,8 @@ def build(engine, args):
     recover(engine)
     engine.traditional_recovery_error = ''
     root, provenance, source_identity = _guard_source(engine)
+    import offline_sources
+    offline_sources.websocket_tree(engine, root)
     if hasattr(engine, '_traditional_runtime_cache'):
         del engine._traditional_runtime_cache
     runtime = _runtime(engine)

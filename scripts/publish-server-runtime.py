@@ -95,12 +95,12 @@ def publish(folder, family, manifest, tag, release, evidence=()):
     files = [folder / ARCHIVE, folder / MANIFEST, *(folder / name for name in evidence)]
     expected = {item.name: (item.stat().st_size, 'sha256:' + digest(item)) for item in files}
     if release is None:
-        gh('release', 'create', tag, '--repo', REPOSITORY, '--target', commit, '--draft', '--prerelease',
-           '--latest=false', '--title', f"ARM64 server runtime · {family} {manifest['runtime']} · {manifest['sha256'][:12]}",
-           '--notes', f"Offline ARM64 {family} server toolchain. Import {ARCHIVE} in the launcher. "
-                       f"SHA-256: `{manifest['sha256']}`. The archive and its checksum are fixed for this tag.")
-        release = find_release(tag)
-        require(release is not None, 'Created draft runtime release was not found')
+        # Use the returned release ID: pagination can briefly omit a newly created draft.
+        release = api('releases', '--method', 'POST', '-f', 'tag_name=' + tag, '-f',
+                      'target_commitish=' + commit, '-F', 'draft=true', '-F', 'prerelease=true',
+                      '-f', 'make_latest=false', '-f', f"name=ARM64 server runtime · {family} {manifest['runtime']}",
+                      '-f', f"body=Offline ARM64 {family} toolchain. Import {ARCHIVE} in the launcher. "
+                            f"SHA-256: `{manifest['sha256']}`.")
     present = verify_assets(release, expected, not release['draft'])
     if release['draft']:
         require(release['target_commitish'] == commit, 'Draft belongs to a different runtime build')

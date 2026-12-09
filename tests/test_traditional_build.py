@@ -239,8 +239,12 @@ class TraditionalBuildTests(unittest.TestCase):
         self.websocket_wrapper = 'websocketpp-' + build.WEBSOCKET_REVISION
         self.engine.archive = tar_bytes({
             self.websocket_wrapper + '/' + name: data for name, data in self.websocket_files.items()})
-        self.enter(patch.object(build, '_fetch_websocket', side_effect=lambda engine, archive:
-                               engine.download(build.WEBSOCKET_URL, archive)))
+        # Source preparation now supplies the exact dependency before build.
+        for name, data in self.websocket_files.items():
+            path = self.source / 'submodules/websocketpp' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        self.enter(patch.object(build, '_fetch_websocket', side_effect=AssertionError('Build attempted a download')))
 
     def enter(self, manager):
         result = manager.__enter__()
@@ -343,7 +347,7 @@ class TraditionalBuildTests(unittest.TestCase):
         self.assertIn('deployment', build.status(self.engine)['staged_message'])
         self.assertFalse(self.engine.config['database_imported'])
         self.assertFalse((self.engine.work / 'maps').exists())
-        self.assertEqual(self.engine.downloads, [build.WEBSOCKET_URL])
+        self.assertFalse(self.engine.downloads)
         command = next(args for args in self.engine.commands if '--build' in args)
         self.assertEqual(command[command.index('--parallel') + 1], '1')
         self.assertEqual(command[command.index('--target') + 1:], list(build.BINARIES))
@@ -376,7 +380,7 @@ class TraditionalBuildTests(unittest.TestCase):
         self.assertEqual((again, again_identity), (overlay, identity))
         self.assertEqual(times, {str(path.relative_to(again)): path.stat().st_mtime_ns
                                 for path in again.rglob('*') if path.is_file()})
-        self.assertEqual(self.engine.downloads, [build.WEBSOCKET_URL])
+        self.assertFalse(self.engine.downloads)
 
     def test_tampered_unpatched_cache_file_rebuilds_and_clears_objects(self):
         overlay, _ = self.overlay()
@@ -669,7 +673,7 @@ class TraditionalBuildTests(unittest.TestCase):
         # the last complete overlay and the unmodified import.
         self.provenance['imported'] = 2.0
         self.save_provenance()
-        self.engine.archive = tar_bytes({self.websocket_wrapper + '/README.md': b'wrong dependency'})
+        (self.source / 'submodules/websocketpp/README.md').write_text('wrong dependency')
         with self.assertRaises(ValueError):
             self.overlay()
         self.assertEqual(preserved, {str(path.relative_to(overlay)): path.read_bytes()
@@ -689,10 +693,10 @@ class TraditionalBuildTests(unittest.TestCase):
             self.assertEqual((imported / name).read_bytes(), data)
 
     def test_cancelled_websocket_hydration_removes_partial_overlay(self):
-        def fetch_and_cancel(engine, archive):
-            engine.download(build.WEBSOCKET_URL, archive)
-            engine.cancel.set()
-        with patch.object(build, '_fetch_websocket', side_effect=fetch_and_cancel):
+        def cancel_copy(*args, **kwargs):
+            self.engine.cancel.set()
+            self.engine.check_cancel()
+        with patch.object(build, '_hydrate_websocket', side_effect=cancel_copy):
             with self.assertRaisesRegex(ValueError, 'cancelled'):
                 self.overlay()
         self.assertFalse((self.engine.work / 'builds/traditional/source').exists())

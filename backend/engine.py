@@ -69,9 +69,10 @@ import client_ui
 import bots
 import modern_bot_bridge
 import source_updates
+import offline_sources
 from log_retention import rotate
 
-VERSION = '0.10.0-beta'
+VERSION = '0.11.0-beta'
 DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -457,6 +458,7 @@ class Engine(ManagedContent):
         raise ValueError('Import the server source first')
 
     def import_source(self, args):
+        offline_sources.recover_import(self)
         if self.profile == 'takp' and self.server_running():
             raise ValueError('Stop the TAKP server before replacing its source')
         stage = self.work / 'sources' / ('import-' + secrets.token_hex(4))
@@ -489,34 +491,13 @@ class Engine(ManagedContent):
                 metadata['takp'] = takp_build.qualify_source(candidate, self.check_cancel)
             # Inventory bounds and source path validation must pass before any
             # previously installed source/recovery tree is renamed.
+            if (stage / offline_sources.MANIFEST).exists():
+                prepared = offline_sources.read_bundle(self, stage, candidate, source_updates.inventory(candidate, self.check_cancel))
+                metadata['prepared_source'] = prepared
+            offline_sources.prepare_candidate(self, candidate, bool(args.get('url')))
             managed_entries = source_updates.inventory(candidate, self.check_cancel)
             atomic_json(candidate / 'trasc-source.json', metadata)
-            current, previous = self.work / 'sources/current', self.work / 'sources/previous'
-            retained = self.work / 'sources' / ('previous-retained-' + secrets.token_hex(8))
-            had_current, had_previous = current.exists(), previous.exists()
-            managed_path = self.work / 'sources/managed-source.json'
-            old_managed = source_updates._read(managed_path) if managed_path.exists() else None
-            moved_current = activated = False
-            if had_previous: os.replace(previous, retained)
-            try:
-                if had_current:
-                    os.replace(current, previous)
-                    moved_current = True
-                os.replace(candidate, current)
-                activated = True
-                source_updates._atomic(self.work / 'sources/managed-source.json', {
-                    'format': source_updates.FORMAT, 'profile': self.profile, 'source': metadata,
-                    'entries': managed_entries, 'tree_sha256': source_updates.identity(managed_entries)})
-            except BaseException:
-                if activated and current.exists(): os.replace(current, candidate)
-                if moved_current and previous.exists(): os.replace(previous, current)
-                if had_previous and retained.exists(): os.replace(retained, previous)
-                if old_managed is not None: source_updates._atomic(managed_path, old_managed)
-                else: managed_path.unlink(missing_ok=True)
-                raise
-            if metadata.get('repo'):
-                self.config.update(repo=metadata['repo'], ref=metadata['ref'])
-                self.save()
+            offline_sources.activate_source(self, stage, candidate, metadata, managed_entries)
             return {'source': metadata, 'databases': self.database_candidates()}
         finally:
             if stage.exists(): shutil.rmtree(stage)
@@ -824,7 +805,11 @@ class Engine(ManagedContent):
         try:
             with log_path.open('a') as output:
                 output.write(time.strftime('%Y-%m-%d %H:%M:%S ') + 'Building ' + self.profile + ' server\n')
+            self._offline_cold_source = False
             result = self._build(args)
+            if self._offline_cold_source:
+                import offline_build
+                offline_build.record_cold_build(self)
             with log_path.open('a') as output: output.write('Server build completed.\n')
             return result
         except Exception as error:
@@ -1462,6 +1447,9 @@ class Engine(ManagedContent):
         if args.get('__profile', self.profile) != self.profile:
             raise ValueError('World profile changed. Refresh before continuing.')
         client_identity.guard_operation(self, op)
+        if op == 'offline_build_status':
+            import offline_build
+            return offline_build.status(self)
         if op == 'client_identity_status':
             return client_identity.inspect(self)
         if op.startswith('setup_'):
@@ -1505,6 +1493,8 @@ class Engine(ManagedContent):
             method = methods.get(op.removeprefix('lon_data_'))
             if method is None: raise ValueError('Unknown Legends of Norrath operation')
             return method(self, args)
+        if (self.work / 'sources/.import-transaction').exists():
+            offline_sources.recover_import(self)
         if (self.work / 'run/source-update.json').exists() and op in ('import_source', 'source_update_preview', 'source_update_apply', 'build', 'build_update', 'deploy', 'deploy_update', 'start'):
             source_updates.recover(self)
         if op in ('takp_skeleton_status', 'set_takp_skeletons') and self.profile != 'takp':
@@ -1561,6 +1551,9 @@ class Engine(ManagedContent):
             'build_update':self.build_update,'deploy_update':self.deploy_update,
             'player_export':lambda a:player_data.export_players(self,a),'player_preview':lambda a:player_data.preview_players(self,a),
             'player_restore':self.restore_player_data,
+            'offline_source_prepare':lambda a:offline_sources.prepare_existing(self,a,online=True),
+            'offline_source_dependency':lambda a:offline_sources.prepare_existing(self,a,online=False),
+            'offline_source_export':lambda a:offline_sources.export_source(self,a),
             'import_source':self.import_source,'import_maps':self.import_maps,'import_database':self.import_database,
             'build':self.build,'deploy':self.deploy,'rollback':self.rollback,'start':self.start,'stop':self.stop,
             'backup_database':self.backup_database,'restore_database':self.restore_database,'export_client':self.export_client,
@@ -1596,7 +1589,7 @@ def serve(work, port, token, profile='custom', **template):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','offline_build_status','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:

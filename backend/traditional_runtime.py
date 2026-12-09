@@ -107,7 +107,7 @@ def _record(engine, name='server/bin'):
     report_path = _path(engine, name + '/verification.json')
     info, report = build._json(info_path), build._json(report_path)
     runtime = build._runtime(engine)
-    current_recipe = info.get('recipe_identity') in (build._recipe_identity(), build._recipe_identity(build.V092_ADAPTER_SHA256))
+    current_recipe = info.get('recipe_identity') in build.compatible_recipes()
     legacy_recipe = (name in ('server/bin', 'server/bin.previous', 'server/bin.swap')
                      and info.get('recipe_identity') == LEGACY_0621_RECIPE_IDENTITY
                      and info.get('bot_creation_bridge') is None
@@ -445,7 +445,7 @@ def qualify_database(engine, migrate=False, binary_root='server/bin', allow_pend
         revision = None
         if migrate and versions[1] == BOTS_VERSION:
             info = _record(engine, binary_root)
-            if info.get('recipe_identity') not in (build._recipe_identity(), build._recipe_identity(build.V092_ADAPTER_SHA256), LEGACY_091_RECIPE_IDENTITY):
+            if info.get('recipe_identity') not in (*build.compatible_recipes(), LEGACY_091_RECIPE_IDENTITY):
                 raise ValueError('Native bot schema repair requires the current qualified Traditional build')
             revision = build.REVISION
         qualify_bot_schema(engine, versions, repair=migrate, database_backup=database_backup, source_revision=revision)

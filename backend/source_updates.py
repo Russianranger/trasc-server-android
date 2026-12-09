@@ -192,6 +192,7 @@ def _candidate(engine, folder, args, baseline=False):
     from engine import extract_archive, safe_path
     import takp_build
     import traditional_build
+    import offline_sources
     folder.mkdir(parents=True)
     archive = folder / 'incoming.zip'
     metadata = {'imported': time.time(), 'type': 'archive'}
@@ -218,7 +219,10 @@ def _candidate(engine, folder, args, baseline=False):
     if len(roots) != 1:
         raise ValueError('Archive must contain one complete server source tree')
     root = roots[0]
-    inventory(root, engine.check_cancel)
+    entries = inventory(root, engine.check_cancel)
+    prepared = offline_sources.read_bundle(engine, extracted, root, entries)
+    if prepared:
+        metadata['prepared_source'] = prepared
     if not baseline:
         if engine.profile == 'takp':
             metadata['takp'] = takp_build.qualify_source(root, engine.check_cancel)
@@ -228,11 +232,7 @@ def _candidate(engine, folder, args, baseline=False):
             for name, expected in traditional_build.SOURCE_HASHES.items():
                 if _digest(_path(root, name), engine.check_cancel) != expected:
                     raise ValueError('Traditional update is not qualified for its build recipe: ' + name)
-        elif engine.profile == 'custom':
-            server = root / 'Release-NMS-Server' if (root / 'Release-NMS-Server').is_dir() else root
-            for name in ('libs/luabind/CMakeLists.txt', 'submodules/fmt/CMakeLists.txt', 'submodules/libuv/CMakeLists.txt'):
-                if not _path(server, name).is_file():
-                    raise ValueError('Custom update lacks bundled dependency: ' + name)
+        offline_sources.prepare_candidate(engine, root, not args.get('file'), update=True)
     _atomic(root / 'trasc-source.json', metadata)
     if archive == folder / 'incoming.zip':
         archive.unlink()  # Extracted qualified bytes are the activation source.
@@ -412,6 +412,8 @@ def _rollback(engine, journal):
 
 
 def recover(engine):
+    import offline_sources
+    offline_sources.recover_import(engine)
     recover_custom_stage(engine)
     path = engine.work / 'run/source-update.json'
     if not path.exists():
