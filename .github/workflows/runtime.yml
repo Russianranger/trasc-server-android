@@ -1,8 +1,5 @@
 name: Build ARM64 runtime
 on:
-  push:
-    branches: [main]
-    paths: ['runtime/**', 'scripts/build-runtime.sh', 'scripts/pack-runtime.py', 'tests/verify_server_build.py', '.github/workflows/runtime.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -43,13 +40,8 @@ jobs:
           path: |
             runtime-work/server-verification/logs/
             runtime-work/server-verification/server-build-verification.json
-      - name: Publish online and offline runtime
+      - name: Publish the qualified content-addressed runtime
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if ! gh release view runtime-v1 >/dev/null 2>&1; then
-            gh release create runtime-v1 --prerelease --title 'ARM64 runtime v1' --notes 'App-private Debian ARM64 runtime with database and compiler. Import runtime-arm64.tar.gz in the APK for offline setup. Package list and license notices are included inside the archive.'
-          fi
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/runtime-v1" -f sha="$GITHUB_SHA" -F force=true
-          gh release upload runtime-v1 dist/runtime-arm64.tar.gz dist/runtime-manifest.json dist/server-build-verification.json --clobber
-          gh release edit runtime-v1 --title 'ARM64 runtime 1.1 — UUID build fix' --notes-file docs/runtime-release-notes.md
+        run: python3 scripts/publish-server-runtime.py custom --qualified-directory dist --evidence server-build-verification.json

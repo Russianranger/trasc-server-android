@@ -116,24 +116,8 @@ jobs:
           name: traditional-runtime
           path: dist/traditional/
           retention-days: 14
-      - name: Publish the separate Traditional runtime after qualification
+      - name: Publish the qualified content-addressed runtime
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          current_main="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
-          if [ "$current_main" != "$GITHUB_SHA" ]; then
-            echo 'A newer main commit exists; refusing to replace its online runtime.' >&2
-            exit 1
-          fi
-          if ! gh release view traditional-runtime-v1 >/dev/null 2>&1; then
-            gh release create traditional-runtime-v1 --target "$GITHUB_SHA" --prerelease \
-              --title 'Traditional EQEmu ARM64 runtime 1.0' \
-              --notes 'Separate Debian Bookworm Traditional toolchain. App import, pinned-source patches and nine ARM64 binaries passed compilation, ELF/dependency and extracted-runtime PRoot checks. Offline integration also qualifies complete PEQ import, deployment and rollback, shared memory, generated client data, world/static zone startup, and encrypted local UDP login. Install only in Traditional EQEmu. Physical Android client gameplay remains device acceptance work.'
-          fi
-          gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/traditional-runtime-v1" \
-            -f sha="$GITHUB_SHA" -F force=true
-          gh release upload traditional-runtime-v1 \
-            dist/traditional/runtime-arm64.tar.gz \
-            dist/traditional/runtime-manifest.json \
-            dist/traditional/traditional-build-verification.json --clobber
+        run: python3 scripts/publish-server-runtime.py traditional --qualified-directory dist/traditional --evidence traditional-build-verification.json

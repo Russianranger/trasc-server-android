@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "archives": {
+    "custom": {
+      "file": "runtime-arm64.tar.gz",
+      "sha256": "93794b6b5c9d713a96610c7a31212cd5ab4141f31fe49480285b4ea705c0d05e",
+      "bytes": 251611593,
+      "version": "1.1",
+      "source_commit": "d6c5d96c2427e5eccbbbd5c14a5aa2c2b051e95e",
+      "url": "https://github.com/Russianranger/trasc-server-android/releases/download/runtime-custom-93794b6b5c9d713a/runtime-arm64.tar.gz"
+    },
+    "traditional": {
+      "file": "runtime-arm64.tar.gz",
+      "sha256": "7d6f7b7b7c4d5920b0e2e5431d97b167e6110d7d3b6cbd0251cd48a5d50632ae",
+      "bytes": 252936328,
+      "version": "traditional-1.0",
+      "source_commit": "270b0bbb485e80397148112ebca66a5d98c0f69e",
+      "url": "https://github.com/Russianranger/trasc-server-android/releases/download/runtime-traditional-7d6f7b7b7c4d5920/runtime-arm64.tar.gz"
+    }
+  }
+}

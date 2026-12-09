@@ -1,0 +1,56 @@
+name: Preserve and verify offline server runtimes
+on:
+  push:
+    branches: [feature/offline-guide-0110, main]
+    paths:
+      - 'app/src/main/assets/server-runtime-lock.json'
+      - 'scripts/publish-server-runtime.py'
+      - '.github/workflows/server-runtime-checkpoints.yml'
+      - 'runtime/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: server-runtime-checkpoints
+  cancel-in-progress: false
+jobs:
+  checkpoint:
+    if: github.repository == 'Russianranger/trasc-server-android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [custom, traditional]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve the qualified archive and verify the public bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish-server-runtime.py "${{ matrix.family }}"
+  recipe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - family: custom
+            context: runtime
+          - family: traditional
+            context: runtime/traditional
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the server toolchain with the pinned Debian image and snapshot
+        run: |
+          docker build --platform linux/arm64 -t snapshot-toolchain "${{ matrix.context }}"
+          docker run --rm --network none snapshot-toolchain bash -ec '
+            command -v cmake c++ mariadbd ninja
+            test "$(dpkg --print-architecture)" = arm64
+            test -s /etc/trasc-packages.txt
+            cmake --version
+            c++ --version
+            sha256sum /etc/trasc-packages.txt
+          '
