@@ -41,14 +41,14 @@ def inspect(apk, version, code):
 
 
 repository = 'Russianranger/trasc-server-android'
-tag = 'v0.9.2-beta'
+tag = 'v0.10.0-beta'
 source = os.environ['GITHUB_SHA']
 require(os.environ['GITHUB_REPOSITORY'] == repository
         and os.environ['GITHUB_REF'] == 'refs/heads/main'
         and os.environ['GITHUB_EVENT_NAME'] == 'push', 'Expected a main push')
 tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
 identity = json.loads(Path('docs/release-signing.json').read_text())
-proof = Path('docs/offline-signature-092.json')
+proof = Path('docs/offline-signature-0100.json')
 recipe = json.loads(proof.read_text())
 build = recipe['build_commit']
 run_id = int(recipe['build_run'])
@@ -56,60 +56,52 @@ run = api(f'actions/runs/{run_id}')
 require(run['head_sha'] == build and run['conclusion'] == 'success'
         and run['path'] == '.github/workflows/launcher-beta.yml'
         and run['head_repository']['full_name'] == repository
-        and run['event'] == 'push' and run['head_branch'] == 'feature/companion-move-092',
+        and run['event'] == 'push' and run['head_branch'] == 'feature/named-worlds-0100',
         'The APK must come from the reviewed launcher branch and passing workflow')
 jobs = api(f'actions/runs/{run_id}/jobs')['jobs']
 require({job['name'] for job in jobs if job['conclusion'] == 'success'}
-        == {'apk', 'regression', 'android-focus', 'zone-custom', 'zone-traditional', *(f'browser ({i})' for i in range(4))}, 'Incomplete test run')
+        == {'apk', 'regression', 'android-focus', 'zone-custom', 'zone-traditional', 'hailstone-smoke', *(f'browser ({i})' for i in range(4))}, 'Incomplete test run')
 call('git', 'merge-base', '--is-ancestor', build, source)
 changes = set(call('git', 'diff', '--name-only', build, source).splitlines())
 require(changes <= {str(proof), 'scripts/publish-launcher-beta.py', '.github/workflows/publish-launcher-beta.yml',
-                    'docs/release-092-beta-notes.md'}, 'Sources changed after qualification')
+                    'docs/release-0100-beta-notes.md'}, 'Sources changed after qualification')
 require(api('git/ref/heads/main')['object']['sha'] == source, 'Main advanced')
 dist = Path('dist')
 call('gh', 'run', 'download', str(run_id), '--name', 'launcher-beta-unsigned', '--dir', dist)
 require((dist / 'launcher-commit.txt').read_text().strip() == build, 'Wrong build receipt')
-apk = dist / 'trasc-server-android-beta-0.9.2.apk'
-unsigned = dist / 'trasc-server-android-beta-0.9.2-unsigned.apk'
+apk = dist / 'trasc-server-android-beta-0.10.0.apk'
+unsigned = dist / 'trasc-server-android-beta-0.10.0-unsigned.apk'
 print(call(sys.executable, 'scripts/apk-offline-signature.py', 'apply', '--unsigned', unsigned,
            '--signed', apk, '--recipe', proof))
-signature = inspect(apk, '0.9.2-beta', 101)
+signature = inspect(apk, '0.10.0-beta', 102)
 require(sha(apk) == recipe['signed_sha256'], 'Signed bytes changed')
 receipt = dist / 'native-reuse.json'
 for candidate in [apk, dist / 'previous.apk']:
     if candidate != apk:
-        previous = api('releases/tags/v0.9.1-beta')
+        previous = api('releases/tags/v0.9.2-beta')
         matches = [asset for asset in previous['assets'] if asset['name'].lower().endswith('.apk')]
         require(len(matches) == 1, 'Expected one previously published beta APK')
         call('curl', '-fsSL', '--retry', '3', matches[0]['browser_download_url'], '-o', candidate)
-        inspect(candidate, '0.9.1-beta', 100)
+        inspect(candidate, '0.9.2-beta', 101)
     print(call(sys.executable, 'scripts/reuse-launcher-native.py', 'verify',
                '--apk', candidate, '--receipt', receipt))
 
 (dist / 'apk-signing.txt').write_text(signature + '\n')
 (dist / 'SHA256SUMS').write_text(sha(apk) + '  ' + apk.name + '\n')
 (dist / 'release-build.json').write_text(json.dumps(dict(
-    file=apk.name, version='0.9.2-beta', version_code=101, application_id=identity['application_id'],
+    file=apk.name, version='0.10.0-beta', version_code=102, application_id=identity['application_id'],
     commit=build, publication_commit=source, run_id=run_id, sha256=sha(apk),
     signing_certificate_sha256=identity['certificate_sha256']), indent=2) + '\n')
 assets = [apk, dist / 'SHA256SUMS', dist / 'release-build.json', dist / 'apk-signing.txt', receipt]
-# Only publish the inspected emulator renders from the qualified test run.
-preview = dist / 'preview'
-call('gh', 'run', 'download', str(run_id), '--name', 'companion-preview', '--dir', preview)
-images = {
-    "bags.png": "d1fbca51028c8ba05ffcd5fb188429e585450b8c2dd8244a7a072ccb8edd49a6",
-    "classic.png": "0032e45d50336a9d2c0c80363463e8c403b5a155e43723388fbd045b71987adc",
-    "dark.png": "680722fe6c5156b781a1f71df53b5554a636479777e4c09453c647d840385608",
-    "keys.png": "128567f434885d965f48a532680b04269dffff969534607591735c1540f35885",
-    "map.png": "4a851845097637ec44e61ace0a29426b8efdb0c345a15219f65f2c50ad2bae31",
-    "move.png": "d6249abf669136d48964a9f8f8347fd6aafa602317b5098af84cb028a6085cd4",
-    "spells.png": "8e9f164188017b65f5513bec3ca8cf4b7228a28bad55fe6c3e998b4e1038de23"
-}
+# The browser test renders the populated switcher and the setup form from the packaged UI.
+preview = dist / 'world-preview'
+call('gh', 'run', 'download', str(run_id), '--name', 'launcher-beta-browser-reports-1', '--dir', preview)
+images = {'named-world-setup.png': '77886a143c95c0086b30f3e1e6485efa3016171a60e28df51802a85bdbac87b0', 'named-world-switcher.png': 'dacb98d64cb7a8bb348ecd561624972b038e69cc1611f0f0a610a3a5bd2c1850'}
 for image, digest in images.items():
-    require(sha(preview / image) == digest, 'Unrecognized companion preview')
+    require(sha(preview / image) == digest, 'World profile preview differs from the inspected artifact')
     assets.append(preview / image)
 expected = {p.name: (p.stat().st_size, 'sha256:' + sha(p)) for p in assets}
-notes = 'docs/release-092-beta-notes.md'
+notes = 'docs/release-0100-beta-notes.md'
 # Never replace a published version. An interrupted draft may only be resumed for this exact commit.
 releases = json.loads(call('gh', 'api', '--paginate', '--slurp', 'repos/' + repository + '/releases?per_page=100'))
 existing = [r for page in releases for r in page if r['tag_name'] == tag]
@@ -119,7 +111,7 @@ if existing:
     rid = existing[0]['id']
 else:
     payload = dict(tag_name=tag, target_commitish=source, draft=True, prerelease=True,
-                   name='TRASC Android Beta 0.9.2 — Move and swap whole stacks on the second screen', body=Path(notes).read_text())
+                   name='TRASC Android Beta 0.10.0 — Named worlds and client templates', body=Path(notes).read_text())
     request = dist / 'draft.json'
     request.write_text(json.dumps(payload))
     rid = json.loads(call('gh', 'api', '--method', 'POST', 'repos/' + repository + '/releases',
