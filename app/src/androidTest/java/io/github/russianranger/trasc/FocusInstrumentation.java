@@ -77,10 +77,14 @@ public final class FocusInstrumentation extends Instrumentation {
             await("window.launcherMenuController && window.openGuidedSetup && document.readyState==='complete'");
             setInTouchMode(false);
             boolean[] focused=new boolean[1];
-            runOnMainSync(()->{
-                web.requestFocus();
-                focused[0]=web.hasWindowFocus() && web.hasFocus() && !web.getDefaultFocusHighlightEnabled();
-            });
+            long focusDeadline=SystemClock.uptimeMillis()+5000;
+            do {
+                runOnMainSync(()->{
+                    web.requestFocus();
+                    focused[0]=web.hasWindowFocus() && web.hasFocus() && !web.getDefaultFocusHighlightEnabled();
+                });
+                if(!focused[0])SystemClock.sleep(100);
+            } while(!focused[0] && SystemClock.uptimeMillis()<focusDeadline);
             if(!focused[0])throw new AssertionError("Expected a focusable WebView without a full-window highlight");
             // Enter Setup directly so navigation is independent of the landing
             // page shown by the runtime on fresh versus configured profiles.

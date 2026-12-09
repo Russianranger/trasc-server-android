@@ -69,7 +69,12 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>activeProfile),'custom','The selected profile changes only once the transfer returns');
   assert(await page.isVisible('#activity'),'Post-restore verification keeps its progress display');
   await page.evaluate(()=>fixture.finish({message:'All profiles restored.',active_profile:'takp',restored_activation:'activation-one',launcher_preferences:{theme:'necromancer'}}));
-  await page.waitForFunction(()=>Number(localStorage.fixtureLoads)>1&&activeProfile==='takp'&&!polling&&busy===0);
+  await page.waitForFunction(() =>
+    Number(localStorage.fixtureLoads) > 1 &&
+    typeof activeProfile !== 'undefined' && activeProfile === 'takp' &&
+    typeof polling !== 'undefined' && !polling &&
+    typeof busy !== 'undefined' && busy === 0
+  );
   assert.equal(await page.evaluate(()=>currentTab),'setup','A multi-world check returns to setup after activation');
   assert.equal(await page.inputValue('#launcher-theme'),'necromancer','Only successful restore applies saved appearance before reload');
   assert.equal(await page.evaluate(()=>localStorage.getItem('trasc.launcher.theme')),'necromancer');

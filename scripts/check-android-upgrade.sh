@@ -49,3 +49,6 @@ print('PASS upgraded launcher recognizes the 0.10.0 inventory-move receipt and z
 NEWRECEIPT
 # The following first-visit focus tests require an empty emulator sandbox.
 adb shell pm clear "$package" | grep -F Success
+# pm clear also resets runtime grants. The focus test needs the same notification
+# permission as its original install -g so a system dialog cannot take focus.
+adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
