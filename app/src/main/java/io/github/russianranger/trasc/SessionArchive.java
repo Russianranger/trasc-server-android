@@ -224,6 +224,7 @@ final class SessionArchive {
         final boolean all;
         final String selected;
         final List<String> worlds;
+        final Set<String> addedWorlds=new HashSet<>();
         final Properties definitions;
         final boolean writesDefinitions;
         final long bytes;
@@ -250,8 +251,9 @@ final class SessionArchive {
                     if(!uuid.equals(local.getProperty(id+".uuid"))||!incoming.getProperty(id+".family").equals(local.getProperty(id+".family"))
                             ||!incoming.getProperty(id+".client").equals(local.getProperty(id+".client")))
                         throw new IOException("The backup’s "+incoming.getProperty(id+".name")+" and local "+local.getProperty(id+".name")+" use the same slot for different worlds. Restore on a device where this slot is free.");
-                }else if(hasLocalData(profiles.home(id))){
-                    throw new IOException("The destination for "+incoming.getProperty(id+".name")+" already contains unregistered files.");
+                }else{
+                    if(hasLocalData(profiles.home(id)))throw new IOException("The destination for "+incoming.getProperty(id+".name")+" already contains unregistered files.");
+                    addedWorlds.add(id);
                 }
                 // Replace the entire matching descriptor, including any optional source settings.
                 for(String key:local.stringPropertyNames())if(key.startsWith(id+"."))definitions.remove(key);
@@ -281,14 +283,18 @@ final class SessionArchive {
         boolean replaces(){return effects.containsValue("replace");}
         String describe(String id){
             String data=effects.get(id+"/work"),runtime=effects.get(id+"/rootfs");
-            if(data.equals("keep")&&runtime.equals("keep"))return "Keep unchanged";
-            if(data.equals(runtime))return data.equals("replace")?"Replace local data and runtime":"Add profile data and runtime";
-            return (data.equals("replace")?"Replace local data":data.equals("add")?"Add profile data":"Keep local data")
+            boolean add=addedWorlds.contains(id);
+            if(data.equals("keep")&&runtime.equals("keep"))return add?"Create named profile":"Keep unchanged";
+            if(data.equals(runtime)){
+                if(add)return "Create named profile and restore its data and runtime";
+                return data.equals("replace")?"Replace local data and runtime":"Add profile data and runtime";
+            }
+            return (add?"Create named profile · ":"")+(data.equals("replace")?"Replace local data":data.equals("add")?"Add profile data":"Keep local data")
                 +(runtime.equals("replace")?", replace runtime":runtime.equals("add")?", add runtime":", keep runtime");
         }
         void validate(Properties manifest,WorldProfiles profiles)throws IOException {
             RestorePlan now=new RestorePlan(manifest,profiles);
-            if(!reviewed.equals(manifest)||!effects.equals(now.effects)||!definitions.equals(now.definitions))
+            if(!reviewed.equals(manifest)||!effects.equals(now.effects)||!definitions.equals(now.definitions)||!addedWorlds.equals(now.addedWorlds))
                 throw new IOException("The backup or local profiles changed after review. Choose the ZIP again to review changes.");
         }
     }

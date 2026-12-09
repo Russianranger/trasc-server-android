@@ -145,6 +145,7 @@ public final class AllSessionHostTest {
         WorldProfiles fresh=new WorldProfiles(destination.toFile());
         SessionArchive.RestorePlan full=new SessionArchive.RestorePlan(manifest,fresh);
         check(full.worlds.size()==5&&"Frost Keep".equals(full.name(id))&&"Ash Keep".equals(full.name(second)),"All names survive, including an unused slot");
+        check(full.describe(second).equals("Create named profile"),"Restore preview identifies a new world even when it has no files");
         check(SessionArchive.archiveDefinitions(manifest).equals(source.definitions()),"Server source and client selection travel with the named profiles");
         File stage=tmp.resolve("named-all-stage").toFile();
         SessionArchive.restore(archive,stage,s->{});

@@ -3,7 +3,6 @@
 (()=>{
  const groups=[['imports','Your files'],['runtime','Game services'],['server','World & server'],['client','Client & login'],['final','Final checks']];
  const labels={verified:'Verified',found:'Found',restored:'Restored · check needed',stale:'Check again',verifying:'Checking…',attention:'Needs attention',input:'Needs input',pending:'Not checked',optional:'At first login'};
- const names={custom:'TRASC Custom',traditional:'Traditional EQEmu',takp:'TAKP World'};
  const guide={
   custom:{name:'Triptych',client:'Rain of Fear II client',zip:'A ZIP of your complete RoF2 game folder. The matched server package supplies the client add-on.',db:'Full Triptych database',seed:'Use one compatible SQL or SQL.GZ seed. Five-part PEQ archives belong to Traditional.',auto:'Install the matched server, scripts and client add-on. Download maps, prepare local login and check gameplay rules.'},
   traditional:{name:'Traditional',client:'Clean Rain of Fear II client',zip:'A separate ZIP of an unmodified RoF2 game folder.',db:'PEQ world database',seed:'Use one full database or the complete five-part PEQ ZIP.',auto:'Fetch the server, maps, quests, plugins and assets. Build on this device and prepare the clean client.'},
@@ -115,7 +114,7 @@
    compatibility:custom?['client-spellbook-check','Review client compatibility']:['client-prepare','Prepare client'],
    connection:['client-connection-reload','Check login address'],
    client_data:s?.client?.imported&&s?.database_imported&&s?.binaries_ready&&!s?.running?['review-client-data','Review file refresh']:['client-prepare','Review client preparation'],
-   account:takp?['takp-create-account','Create local account']:[trad?'deploy-build':'matched-update-check','Review login setup'],
+   account:takp?['takp-create-account','Create local account']:[matched?'matched-update-check':'deploy-build','Review login setup'],
    bots:['bots','Review companion support'],rules:['gameplay','Review saved rules']
   };
   return actions[r.id]||[r.target,'Review '+r.label.toLowerCase()];
@@ -380,6 +379,9 @@
   const sources=named('details','guide-sources');
   sources.append(node('summary','Where do I get these files?'),named('p','guide-source-help'));
   files.append(sources);
+  files.append(button('guide-client-packages','Open client imports',()=>{
+   tab('client');window.navigateToControl('client-import');
+  }));
   picker.append(files,auto);$('setup-body-imports').prepend(picker);
   const extras=named('details','setup-client-extras');extras.dataset.persistPanel='setup-client-extras';extras.append(node('summary','Appearance, models & controller bindings'),named('div','setup-body-extras'));$('setup-manual-body-client').append(extras);
   const advanced=named('details','setup-advanced-build');advanced.dataset.persistPanel='setup-advanced-build';advanced.append(node('summary','Source import, manual compilation & recovery'),named('div','setup-body-advanced'));$('setup-manual-body-server').append(advanced);
@@ -419,6 +421,7 @@
    hint.classList.toggle('error',key==='database'&&!!invalidInput(c)&&!detected[key]);
    say(hint.id,detected[key]?'Installed · keep existing files':key==='database'&&takp?'Included':picked+(f?.size?' · '+bytes(f.size):''));
   }
+  $('guide-client-packages').hidden=!experimentalClient();
   say('guide-automatic',v.auto);
   say('guide-source-help',experimentalClient(worldRecord()?.client)?v.zip:fileHelp[worldFamily()]||fileHelp.custom);
   const free=lastNative?.free_bytes??s?.free_bytes,extract=staged.client?.clientBytes;
@@ -556,7 +559,7 @@
     if((!expanded||panel.dataset.autoOpened==='true')&&!panel.contains(document.activeElement)){delete panel.dataset.autoOpened;panel.open=false;}
    }
   }
-  const summaries=$('setup-profile-summary');const ps=lastNative?.setup_profiles||{};const text=Object.entries(names).map(([id,label])=>{const p=ps[id],r=p?.saved?.rows||{};return label+': '+(p?.configured?Object.values(r).filter(v=>v.state==='verified').length+' saved checks verified':p?'Not configured':'Not inspected');}).join(' · ');if(summaries.textContent!==text)summaries.textContent=text;
+  const summaries=$('setup-profile-summary');const ps=lastNative?.setup_profiles||{};const text=worldList.map(({id,name})=>{const p=ps[id],r=p?.saved?.rows||{};return name+': '+(p?.configured?Object.values(r).filter(v=>v.state==='verified').length+' saved checks verified':p?'Not configured':'Not inspected');}).join(' · ');if(summaries.textContent!==text)summaries.textContent=text;
   const events=$('setup-events'),eventText=JSON.stringify(e.events||[]);if(events.dataset.signature!==eventText){events.dataset.signature=eventText;events.replaceChildren();for(const v of [...(e.events||[])].reverse())events.append(node('li',new Date(v.at*1000).toLocaleTimeString()+' · '+v.text));}
   renderPlan();
   if(typeof window.refreshCollapsiblePanels==='function')window.refreshCollapsiblePanels();

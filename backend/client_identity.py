@@ -14,6 +14,14 @@ from managed_content import client_file
 LABELS = {'rof2': 'Rain of Fear II', 'takp': 'TAKP', 'hailstone': 'Project Hailstone', 'tob': 'The Outer Brood'}
 PROTOCOLS = {'rof2': 'RoF2', 'takp': 'TAKP', 'hailstone': 'RoF2', 'tob': 'ToB'}
 TOB_BUILD = 'Sep 11 2025 11:54:10'
+# Published client #630 identifier in straps-eq/eqemupatcher-ascendant, f0e0895, MainForm.cs.
+# MD5 is used only to match the catalog. Retain SHA-256 independently for change detection.
+TOB_CATALOG_MD5 = '23dd81d7fab1808db93a9f6ec9bea89c'
+# SHA-256 of the actual executables from projecthailstone's v0.7.5-beta release ZIPs.
+HAIL_BUILDS = {
+    '0bb269b9f19938a5ff4bf1f8243777f04c4c6e53d8b23cd46efe35023af88523': '0.7.5-beta',
+    '3ef7778f392e61f76bd00e7ee5607d28a9a2a82820577967f91cc5daa4c30db6': '0.7.5-beta',
+}
 # projecthailstone/hailstone-client, src/core/asset_folder.cpp, asset_folder_required_files
 # and asset_folder_rof2_files. EQ's executable is optional for this replacement client.
 HAIL_ASSETS = (
@@ -75,6 +83,7 @@ def binary_info(stream, size, selected, cancel):
     if size > MAX_PROGRAM:
         raise ValueError('Client executable exceeds the supported inspection size.')
     digest = hashlib.sha256()
+    catalog = hashlib.md5(usedforsecurity=False) if selected == 'tob' else None
     needed = ({b'Hailstone', b'--game-dir'} if selected == 'hailstone'
               else {b'Sep 11 2025', b'11:54:10'} if selected == 'tob' else set())
     carry = b''
@@ -84,6 +93,8 @@ def binary_info(stream, size, selected, cancel):
     while block:
         cancel()
         digest.update(block)
+        if catalog is not None:
+            catalog.update(block)
         if needed:
             chunk = carry + block
             needed = {marker for marker in needed if marker not in chunk}
@@ -92,9 +103,16 @@ def binary_info(stream, size, selected, cancel):
     if selected == 'hailstone' and (needed or (fmt, arch) not in (
             ('pe','x86_64'), ('elf','aarch64'), ('elf','x86_64'))):
         raise ValueError('Expected the Project Hailstone Windows x64 or Linux x64/ARM64 program and UI package.')
-    if selected == 'tob' and (needed or (fmt, arch) != ('pe', 'x86_64')):
+    known_tob = catalog is not None and catalog.hexdigest() == TOB_CATALOG_MD5
+    if selected == 'tob' and ((needed and not known_tob) or (fmt, arch) != ('pe', 'x86_64')):
         raise ValueError(f'Unrecognized ToB executable. The known Windows x64 build has markers for {TOB_BUILD}.')
-    return {'format': fmt, 'architecture': arch, 'fingerprint': digest.hexdigest()}
+    fingerprint = digest.hexdigest()
+    result = {'format': fmt, 'architecture': arch, 'fingerprint': fingerprint}
+    if selected == 'tob':
+        result.update(catalog_match=known_tob, build=TOB_BUILD)
+    elif selected == 'hailstone':
+        result.update(catalog_match=fingerprint in HAIL_BUILDS, build=HAIL_BUILDS.get(fingerprint, ''))
+    return result
 
 
 def archive_layout(members, selected):
@@ -236,7 +254,7 @@ def _status(engine, full):
             raise ValueError('Executable changed since import. Review the source and import the intended build again.')
         result.update(info)
     else:
-        result.update({key:record.get(key,'') for key in ('format','architecture','fingerprint')})
+        result.update({key:record.get(key,'') for key in ('format','architecture','fingerprint','build','catalog_match')})
     if not alternate(engine):
         result.update(verification='imported', launch_supported=True, message=f'{label} uses the standard client workflow for this profile.')
         if full and (result['format'], result['architecture']) != ('pe','x86'):
@@ -246,10 +264,14 @@ def _status(engine, full):
         raise ValueError(f'The imported program belongs to another client type. Import {label} here.')
     result['verification'] = 'recognized'
     if selected == 'tob':
-        result['build'] = TOB_BUILD
-        result['message'] = (f'Windows x64 executable matches the {TOB_BUILD} ToB build markers. Inspection only. '
-                             'Joining a world requires a ToB login listener and game protocol. This launcher has no verified ToB launch adapter.')
+        result['verification'] = 'recognized' if result.get('catalog_match') else 'candidate'
+        evidence = ('Executable matches the published ToB release #630 fingerprint.'
+                    if result.get('catalog_match') else f'Windows x64 executable has the {TOB_BUILD} ToB markers; its fingerprint differs from release #630.')
+        result['message'] = (evidence + ' Inspection only. Joining a world requires a ToB login listener and game protocol. '
+                             'This launcher has no verified ToB launch adapter.')
         return result
+    if result.get('build'):
+        result['label'] += ' ' + result['build']
     if result['format'] != 'pe':
         result['message'] = 'Hailstone Linux program recognized. The Android launcher runs the Windows x64 package through Wine. Import that package here to try launching.'
         return result

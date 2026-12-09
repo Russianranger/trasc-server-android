@@ -231,3 +231,20 @@ jobs:
             PYTHONPATH=/backend python3 -c "import traditional_build as b,subprocess,pathlib; root=pathlib.Path(\"/source\"); b._apply_patches(root); subprocess.run([\"cmake\",\"-S\",root,\"-B\",\"/build\",\"-G\",\"Ninja\",*b.BUILD_OPTIONS,\"-DTRASC_WEBSOCKETPP_INCLUDE_DIR=/source/submodules/websocketpp\"],check=True)"
             ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o
           '
+  hailstone-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare a private X11 display for Wine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libvulkan1 mesa-vulkan-drivers
+      - name: Execute the official Hailstone x64 client with the production Wine build
+        run: xvfb-run -a bash scripts/check-hailstone-client.sh
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: hailstone-windows-startup-log
+          path: ${{ runner.temp }}/hailstone-startup/*.log
+          if-no-files-found: ignore

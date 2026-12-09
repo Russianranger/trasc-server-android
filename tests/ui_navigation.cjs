@@ -24,6 +24,7 @@ const server=http.createServer((req,res)=>{
    window.appBack=()=>tab('play');
    document.querySelectorAll('[data-tab]').forEach(button=>button.addEventListener('click',()=>tab(button.dataset.tab)));
    document.getElementById('source-git').addEventListener('click',()=>fixture.mutations++);`});
+  await page.addScriptTag({path:path.join(root,'world-profiles.js')});
   await page.addScriptTag({path:path.join(root,'navigation.js')});
   await page.addScriptTag({path:path.join(root,'launcher-home.js')});
   await page.addScriptTag({path:path.join(root,'controller-menu.js')});

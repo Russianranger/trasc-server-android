@@ -42,9 +42,9 @@ const assets=path.resolve('app/src/main/assets/ui');
   const drawer=async()=>{if(!await page.isVisible('#profile-drawer'))await page.click('#world-toggle');};
   const create=async()=>{await Promise.all([page.waitForEvent('load'),page.click('#world-create')]);await idle();};
   const capture=async file=>{
-   if(!process.env.TRASC_CAPTURE)return;
+   const directory=process.env.TRASC_CAPTURE||'ui-reports';
    await page.evaluate(()=>document.fonts.ready);
-   fs.mkdirSync(process.env.TRASC_CAPTURE,{recursive:true});await page.screenshot({path:path.join(process.env.TRASC_CAPTURE,file)});
+   fs.mkdirSync(directory,{recursive:true});await page.screenshot({path:path.join(directory,file)});
   };
   await page.goto('http://launcher.local/');await idle();await drawer();
   assert.equal(await page.locator('#world-profile option').count(),3);await page.click('#world-add');

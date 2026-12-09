@@ -86,6 +86,7 @@ async function checkFullUiPolling(browser){
     async function api(op,args){fixture.calls.push({op,args});const result=fixture.status();if(fixture.hold)return new Promise(resolve=>fixture.waiters.push(()=>resolve(result)));return result;}
     async function job(op,args){fixture.calls.push({op,args,profile:activeProfile});const expected=(op.startsWith('client_host')?'host-':'exe-')+fixture.revision;if(args.revision!==expected)throw Error('Client file changed. Reload it before saving.');if(op==='client_host_save'){fixture.host=args.host;fixture.backup=true;}if(op==='client_host_restore')fixture.host='192.0.2.9';if(op==='client_4gb_apply')fixture.patched=true;if(op==='client_4gb_restore')fixture.patched=false;if(op==='client_4gb_download')fixture.downloaded=true;fixture.revision++;return {...fixture.status(),message:'Saved.'};}
    `});
+   await page.addScriptTag({path:path.join(ui,'world-profiles.js')});
    await page.addScriptTag({path:path.join(ui,'client-connection.js')});
    await page.addScriptTag({path:path.join(ui,'controller-menu.js')});
    assert.equal(await page.evaluate(()=>lastClientNative.profile),profile,'The real native state identifies its owning world');

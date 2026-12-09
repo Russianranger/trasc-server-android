@@ -27,6 +27,7 @@ async function focused(browser){
     async function api(op,args){fixture.calls.push({op,args});const result=fixture.status();if(fixture.error)throw Error(fixture.error);if(fixture.hold)return new Promise(resolve=>fixture.waiters.push(()=>resolve(result)));return result;}
     async function job(op,args){fixture.calls.push({op,args,profile:activeProfile});if(fixture.jobHold)await new Promise(resolve=>fixture.jobContinue=resolve);if(fixture.error)throw Error(fixture.error);if(args.revision!=='exe-'+fixture.revision)throw Error('Executable changed. Check compatibility again.');if(op==='client_spellbook_apply'){if(args.confirm_apply!==true)throw Error('Approval missing');fixture.patched=true;}if(op==='client_spellbook_restore'){if(args.confirm_restore!==true)throw Error('Restore approval missing');fixture.patched=false;}fixture.revision++;return {...fixture.status(),message:'Executable operation complete.'};}
    `});
+   await page.addScriptTag({path:path.join(ui,'world-profiles.js')});
    await page.addScriptTag({path:path.join(ui,'spellbook-compatibility.js')});
    await page.addScriptTag({path:path.join(ui,'controller-menu.js')});
    assert.equal(await page.isVisible('#client-spellbook-panel'),profile==='custom','Spellbook patch belongs only to Custom');

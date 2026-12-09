@@ -176,6 +176,7 @@ async function fullInterfaceChecks(browser){
     const kind=op.startsWith('lon_data')?'lon':'quest';return structuredClone(fixture.data[kind][op.endsWith('_scan')?'preview':'applied']);
    }
   `});
+  await page.addScriptTag({path:path.join(ui,'world-profiles.js')});
   await page.addScriptTag({path:path.join(ui,'custom-deployment.js')});
   await page.evaluate(()=>loadCustomDeployment(true));
   assert(await page.isEnabled('#quest-scan'));assert(await page.isEnabled('#lon-scan'));assert(await page.isDisabled('#quest-apply'),'Apply requires an actual preview');

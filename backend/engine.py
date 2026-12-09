@@ -1441,7 +1441,11 @@ class Engine(ManagedContent):
         traditional=traditional_content.status(self) if self.profile=='traditional' else None
         takp=takp_runtime.status(self) if self.profile=='takp' else None
         client=self.client_status()
-        client['ui']=client_ui.status(self)
+        if client_identity.alternate(self):
+            client['ui'] = {'supported': False, 'imported': False, 'skins': [], 'characters': [],
+                            'message': 'This client uses its own interface files.'}
+        else:
+            client['ui'] = client_ui.status(self)
         return {'version':VERSION,'profile':self.profile,'instance':self.instance,'client_kind':self.client_kind,
             'client_identity':client_identity.summary(self),'matched_install_available':matched_release.eligible(self),
             'setup':setup_workflow.status(self),'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,

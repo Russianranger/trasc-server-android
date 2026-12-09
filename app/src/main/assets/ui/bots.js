@@ -60,7 +60,7 @@ function renderBotsCharacters(){
  const select=$('bots-character'),id=botsUi.owner?.id;select.replaceChildren(botsElement('option','Choose a character'));
  select.firstChild.value='';for(const c of botsUi.characters){const o=botsElement('option',`${c.name} · ${c.account||'Account '+c.account_id} · Level ${c.level}`);o.value=String(c.id);select.append(o);}
  if(id&&!botsUi.characters.some(c=>c.id===id)){const current=botsElement('option','Current owner · '+botsUi.owner.name+' · '+(botsUi.owner.account||'Account '+botsUi.owner.account_id));current.value=String(id);select.append(current);}if(id)select.value=String(id);
- $('bots-owner').textContent=botsUi.owner?`${botsUi.owner.name} · ${botsUi.owner.account||'Account '+botsUi.owner.account_id} · Level ${botsUi.owner.level} · ${worldFamily()==='takp'?'TAKP World':worldFamily()==='traditional'?'Traditional EQEmu':'TRASC Custom'}`:'Bots belong to this character in the selected world.';
+ $('bots-owner').textContent=botsUi.owner?`${botsUi.owner.name} · ${botsUi.owner.account||'Account '+botsUi.owner.account_id} · Level ${botsUi.owner.level} · ${worldRecord()?.name||'Selected world'}`:'Bots belong to this character in the selected world.';
 }
 function renderBotsRoster(){
  $('bots-roster').replaceChildren();$('bots-roster-status').textContent=!botsUi.owner?'Choose a character to load their roster.':!botsUi.roster.length?'No saved companions for this character yet.':`${botsUi.roster.length} saved · ${botsUi.selected.size} selected for buttons`;

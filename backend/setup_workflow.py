@@ -607,6 +607,7 @@ def _client_preview(engine, filename):
     archive = dep.confined(engine, engine.work / 'incoming' / filename)
     if not archive.is_file():
         raise ValueError('The selected client ZIP is missing. Choose it again in Your files.')
+    details = {}
     try:
         with zipfile.ZipFile(archive) as source:
             total = 0
@@ -627,11 +628,13 @@ def _client_preview(engine, filename):
                 if path.name.casefold() == 'eqgame.exe':
                     executables.append(item)
             if client_identity.alternate(engine):
-                program, _ = client_identity.archive_layout(members, client_identity.kind(engine))
+                program, assets = client_identity.archive_layout(members, client_identity.kind(engine))
+                details['includes_assets'] = assets is not None
                 if program:
                     entry = source.getinfo(str(program))
                     with source.open(entry) as stream:
-                        client_identity.binary_info(stream, entry.file_size, client_identity.kind(engine), engine.check_cancel)
+                        identity = client_identity.binary_info(stream, entry.file_size, client_identity.kind(engine), engine.check_cancel)
+                        details['program_format'] = identity['format']
             else:
                 if len(executables) != 1:
                     raise ValueError('Choose a complete client ZIP with exactly one eqgame.exe')
@@ -664,7 +667,7 @@ def _client_preview(engine, filename):
     free = shutil.disk_usage(engine.work).free
     if free < total + 64 * 1024**2:
         raise ValueError('Insufficient free space to extract the client. Free storage and review again.')
-    return {'client_bytes': total, 'free_bytes': free}
+    return {'client_bytes': total, 'free_bytes': free, **details}
 
 
 def _input_stamps(engine, steps):
@@ -805,6 +808,12 @@ def preview(engine, args):
                 raise ValueError('A five-part PEQ archive belongs to Traditional. Choose the full Triptych SQL database.')
             if seed['kind'] == 'sql' and re.search(r'(?:^|[!/])(?:\d+-)?create_tables_(?:content|login|player|state|system)\.sql(?:\.gz)?$', selection, re.I):
                 raise ValueError('Choose the complete five-part PEQ ZIP for Traditional or a full matching SQL database. A single PEQ component is incomplete.')
+    if client_identity.kind(engine) == 'hailstone':
+        installed = client_identity.summary(engine)
+        has_windows = space.get('program_format', installed.get('format')) == 'pe'
+        has_assets = installed['assets_present'] or space.get('includes_assets')
+        if not has_windows or not has_assets:
+            steps = [step for step in steps if step['operation'] != 'prepare_client']
     opcode_paths = rows['opcodes'].get('watch_paths') if rows['opcodes']['state'] == 'verified' else None
     plan = {'token':secrets.token_hex(16),'profile':engine.profile,'epoch':_epoch(engine),
             'space':space, 'input_stamps':_input_stamps(engine, steps),

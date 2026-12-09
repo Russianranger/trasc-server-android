@@ -63,6 +63,10 @@ class NamedWorldTests(unittest.TestCase):
                 marker.write_text(json.dumps(source))
                 self.assertEqual(matched_release.eligible(world), eligible)
 
+    def test_shipped_092_recipe_remains_eligible_with_the_same_verifier_and_bridges(self):
+        self.assertEqual(traditional_build._recipe_identity(traditional_build.V092_ADAPTER_SHA256),
+                         '1de59c2caf819d216e04d466f834f9190a838ba0bcd64d82e44e78a6bbff28ad')
+
     def test_named_traditional_updates_use_the_configured_branch(self):
         repo = 'https://github.com/Example/Custom-EQEmu'
         world = Engine(self.root / 'world', 'traditional', 'world2', 'rof2', repo, 'release/device')

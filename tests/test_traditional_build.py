@@ -452,6 +452,25 @@ class TraditionalBuildTests(unittest.TestCase):
         self.assertEqual(self.staged_bytes(), previous)
         self.assert_no_preparing_stage()
 
+    def test_named_traditional_fork_still_requires_recipe_matching_files(self):
+        self.engine.instance = 'world2'
+        self.engine.config['repo'] = 'https://github.com/Example/Shard'
+        self.provenance.update(repo=self.engine.config['repo'], commit='c' * 40)
+        self.save_provenance()
+        _, provenance, _ = build._guard_source(self.engine)
+        self.assertEqual(provenance['commit'], 'c' * 40)
+        (self.source / next(iter(build.SOURCE_HASHES))).write_text('incompatible fork change')
+        with self.assertRaisesRegex(ValueError, 'not qualified'):
+            build._guard_source(self.engine)
+
+    def test_092_stage_keeps_its_verified_source_and_runtime_checks(self):
+        old_recipe = build._recipe_identity(build.V092_ADAPTER_SHA256)
+        with patch.object(build, '_recipe_identity', return_value=old_recipe):
+            self.compile()
+        self.assertTrue(build.status(self.engine)['staged_valid'])
+        (self.source / 'ordinary.cpp').write_text('changed after the build')
+        self.assertFalse(build.status(self.engine)['staged_valid'])
+
     def test_new_import_and_runtime_make_previous_stage_stale(self):
         self.compile()
         previous = self.staged_bytes()
