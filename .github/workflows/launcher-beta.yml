@@ -146,14 +146,23 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx focus
       - name: Build the test launcher and instrumentation
         timeout-minutes: 6
-        run: gradle --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
+        run: |
+          # The canonical Maven Central endpoint can rate-limit a clean CI runner.
+          # Use the Central mirror for the two debug builds and share their local cache.
+          cat > "$RUNNER_TEMP/ci-central.gradle" <<'GRADLE'
+          beforeSettings { s ->
+              s.pluginManagement.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              s.dependencyResolutionManagement.repositories.maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+          }
+          GRADLE
+          gradle -I "$RUNNER_TEMP/ci-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
       - name: Build the signed debug upgrade baseline from TRASC 0.10.0
         timeout-minutes: 6
         run: |
           baseline=18279c0dfae0f21e39ca22daec2ed837d8d84355
           git fetch --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/upgrade-0100" "$baseline"
-          gradle --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0100" assembleDebug
+          gradle -I "$RUNNER_TEMP/ci-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0100" assembleDebug
       - name: Upgrade the previous profile and check Android WebView focus
         timeout-minutes: 9
         run: |
@@ -201,17 +210,9 @@ jobs:
       - name: Compile the zone inventory handler in the Custom ARM64 runtime
         run: |
           set -euo pipefail
-          url=https://github.com/Russianranger/trasc-server-android/releases/download/runtime-v1
-          curl -fsSL --retry 3 "$url/runtime-manifest.json" -o manifest.json
-          curl -fsSL --retry 3 "$url/runtime-arm64.tar.gz" -o runtime.tar.gz
-          python3 - <<'PY'
-          import json, hashlib
-          m = json.load(open('manifest.json'))
-          with open('runtime.tar.gz', 'rb') as f:
-              assert m['architecture']=='arm64' and hashlib.file_digest(f,'sha256').hexdigest()==m['sha256']
-          PY
+          python3 scripts/fetch-release-runtime.py custom runtime.tar.gz
           docker import runtime.tar.gz trasc-runtime:1
-          docker run --rm -v "$PWD/triptych/Release-NMS-Server:/source" -v "$PWD/backend:/backend:ro" trasc-runtime:1 /bin/bash -ec '
+          docker run --rm --network none -v "$PWD/triptych/Release-NMS-Server:/source" -v "$PWD/backend:/backend:ro" trasc-runtime:1 /bin/bash -ec '
             python3 /backend/server_ferry.py /source
             python3 /backend/modern_bot_bridge.py --source /source --profile custom --apply
             python3 /backend/inventory_bridge.py /source custom
@@ -231,9 +232,9 @@ jobs:
       - name: Compile the Traditional zone inventory handler on ARM64
         run: |
           git -C traditional-source submodule update --init --depth 1 submodules/websocketpp
-          docker run --rm -v "$PWD/traditional-source:/source" -v "$PWD/backend:/backend:ro" debian:bookworm-slim bash -ec '
-            apt-get update
-            apt-get install -y --no-install-recommends ca-certificates curl git pkg-config cmake ninja-build build-essential libperl-dev python3 uuid-dev file time libboost-dev libcereal-dev rapidjson-dev libfmt-dev libglm-dev libluajit-5.1-dev librecast-dev libuv1-dev libmariadb-dev libssl-dev libsodium-dev zlib1g-dev
+          python3 scripts/fetch-release-runtime.py traditional runtime.tar.gz
+          docker import runtime.tar.gz traditional-runtime:qualification
+          docker run --rm --network none -v "$PWD/traditional-source:/source" -v "$PWD/backend:/backend:ro" traditional-runtime:qualification bash -ec '
             PYTHONPATH=/backend python3 -c "import traditional_build as b,subprocess,pathlib; root=pathlib.Path(\"/source\"); b._apply_patches(root); subprocess.run([\"cmake\",\"-S\",root,\"-B\",\"/build\",\"-G\",\"Ninja\",*b.BUILD_OPTIONS,\"-DTRASC_WEBSOCKETPP_INCLUDE_DIR=/source/submodules/websocketpp\"],check=True)"
             ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o
           '

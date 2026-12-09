@@ -7,21 +7,7 @@ work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/trasc-offline-proot.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 # Acquire the exact installer outside the isolated compiler process.
-python3 - "$repo_root/app/src/main/assets/server-runtime-lock.json" "$work/runtime.tar.gz" <<'PY'
-import hashlib
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-lock, output = map(Path, sys.argv[1:])
-image = json.loads(lock.read_text())['archives']['traditional']
-subprocess.run(['curl','--fail','--location','--retry','3',image['url'],'--output',str(output)],check=True)
-with output.open('rb') as archive:
-    assert output.stat().st_size == image['bytes']
-    assert hashlib.file_digest(archive,'sha256').hexdigest() == image['sha256']
-print('Verified runtime', image['version'], image['sha256'])
-PY
+python3 "$repo_root/scripts/fetch-release-runtime.py" traditional "$work/runtime.tar.gz"
 bash "$repo_root/scripts/build-host-proot.sh" "$work/proot"
 mkdir -p "$work/classes" "$work/tmp" "$work/guest-work"
 javac -d "$work/classes" "$repo_root/tests/java/android/system/Os.java" \

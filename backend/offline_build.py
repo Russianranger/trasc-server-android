@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 
+import offline_sources
 import source_updates
 import takp_build
 import traditional_build
@@ -133,7 +134,6 @@ def status(engine):
             known = True
         elif engine.profile == 'traditional':
             traditional_build._guard_source(engine)
-            import offline_sources
             try:
                 offline_sources.websocket_tree(engine, source)
             except (ValueError, OSError) as error:
@@ -144,8 +144,7 @@ def status(engine):
             known = known_build_inputs(engine.profile, source, engine.check_cancel)
         else:
             server = source / 'Release-NMS-Server' if (source / 'Release-NMS-Server').is_dir() else source
-            required = ('libs/luabind/CMakeLists.txt', 'submodules/fmt/CMakeLists.txt', 'submodules/libuv/CMakeLists.txt')
-            missing = [name for name in required if not (server / name).is_file()]
+            missing = offline_sources.custom_missing(source, marker)
             if missing:
                 return dict(state, status='dependency_missing', missing=missing, message='Supply the missing bundled dependency: ' + missing[0],
                             actions=['import_source', 'check'])

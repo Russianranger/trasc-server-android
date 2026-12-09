@@ -34,6 +34,8 @@ const assets=path.resolve('app/src/main/assets/ui');
   await page.fill('#user-guide-search','websocketpp');assert.equal(await page.locator('#user-guide-results li').count(),1);
   await page.click('#user-guide-results [data-guide-topic="websocketpp"]');
   assert.match(await page.textContent('#user-guide-body'),/Import websocketpp/);
+  const [,revision]=fs.readFileSync('backend/traditional_build.py','utf8').match(/^WEBSOCKET_REVISION = "([a-f0-9]{40})"/m);
+  assert.equal(await page.inputValue('#guide-archive-url'),'https://codeload.github.com/zaphoyd/websocketpp/tar.gz/'+revision);
   await page.evaluate(()=>nativeReply(pendingGuideTest,{ok:true,result:'completed'}));
   assert.equal(await page.evaluate(()=>stillRunning),'completed','A pending native operation finishes while the guide is open.');
   await page.tap('#user-guide-close');

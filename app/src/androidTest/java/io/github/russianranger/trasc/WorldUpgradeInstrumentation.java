@@ -25,7 +25,6 @@ public final class WorldUpgradeInstrumentation extends Instrumentation {
         {"database/peq/character_data.ibd", "character_data storage sentinel: 57, Kela, 42"},
         {"backups/characters.sql", "INSERT INTO character_data (id,name,level) VALUES (57,'Kela',42);"},
         {"server/bin/zone", "zone executable storage sentinel: v0.10.0 inventory moves"},
-        {"server/bin/build-info.json", "{\"inventory_bridge\":{\"format\":1,\"profile\":\"custom\"},\"fixture\":true}"},
         {"client/controller.json", "{\"upgrade_test\":\"right-trigger\"}"}
     };
 

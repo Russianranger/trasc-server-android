@@ -494,7 +494,7 @@ class Engine(ManagedContent):
             if (stage / offline_sources.MANIFEST).exists():
                 prepared = offline_sources.read_bundle(self, stage, candidate, source_updates.inventory(candidate, self.check_cancel))
                 metadata['prepared_source'] = prepared
-            offline_sources.prepare_candidate(self, candidate, bool(args.get('url')))
+            offline_sources.prepare_candidate(self, candidate, bool(args.get('url')), metadata=metadata)
             managed_entries = source_updates.inventory(candidate, self.check_cancel)
             atomic_json(candidate / 'trasc-source.json', metadata)
             offline_sources.activate_source(self, stage, candidate, metadata, managed_entries)
@@ -829,8 +829,9 @@ class Engine(ManagedContent):
         server = root / 'Release-NMS-Server' if (root / 'Release-NMS-Server').is_dir() else root
         jobs = int(args.get('jobs', self.config['jobs']))
         if not 1 <= jobs <= 4: raise ValueError('Choose 1–4 build jobs for this device')
-        for needed in ('libs/luabind/CMakeLists.txt', 'submodules/fmt/CMakeLists.txt', 'submodules/libuv/CMakeLists.txt'):
-            if not (server / needed).exists(): raise ValueError('Source lacks bundled dependencies: ' + needed + '. Import a complete source ZIP including submodules.')
+        missing = offline_sources.custom_missing(root)
+        if missing:
+            raise ValueError('Source lacks bundled dependencies: ' + missing[0] + '. Import a complete source ZIP including submodules.')
         before_patches = source_updates.inventory(root, self.check_cancel)
         ferry_support = server_ferry.prepare(server)
         bot_creation_bridge, bot_creation_bridge_unavailable = None, None

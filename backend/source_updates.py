@@ -232,7 +232,7 @@ def _candidate(engine, folder, args, baseline=False):
             for name, expected in traditional_build.SOURCE_HASHES.items():
                 if _digest(_path(root, name), engine.check_cancel) != expected:
                     raise ValueError('Traditional update is not qualified for its build recipe: ' + name)
-        offline_sources.prepare_candidate(engine, root, not args.get('file'), update=True)
+        offline_sources.prepare_candidate(engine, root, not args.get('file'), update=True, metadata=metadata)
     _atomic(root / 'trasc-source.json', metadata)
     if archive == folder / 'incoming.zip':
         archive.unlink()  # Extracted qualified bytes are the activation source.

@@ -13,34 +13,35 @@
   'runtime-archive':{
    title:'Save or import a server runtime',group:'World setup',keywords:'runtime archive download offline tar.gz checksum sha256 template compiler services',
    steps:['In Manage → Setup, open the server runtime tools for the selected world. Open Offline runtime archive.',
-    'Use Download runtime archive while online, then Save runtime archive and choose a folder on the SD card. Keep this copy for a fresh installation.',
+    'If Download runtime archive is offered, use it once while online. Choose Save runtime archive and select an SD card destination. Saving the release installer leaves the running installation in place.',
     'On the receiving device, select the world with the matching server template and choose Import runtime archive. Select the saved .tar.gz in the Android file picker.'],
-   success:'The launcher verifies the archive and reports the server runtime installed for that world.',
-   trouble:'If verification fails, check the template and select a fresh copy of the matching release archive. For an existing world whose original installer is unavailable, a complete session backup includes its installed runtime.'
+   success:'After saving, the .tar.gz is on your SD card. After a fresh import, the launcher reports the runtime installed for the selected world.',
+   trouble:'Worlds installed before this release may show “no archive receipt.” The saved file is the pinned release installer. Use a complete session backup to preserve the exact runtime already installed on that device. If archive verification fails, check the world template and choose another copy of the pinned archive.'
   },
   'source-archive':{
    title:'Prepare and transfer server source',group:'World setup',keywords:'import source zip github repository branch commit export prepared source revision dependency fork TAKP',
    steps:['Choose the world first. For Triptych or Traditional, open Manage → Setup → Import server. Import from GitHub uses the chosen repository and revision. TAKP uses the source supplied by its world setup.',
     'In Manage → Updates & builds, open Offline build and choose Check readiness. Resolve each missing dependency for the displayed source revision.',
     'Choose Export prepared source and save the ZIP. On the receiving installation, open that world’s server runtime. In Manage → Updates & builds → Offline build, choose Import source ZIP and check readiness again.'],
-   success:'The receiving world shows the expected source revision and its required dependencies pass verification.',
+   success:'The receiving world shows the expected revision and its build inputs pass verification. A prepared source ZIP carries source code and dependencies. To move an installed world with its characters, database and client, use a session backup.',
    trouble:'For an unverified fork with local inputs, choose Verify with clean build. This stages binaries from a separate empty cache. If a dependency is missing, supply it and repeat the check.'
   },
   'offline-build':{
    title:'Build with the network disconnected',group:'Build and deploy',keywords:'build offline airplane mode ready readiness incremental downloads switcher profile',
    steps:['In Manage → Updates & builds, open Offline build. Confirm the world and source revision, then select Check readiness.',
-    'If a requirement is missing, use the action beside it to import a local file or prepare the dependency while online.',
-    'When Ready to build offline appears, disconnect from the network. Use Build imported source for the installed source, or Build updated source after a reviewed update. Keep the device powered during compilation.'],
+    'If a requirement is missing, use the action beside it to supply it. For a supported fork with local files and no build record, Verify with clean build compiles from an empty cache. Success qualifies the revision and stages it for deployment.',
+    'When Ready to build offline appears, disconnect from the network. Use Build imported source for the installed revision, or Build updated source after a reviewed update. If a clean verification already staged this revision, you can proceed to deployment.'],
    success:'The build finishes and stages binaries for this world. Deployment is a separate action.',
    trouble:'If readiness changes after a source update, check the new revision. For a compiler failure, open Settings → Logs → Build logs.'
   },
   websocketpp:{
    title:'Supply the Traditional websocketpp dependency',group:'Build and deploy',keywords:'websocketpp missing headers pinned hash dependency checksum Traditional tar.gz',
    steps:['In Manage → Updates & builds, open Offline build for the Traditional world and check its source revision.',
-    'With internet access, choose Prepare dependencies online. If you already have the pinned websocketpp archive, choose Import websocketpp and select it in the file picker.',
+    'While online, choose Prepare dependencies online. To supply it offline, download the pinned archive below on another device, copy it to the Thor, then choose Import websocketpp and select the archive itself.',
     'Choose Check readiness. To use the prepared source on another installation, choose Export prepared source.'],
+   download:'https://codeload.github.com/zaphoyd/websocketpp/tar.gz/b9aeec6eaf3d5610503439b4fae3581d9aff08e8',
    success:'The websocketpp requirement passes. Ready to build offline appears when all the other requirements also pass.',
-   trouble:'A checksum mismatch means the file differs from the required revision. Obtain the pinned archive shown by TRASC, or use Prepare dependencies online.'
+   trouble:'A checksum mismatch means the file differs from the required revision. Download the exact revision listed here and import it again, or use Prepare dependencies online.'
   },
   'update-world':{
    title:'Build or update an existing world',group:'Build and deploy',keywords:'first build imported source incremental update existing world inventory move swap bags second screen compile',
@@ -129,7 +130,15 @@
   get('index').hidden=true;get('topic').hidden=false;get('heading').textContent=t.title;
   const list=node('ol');
   for(const step of t.steps)list.append(node('li',step));
-  get('body').replaceChildren(list,node('h4','How to check'),node('p',t.success),node('h4','If you get stuck'),node('p',t.trouble));
+  const body=get('body');
+  body.replaceChildren(list);
+  if(t.download){
+   const label=node('label','Pinned archive URL');label.htmlFor='guide-archive-url';
+   const url=node('input');url.id=label.htmlFor;url.type='text';url.readOnly=true;url.value=t.download;
+   url.addEventListener('focus',()=>url.select());
+   body.append(label,url);
+  }
+  body.append(node('h4','How to check'),node('p',t.success),node('h4','If you get stuck'),node('p',t.trouble));
   reading.scrollTop=0;
  }
  function open(id,trigger){

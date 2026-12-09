@@ -10,6 +10,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 from engine import Engine
 import offline_build as offline
+import offline_sources
+import matched_release
 import source_updates
 
 
@@ -58,6 +60,21 @@ class OfflineBuildTests(unittest.TestCase):
         self.assertEqual('dependency_missing', self.state()['status'])
         self.prerequisites()
         self.assertEqual('unverified', self.state()['status'])
+
+    def test_stock_vendor_diagnostics_allow_other_fork_layouts(self):
+        self.prerequisites()
+        marker = {'repo': matched_release.TRIPTYCH_REPOSITORY, 'commit': matched_release.pin()['source_commit']}
+        file = self.server / 'CMakeLists.txt'
+        with patch.object(offline_sources, 'CUSTOM_CMAKE_SHA', source_updates._digest(file)), \
+             patch.object(offline_sources, 'SYSTEM_INCLUDE', self.source / 'include'):
+            missing = offline_sources.custom_missing(self.source, marker)
+            self.assertIn('submodules/websocketpp/websocketpp/server.hpp', missing)
+            self.assertIn('submodules/cereal/include/cereal/cereal.hpp', missing)
+            self.assertIn('submodules/glm/glm/glm.hpp', missing)
+            self.assertEqual(['submodules/recastnavigation/CMakeLists.txt'],
+                             offline_sources.custom_missing(self.source, dict(marker, repo='https://github.com/another/Server')))
+            file.write_text('project(layout-with-system-libs)')
+            self.assertEqual([], offline_sources.custom_missing(self.source, marker))
 
     def test_clean_verification_failure_leaves_existing_cache_and_stages(self):
         old = self.engine.work / 'builds/current'

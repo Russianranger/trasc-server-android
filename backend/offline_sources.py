@@ -15,6 +15,8 @@ import traditional_build as traditional
 
 MANIFEST = 'trasc-prepared-source.json'
 WS_PREFIX = 'submodules/websocketpp/'
+CUSTOM_CMAKE_SHA = '854bd452a7e528f696ca2b5f9a79c7acdc0b1aa17f40203c2fffd6ee56d89566'
+SYSTEM_INCLUDE = Path('/usr/include')
 CUSTOM_DEPS = ('libs/luabind/CMakeLists.txt', 'submodules/fmt/CMakeLists.txt', 'submodules/libuv/CMakeLists.txt')
 
 
@@ -37,9 +39,34 @@ def websocket_tree(engine, root):
     raise ValueError('Import the pinned websocketpp archive or choose Prepare dependencies online.')
 
 
-def _custom_deps(root):
+def custom_missing(root, metadata=None):
+    """Show the precise missing input for the stock Linux build recipe.
+
+    Recast is an unconditional CMake subdirectory with the server target on.
+    Stock-only header checks use both known root CMake bytes and origin. A
+    different fork may intentionally provide those headers by another route.
+    """
     server = root / 'Release-NMS-Server' if (root / 'Release-NMS-Server').is_dir() else root
-    return [name for name in CUSTOM_DEPS if not updates._path(server, name).is_file()]
+    required = list(CUSTOM_DEPS)
+    cmake = updates._path(server, 'CMakeLists.txt')
+    if (cmake.is_file() and cmake.stat().st_size <= 512 * 1024 and
+            updates._digest(cmake) == CUSTOM_CMAKE_SHA):
+        required.append('submodules/recastnavigation/CMakeLists.txt')
+        if metadata is None and (root / 'trasc-source.json').is_file():
+            metadata = updates._read(root / 'trasc-source.json')
+        metadata = metadata or {}
+        origin = metadata.get('prepared_source') or metadata
+        import matched_release
+        if (isinstance(origin, dict) and origin.get('repo') == matched_release.TRIPTYCH_REPOSITORY
+                and origin.get('commit') == matched_release.pin()['source_commit']):
+            # The archived Custom runtime uses these headers from the source.
+            for prefix, header in [('submodules/cereal/include', 'cereal/cereal.hpp'),
+                                   ('submodules/glm', 'glm/glm.hpp'),
+                                   ('submodules/websocketpp', 'websocketpp/config/core.hpp'),
+                                   ('submodules/websocketpp', 'websocketpp/server.hpp')]:
+                if not (SYSTEM_INCLUDE / header).is_file():
+                    required.append(prefix + '/' + header)
+    return [name for name in required if not updates._path(server, name).is_file()]
 
 
 def _traditional_recipe(root, engine):
@@ -119,12 +146,12 @@ def _current(engine):
         return None
 
 
-def prepare_candidate(engine, root, online, *, update=False):
+def prepare_candidate(engine, root, online, *, update=False, metadata=None):
     """Operate on staging only. Existing data-only imports may still be opened."""
     current = _current(engine)
     if engine.profile == 'custom':
-        missing = _custom_deps(root)
-        if missing and (update or (current and not _custom_deps(current))):
+        missing = custom_missing(root, metadata)
+        if missing and (update or (current and not custom_missing(current))):
             raise ValueError('Source lacks bundled dependency ' + missing[0] + '. Import a complete source ZIP including submodules.')
         return
     if engine.profile != 'traditional':
@@ -182,7 +209,7 @@ def read_bundle(engine, extracted, root, entries):
         raise ValueError('Prepared source files differ from the exported inventory')
     if engine.profile == 'traditional':
         _verified(engine, root / 'submodules/websocketpp')
-    elif engine.profile == 'custom' and _custom_deps(root):
+    elif engine.profile == 'custom' and custom_missing(root):
         raise ValueError('Prepared source ZIP is missing bundled build dependencies')
     return {'format': 1, 'family': engine.profile, 'tree_sha256': data['tree_sha256'], **_origin(data)}
 
@@ -206,7 +233,7 @@ def export_source(engine, args):
     elif engine.profile == 'takp':
         takp_build.qualify_source(root, engine.check_cancel)
     else:
-        missing = _custom_deps(root)
+        missing = custom_missing(root)
         if missing:
             raise ValueError('Source lacks bundled dependency ' + missing[0])
     updates._validated_entries(entries)
