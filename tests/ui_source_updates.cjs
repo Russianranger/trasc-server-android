@@ -19,6 +19,7 @@ const server=http.createServer((req,res)=>{const name=req.url==='/'?'index.html'
     window.Trasc={call(id,op,input){setTimeout(()=>{const a=JSON.parse(input);f.calls.push({op,args:a});let result={};
      if(op==='native_state')result={profile,installed:true,alive:true,installing:false,session_busy:false,status:'Runtime ready',free_bytes:50e9};
      else if(op==='client_native_state')result={profile,installed:true,alive:f.client,busy:false,status:f.client?'Client active':'Client stopped'};
+     else if(op==='offline_build_status')result={profile,ready:true,can_build:true,status:'ready',actions:[]};
      else if(op==='state')result=f.state();
      else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
      else if(op==='source_update_status')result=update();

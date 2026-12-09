@@ -46,12 +46,12 @@ window.appBack=()=>document.querySelector('[data-tab=setup]').click();
   await command('back');assert.equal(await focused(),'client-summary');assert.equal(await page.locator('#client-tile').getAttribute('open'),null,'Next B closes parent');
   await command('down');assert.notEqual(await focused(),'host','Closed tile fields cannot receive focus');
   await focus('#client-summary');await command('right');await command('left');assert.equal(await page.locator('#client-tile').getAttribute('open'),null,'Left collapses selected tile');
-  await focus('#renderer');await command('accept');assert.equal(await page.locator('dialog[open]').count(),1,'A opens controller select picker');assert.equal(await page.locator('dialog button:disabled').count(),1);
+  await focus('#renderer');await command('accept');assert.equal(await page.locator('dialog[open]').count(),1,'A opens controller select picker');assert.equal(await page.locator('.controller-select-dialog button:disabled').count(),1);
   await command('down');assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Android GPU','Disabled options skipped');await command('accept');assert.equal(await page.inputValue('#renderer'),'gpu');
   // HTMLDialogElement.close() queues its close event; that handler removes the
   // picker and restores source-field focus. Wait for the actual lifecycle.
-  await page.locator('dialog').waitFor({state:'detached'});assert.equal(await page.locator('dialog').count(),0);assert.equal(await focused(),'renderer');
-  await command('accept');await command('nextTab');assert.equal(await page.locator('nav .active').getAttribute('data-tab'),'client','Modal retains shoulder ownership');await command('back');await page.locator('dialog').waitFor({state:'detached'});assert.equal(await page.locator('dialog').count(),0,'B cancels picker');assert.equal(await focused(),'renderer','B restores source-field focus');
+  await page.locator('.controller-select-dialog').waitFor({state:'detached'});assert.equal(await page.locator('.controller-select-dialog').count(),0);assert.equal(await focused(),'renderer');
+  await command('accept');await command('nextTab');assert.equal(await page.locator('nav .active').getAttribute('data-tab'),'client','Modal retains shoulder ownership');await command('back');await page.locator('.controller-select-dialog').waitFor({state:'detached'});assert.equal(await page.locator('.controller-select-dialog').count(),0,'B cancels picker');assert.equal(await focused(),'renderer','B restores source-field focus');
   await focus('#readonly');const keyboards=await page.evaluate(()=>fixture.keyboards.length);await command('accept');assert.equal(await page.evaluate(()=>fixture.keyboards.length),keyboards,'Readonly fields do not open IME');
   await page.evaluate(()=>document.getElementById('client-tile').open=true);await focus('#host');await page.keyboard.press('ArrowLeft');assert.equal(await focused(),'host','Keyboard arrows retain text editing');
   const beforeTextEnter=await page.evaluate(()=>fixture.keyboards.length);await page.keyboard.press('Enter');assert.equal(await page.evaluate(()=>fixture.textEnters),1,'Physical Enter reaches the input handler exactly once');assert.equal(await page.evaluate(()=>fixture.keyboards.length),beforeTextEnter,'Physical Enter preserves text-field behavior without opening IME');
@@ -61,7 +61,7 @@ window.appBack=()=>document.querySelector('[data-tab=setup]').click();
   await page.evaluate(()=>document.getElementById('dynamic').disabled=true);await command('down');assert.equal(await focused(),'files','Focus recovers from disabled dynamic control');
   await page.click('[data-tab=client]');await focus('#bottom');await command('accept');assert(await page.evaluate(()=>document.getElementById('bottom').getBoundingClientRect().bottom<=innerHeight+1),'Focus scrolls offscreen controls into view');
   assert.equal(await page.locator('#bottom').evaluate(element=>getComputedStyle(element).outlineWidth),'3px','Native focus has visible ring');
-  await page.setViewportSize({width:375,height:812});await focus('#renderer');await command('accept');assert(await page.locator('dialog').evaluate(element=>element.getBoundingClientRect().width<=innerWidth),'Picker fits phone viewport');await command('back');
+  await page.setViewportSize({width:375,height:812});await focus('#renderer');await command('accept');assert(await page.locator('.controller-select-dialog').evaluate(element=>element.getBoundingClientRect().width<=innerWidth),'Picker fits phone viewport');await command('back');
   assert.deepEqual(errors,[]);
   console.log('Controller menu passed: tab wrap/hidden profiles, tile expansion/collapse, single activation, Android IME request, safe readonly fields, accessible selects, modal isolation, capture/rebind ownership, dynamic controls, scrolling and phone layout.');
  }finally{await browser.close();}

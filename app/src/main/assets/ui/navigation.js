@@ -82,7 +82,7 @@ if(buildPanel&&sourceUpdatePanel){
  const manualTools=document.createElement('details');manualTools.id='build-tools';manualTools.className='navigation-tools';
  const summary=document.createElement('summary');summary.textContent='First build, compiler options & recovery';manualTools.append(summary);
  const body=document.createElement('div');body.className='navigation-tools-body';manualTools.append(body);
- for(const child of [...buildPanel.children])if(!['update-checklist','takp-content-refresh'].includes(child.id)&&child!==sourceUpdatePanel)body.append(child);
+ for(const child of [...buildPanel.children])if(!['offline-build-panel','update-checklist','takp-content-refresh'].includes(child.id)&&child!==sourceUpdatePanel)body.append(child);
  buildPanel.append(sourceUpdatePanel);if($('takp-content-refresh'))buildPanel.append($('takp-content-refresh'));buildPanel.append(manualTools);
 }
 syncLauncherNavigation();

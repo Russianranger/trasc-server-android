@@ -6,6 +6,7 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import tempfile
 
 import source_updates
 import takp_build
@@ -84,6 +85,22 @@ def _guard_probe(engine):
         engine._offline_guard_verified = True
 
 
+def clean_build(engine, args):
+    if engine.server_running():
+        raise ValueError('Stop the server before verifying an offline build')
+    if engine.profile == 'takp':
+        raise ValueError('The TAKP template already verifies its complete sealed source. Choose Build imported source.')
+    # This is an independent configure + compile. No existing Ninja cache
+    # is removed or adopted, and the source/build provenance stays the same.
+    source_updates.recover(engine)
+    with tempfile.TemporaryDirectory(prefix='offline-verify-', dir=engine.work / 'builds') as staging:
+        engine._offline_verify_root = Path(staging)
+        try:
+            return engine.build({'jobs': args.get('jobs', 1)})
+        finally:
+            del engine._offline_verify_root
+
+
 def record_cold_build(engine):
     # The normal stage verifier already rechecked the input, runtime and output
     # identities after compilation. Store only those identities from its receipt.
@@ -100,8 +117,8 @@ def status(engine):
                  status='no_source', message='Import the server source for this world.', missing=[], actions=['import_source'])
     try:
         source = engine.source_root()
-        marker = json.loads((source / 'trasc-source.json').read_bytes())
-        origin = marker.get('prepared_source') or {}
+        marker = source_updates._read(source / 'trasc-source.json')
+        origin = marker.get('prepared_source') if isinstance(marker.get('prepared_source'), dict) else {}
         state['revision'] = marker.get('commit') or origin.get('commit') or marker.get('archive_sha256') or origin.get('tree_sha256') or 'Local source'
     except (OSError, ValueError):
         return state
@@ -143,7 +160,7 @@ def status(engine):
                     known = receipt.get('source') == current
         if known:
             return dict(state, ready=True, can_build=True, status='ready', message='Ready to build offline.', actions=['build'])
-        return dict(state, status='unverified', can_build=True, actions=['build', 'check'],
+        return dict(state, status='unverified', can_build=True, actions=['offline_verify_build', 'check'],
                     message='This source differs from the qualified build inputs. A clean offline build can verify it.')
     except (OSError, ValueError, KeyError, TypeError) as error:
         engine.check_cancel()

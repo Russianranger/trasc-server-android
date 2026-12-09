@@ -81,6 +81,10 @@ public final class FocusInstrumentation extends Instrumentation {
             SystemClock.sleep(650);
             if(!"true".equals(js("document.activeElement.id==='setup-mode-restore'")))throw new AssertionError("Stick kept scrolling after release");
             step(-1,"setup-mode-existing");
+            js("const guideHelp=document.querySelector('#setup-guide [data-guide-topic=first-setup]');guideHelp.focus();guideHelp.click()");
+            await("$('user-guide').open && $('user-guide-heading').textContent==='Choose a setup path'");
+            runOnMainSync(activity::onBackPressed);
+            await("!$('user-guide').open && document.activeElement===document.querySelector('#setup-guide [data-guide-topic=first-setup]') && currentTab==='setup' && guidedSetupState().mode==='existing'");
             js("document.getElementById('setup-opcodes').click()");
             await("document.getElementById('opcode-panel')?.open && document.getElementById('opcode-scan')?.offsetWidth");
             js("tab('second-screen')");

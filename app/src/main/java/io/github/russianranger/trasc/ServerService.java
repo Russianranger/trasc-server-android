@@ -35,7 +35,7 @@ public final class ServerService extends Service {
             }catch(Exception e){android.util.Log.w("TRASC","Notification shutdown no longer matches the selected profile",e);}
             new Handler(Looper.getMainLooper()).post(()->{
                 stopping.set(false);
-                if(!client.alive()&&!client.busy&&!runtime.alive()&&!runtime.installing&&!runtime.sessionBusy)stopSelf();
+                if(!client.alive()&&!client.busy&&!runtime.alive()&&!runtime.installing&&!runtime.archiveBusy&&!runtime.sessionBusy)stopSelf();
             });
         });
         }

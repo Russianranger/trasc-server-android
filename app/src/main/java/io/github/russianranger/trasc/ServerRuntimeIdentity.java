@@ -6,11 +6,6 @@ import java.io.IOException;
 final class ServerRuntimeIdentity {
     static final String TRADITIONAL_VERSION="traditional-1.0";
     static final String TAKP_VERSION="takp-1.0";
-    static String release(String profile)throws IOException {
-        WorldProfiles.valid(profile);
-        return "https://github.com/Russianranger/trasc-server-android/releases/download/"
-            +("custom".equals(profile)?"runtime-v1/":"traditional-runtime-v1/");
-    }
     static boolean buildReady(String selected,int format,String architecture,String profile,String runtime,int adapter) {
         if(format!=1||!"arm64".equals(architecture))return false;
         if("traditional".equals(selected))

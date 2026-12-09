@@ -809,7 +809,10 @@ class Engine(ManagedContent):
             result = self._build(args)
             if self._offline_cold_source:
                 import offline_build
-                offline_build.record_cold_build(self)
+                try:
+                    offline_build.record_cold_build(self)
+                except (OSError, ValueError, KeyError) as error:
+                    self.log('Build staged, but offline qualification evidence could not be saved: ' + str(error))
             with log_path.open('a') as output: output.write('Server build completed.\n')
             return result
         except Exception as error:
@@ -856,7 +859,10 @@ class Engine(ManagedContent):
         compatibility = source_updates.cache_identity('custom', runtime_identity, 'custom-ninja-v1', server, options)
         build = self.work / 'builds/current'
         pointer = self.work / 'builds/custom-cache.json'
-        if pointer.exists():
+        verification_root = getattr(self, '_offline_verify_root', None)
+        if verification_root is not None:
+            build = verification_root / 'objects'
+        elif pointer.exists():
             value = source_updates._read(pointer)
             name = value.get('directory', '')
             if not re.fullmatch(r'current(?:-[0-9a-f]{12})?', str(name)):
@@ -868,7 +874,8 @@ class Engine(ManagedContent):
             if args.get('incremental') is True: raise
             build = self.work / 'builds' / ('current-' + compatibility[:12])
             source_updates.ensure_cache(self, build, compatibility, server, options)
-        atomic_json(pointer, {'format': 1, 'directory': build.name})
+        if verification_root is None:
+            atomic_json(pointer, {'format': 1, 'directory': build.name})
         source_tree = source_updates.identity(source_updates.inventory(root, self.check_cancel))
         source_info = json.loads((root / 'trasc-source.json').read_text())
         traditional_build._cmake(self, ['-S', str(server), '-B', str(build), '-G', 'Ninja', *options], 600)
@@ -1447,6 +1454,9 @@ class Engine(ManagedContent):
         if args.get('__profile', self.profile) != self.profile:
             raise ValueError('World profile changed. Refresh before continuing.')
         client_identity.guard_operation(self, op)
+        if op == 'offline_verify_build':
+            import offline_build
+            return offline_build.clean_build(self, args)
         if op == 'offline_build_status':
             import offline_build
             return offline_build.status(self)
@@ -1495,7 +1505,7 @@ class Engine(ManagedContent):
             return method(self, args)
         if (self.work / 'sources/.import-transaction').exists():
             offline_sources.recover_import(self)
-        if (self.work / 'run/source-update.json').exists() and op in ('import_source', 'source_update_preview', 'source_update_apply', 'build', 'build_update', 'deploy', 'deploy_update', 'start'):
+        if (self.work / 'run/source-update.json').exists() and op in ('import_source', 'source_update_preview', 'source_update_apply', 'build', 'build_update', 'offline_verify_build', 'deploy', 'deploy_update', 'start'):
             source_updates.recover(self)
         if op in ('takp_skeleton_status', 'set_takp_skeletons') and self.profile != 'takp':
             raise ValueError('Skeleton alternatives belong to TAKP World')

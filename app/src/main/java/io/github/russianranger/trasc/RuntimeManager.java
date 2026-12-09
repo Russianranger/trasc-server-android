@@ -21,6 +21,8 @@ public final class RuntimeManager {
     final WorldProfiles profiles;
     File home, work, rootfs;
     private String boundProfile;
+    private final Map<String,ServerRuntimeArchive> runtimeArchives=new HashMap<>();
+    volatile boolean archiveBusy;
     volatile boolean sessionCancelled,sessionCancellable;
     volatile long sessionBytes,sessionTotal=-1;
     volatile String sessionPhase="idle";
@@ -51,6 +53,9 @@ public final class RuntimeManager {
         boundProfile=id;home=profiles.home(id);work=new File(home,"work");rootfs=new File(home,"rootfs");
         if(sessionRecoveryError==null)recoveryError=null;token=null;process=null;
         recoverSessionSwap();
+        File previous=new File(home,"rootfs-previous");
+        if(!rootfs.exists() && previous.isDirectory())
+            Files.move(previous.toPath(),rootfs.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         for(String folder:new String[]{"incoming","logs","run"}) {
             File dir=new File(work,folder);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot prepare the selected profile");
         }
@@ -61,7 +66,7 @@ public final class RuntimeManager {
         try {
             ClientRuntime client=ClientRuntime.get(context);
             synchronized(client){synchronized(this){
-                if(alive()||installing||sessionBusy||client.alive()||client.busy)
+                if(alive()||installing||archiveBusy||sessionBusy||client.alive()||client.busy)
                     throw new IOException("Stop the client and server runtime, and finish transfers before switching worlds");
                 String previous=profiles.current();
                 if(!previous.equals(id)){
@@ -102,7 +107,7 @@ public final class RuntimeManager {
         File proot=new File(nativeDir,"libproot.so"), loader=new File(nativeDir,"libproot-loader.so");
         if (!proot.canExecute() || !loader.exists()) throw new IOException("This APK is missing its ARM64 runtime launcher");
         File backend=new File(home,"backend"); backend.mkdirs();
-        for(String name:new String[]{"engine.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
+        for(String name:new String[]{"engine.py","offline_sources.py","offline_build.py","offline_exec.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
         for(String name:new String[]{"takp-client/eqw-LICENSE.txt","takp-client/d3d8to9-LICENSE.txt","takp-skeleton-patcher/LICENSE"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
@@ -216,6 +221,7 @@ public final class RuntimeManager {
             .put("profile_family",profiles.activeFamily()).put("profile_client",profiles.clientKind(profiles.current()))
             .put("world_profiles",worldCatalog())
             .put("runtime_build_ready",buildReady(profiles.activeFamily(),marker))
+            .put("runtime_archive",runtimeArchiveState(marker))
             .put("runtime_version",marker.optString("runtime"))
             .put("runtime_profile",marker.optString("profile","legacy"));
     }
@@ -409,29 +415,92 @@ public final class RuntimeManager {
     static void recordFailure(File work,String operation,Exception error) {
         try{LocalLogs.failure(work,operation,error);}catch(IOException ignored){android.util.Log.e("TRASC",operation+" failed",error);}
     }
+    private ServerRuntimeArchive runtimeArchive() throws Exception {
+        String family=ServerRuntimeArchive.imageFamily(profiles.activeFamily());
+        synchronized(runtimeArchives) {
+            ServerRuntimeArchive archive=runtimeArchives.get(family);
+            if(archive==null) {
+                try(InputStream in=context.getAssets().open("server-runtime-lock.json")) {
+                    JSONObject lock=new JSONObject(readText(in,16384));
+                    if(lock.getInt("format")!=1)throw new IOException("Unsupported packaged runtime lock");
+                    JSONObject entry=lock.getJSONObject("archives").getJSONObject(family);
+                    archive=new ServerRuntimeArchive(new File(context.getNoBackupFilesDir(),"server-runtime-archives"),
+                            family,entry.getString("version"),entry.getString("sha256"),entry.getLong("bytes"),
+                            entry.getString("url"),entry.getString("file"));
+                    runtimeArchives.put(family,archive);
+                }
+            }
+            return archive;
+        }
+    }
+    private JSONObject runtimeArchiveState(JSONObject installedMarker) throws Exception {
+        ServerRuntimeArchive archive=runtimeArchive();
+        String installedSha=installedMarker.optString("archive_sha256");
+        return new JSONObject().put("version",archive.version).put("sha256",archive.sha256).put("bytes",archive.bytes)
+                .put("filename",archive.filename).put("available",archive.available()).put("busy",archiveBusy)
+                .put("installed_sha256",installedSha).put("matches_installed",archive.sha256.equals(installedSha));
+    }
+    String runtimeArchiveFilename() throws Exception { return runtimeArchive().filename; }
+
+    private File obtainArchive(ServerRuntimeArchive archive) throws Exception {
+        if(archive.available()){
+            status="Verifying saved runtime archive…";
+            return archive.verifyRetained(copied->{});
+        }
+        status="Downloading "+archive.filename+"…";
+        HttpURLConnection connection=openDownload(archive.url);
+        try {
+            long length=connection.getContentLengthLong();
+            if(length>=0 && length!=archive.bytes)throw new IOException("Download size differs from the packaged runtime lock");
+            try(InputStream in=connection.getInputStream()){
+                return archive.retain(in,count->status="Downloading runtime archive · "+(count/1048576)+" MiB");
+            }
+        } finally {connection.disconnect();}
+    }
+    private synchronized void beginArchiveTransfer() throws IOException {
+        requireRecovered();
+        if(archiveBusy||installing||sessionBusy)throw new IOException("Finish the current runtime or session transfer first");
+        archiveBusy=true;
+    }
+    void downloadRuntimeArchive() throws Exception {
+        beginArchiveTransfer();
+        try { obtainArchive(runtimeArchive()); status="Runtime archive verified and ready to save."; }
+        finally { archiveBusy=false; }
+    }
+    void saveRuntimeArchive(android.net.Uri destination) throws Exception {
+        beginArchiveTransfer();
+        try {
+            ServerRuntimeArchive archive=runtimeArchive();
+            status="Verifying runtime archive before export…";
+            File source=archive.verifyRetained(copied->{});
+            try(InputStream in=new FileInputStream(source);
+                    OutputStream out=context.getContentResolver().openOutputStream(destination,"wt")){
+                if(out==null)throw new IOException("Cannot write the selected runtime archive destination");
+                SessionTransfer.copy(in,out,archive.bytes,null,message->status=message);
+            }
+            status="Runtime archive saved.";
+        } finally { archiveBusy=false; }
+    }
     void installOnline() throws Exception {
         beginInstall();
-        File cache=new File(context.getCacheDir(),profiles.current()+"/server-runtime");
-        File manifest=new File(cache,"runtime-manifest.json"), archive=new File(cache,"runtime.tar.gz");
         try {
-            Files.createDirectories(cache.toPath());
-            String release=ServerRuntimeIdentity.release(profiles.activeFamily());
-            download(release+"runtime-manifest.json",manifest);
-            JSONObject m=new JSONObject(new String(Files.readAllBytes(manifest.toPath()),StandardCharsets.UTF_8));
-            ServerRuntimeIdentity.validateInstall(profiles.activeFamily(),m.optInt("format"),m.optString("architecture"),
-                m.optString("profile"),m.optString("runtime"),m.optInt("build_adapter"));
-            String name=m.getString("file");
-            if(!name.equals("runtime-arm64.tar.gz")) throw new IOException("Unexpected runtime filename");
-            download(release+name,archive);
-            status="Verifying runtime download…";
-            if(!sha256(archive).equalsIgnoreCase(m.getString("sha256"))) throw new IOException("Runtime checksum does not match; download again");
-            installArchive(archive);
-        } finally {installing=false; archive.delete(); manifest.delete();}
+            ServerRuntimeArchive archive=runtimeArchive();
+            installArchive(obtainArchive(archive),archive);
+        } finally {installing=false;}
+    }
+    void installOffline(InputStream in) throws Exception {
+        beginInstall();
+        try {
+            ServerRuntimeArchive archive=runtimeArchive();
+            status="Verifying selected runtime archive…";
+            File retained=archive.retain(in,count->status="Importing runtime archive · "+(count/1048576)+" MiB");
+            installArchive(retained,archive);
+        } finally {installing=false;}
     }
     void beginInstall() throws IOException {
         synchronized(this) {
             requireRecovered();
-            if(alive() || installing || sessionBusy) throw new IOException("Stop the runtime and finish any session transfer before installing it");
+            if(alive() || installing || archiveBusy || sessionBusy) throw new IOException("Stop the runtime and finish any session transfer before installing it");
             if(!Arrays.asList(android.os.Build.SUPPORTED_ABIS).contains("arm64-v8a")) throw new IOException("An ARM64 Android device is required");
             installing=true;
         }
@@ -475,7 +544,7 @@ public final class RuntimeManager {
         // a status/log request may need that monitor before it can release its profile lease.
         synchronized(this) {
             if(recoveryError!=null)throw new IOException(recoveryError);
-            if(sessionBusy||installing||ClientRuntime.get(context).busy)throw new IOException("Wait for the current runtime, client or session operation");
+            if(sessionBusy||installing||archiveBusy||ClientRuntime.get(context).busy)throw new IOException("Wait for the current runtime, client or session operation");
             sessionBusy=true;sessionCancelled=false;sessionCancellable=false;sessionBytes=0;sessionTotal=-1;sessionPhase="preparing";
         }
         try {profiles.beginSessionMaintenance();sessionCancellable=true;}
@@ -732,7 +801,7 @@ public final class RuntimeManager {
             throw error;
         } finally {try{TarExtractor.remove(staging);}finally{sessionBusy=false;profiles.endMaintenance();}}
     }
-    void installArchive(File archive) throws Exception {
+    private void installArchive(File archive,ServerRuntimeArchive pin) throws Exception {
         File staging=new File(home,"rootfs-install"), previous=new File(home,"rootfs-previous");
         TarExtractor.remove(staging); staging.mkdirs();
         try {
@@ -750,8 +819,9 @@ public final class RuntimeManager {
                     marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"))) {
                 marker.put("source_profile",marker.getString("profile")).put("source_runtime",marker.getString("runtime"))
                     .put("profile","takp").put("runtime",ServerRuntimeIdentity.TAKP_VERSION);
-                write(new File(staging,"etc/trasc-runtime.json"),marker.toString(2)+"\n");
             }
+            marker.put("archive_sha256",pin.sha256).put("archive_bytes",pin.bytes).put("archive_version",pin.version);
+            write(new File(staging,"etc/trasc-runtime.json"),marker.toString(2)+"\n");
             TarExtractor.remove(previous);
             if(rootfs.exists() && !rootfs.renameTo(previous)) throw new IOException("Could not preserve previous runtime");
             if(!staging.renameTo(rootfs)) {previous.renameTo(rootfs); throw new IOException("Could not activate runtime");}
@@ -761,7 +831,7 @@ public final class RuntimeManager {
     void download(String url,File target) throws Exception {
         download(url,target,text->status=text);
     }
-    void download(String url,File target,SessionArchive.Progress progress) throws Exception {
+    private static HttpURLConnection openDownload(String url) throws Exception {
         URL u=new URL(url); HttpURLConnection c=null;
         for(int redirect=0;redirect<6;redirect++) {
             if(!u.getProtocol().equals("https")) throw new IOException("HTTPS is required");
@@ -770,15 +840,20 @@ public final class RuntimeManager {
             int code=c.getResponseCode();
             if(code>=300 && code<400) {String location=c.getHeaderField("Location"); c.disconnect(); u=new URL(u,location); continue;}
             if(code!=200) {c.disconnect(); throw new IOException("Download returned HTTP "+code+". Use the matching offline runtime archive if unavailable.");}
+            return c;
+        }
+        throw new IOException("Too many download redirects");
+    }
+    void download(String url,File target,SessionArchive.Progress progress) throws Exception {
+        HttpURLConnection c=openDownload(url);
+        try {
             long size=c.getContentLengthLong(), done=0;
-            if(size>home.getUsableSpace()-512L*1024*1024) {c.disconnect(); throw new IOException("Not enough storage for download");}
+            if(size>home.getUsableSpace()-512L*1024*1024) throw new IOException("Not enough storage for download");
             try(InputStream in=c.getInputStream(); OutputStream out=new FileOutputStream(target)) {
                 byte[] b=new byte[1024*1024]; int n;
                 while((n=in.read(b))!=-1) {done+=n; if(done>4L*1024*1024*1024) throw new IOException("Runtime archive is too large"); out.write(b,0,n); progress.update("Downloading runtime · "+(done/1048576)+" MB");}
-            } finally {c.disconnect();}
-            return;
-        }
-        throw new IOException("Too many download redirects");
+            }
+        } finally {c.disconnect();}
     }
     static String sha256(File file) throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");

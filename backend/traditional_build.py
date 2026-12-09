@@ -1308,7 +1308,7 @@ def _runtime(engine):
 
 
 def _prepare_overlay(engine, root, provenance, source_identity, entries, runtime_identity, incremental=False):
-    base = _mkdir(engine, engine.work / 'builds/traditional')
+    base = _mkdir(engine, getattr(engine, '_offline_verify_root', None) or engine.work / 'builds/traditional')
     source, receipt = base / 'source', base / 'overlay-receipt.json'
     identity = _digest({'source': source_identity, 'inputs': _tree_sha(entries), 'runtime': runtime_identity,
                         'recipe': _recipe_identity(), 'source_location': str(source), 'objects_location': str(base / 'objects')})
@@ -1601,7 +1601,7 @@ def build(engine, args):
     jobs = int(jobs)
     _memory_jobs(jobs)
     engine.check_cancel()
-    base = _mkdir(engine, engine.work / 'builds/traditional')
+    base = _mkdir(engine, getattr(engine, '_offline_verify_root', None) or engine.work / 'builds/traditional')
     if shutil.disk_usage(base).free < MIN_FREE:
         raise ValueError('Keep at least 3 GiB free before compiling the Traditional server')
     engine.log('Fingerprinting the complete Traditional source before compilation')

@@ -1,0 +1,48 @@
+body[data-profile] button.guide-link {
+ background:transparent;color:var(--gold);border:0;box-shadow:none;border-radius:4px;
+ font:600 .94rem/1.35 system-ui,sans-serif;text-transform:none;letter-spacing:normal;
+ min-height:44px;padding:8px 4px;text-align:start;text-decoration:underline;text-underline-offset:3px;
+}
+#user-guide {
+ width:min(720px,94vw);max-width:calc(100vw - 16px);max-height:calc(100dvh - 24px);
+ color:var(--text);border:1px solid var(--gold);border-radius:10px;padding:0;
+ background:linear-gradient(145deg,#212c27,#111c1a 70%);box-shadow:0 16px 60px #0009;
+ font:16px/1.5 system-ui,sans-serif;overflow:hidden;
+}
+#user-guide[open] {display:flex;flex-direction:column}
+#user-guide::backdrop {background:#030907c7}
+.user-guide-bar {
+ display:flex;align-items:center;justify-content:space-between;gap:12px;
+ border-bottom:1px solid var(--line);padding:10px clamp(14px,3vw,28px);flex:none;
+}
+#user-guide-title {font:600 clamp(1.2rem,3vw,1.6rem)/1.25 Cinzel,Georgia,serif;margin:0}
+#user-guide-index,#user-guide-topic {padding:14px clamp(14px,3vw,28px);overflow:auto;overscroll-behavior:contain}
+#user-guide-index label {display:block;margin:0 0 4px}
+#user-guide-search {width:100%;min-height:44px}
+#user-guide-results h3,#user-guide-heading {color:var(--gold);font-family:Cinzel,Georgia,serif}
+#user-guide-results h3 {font-size:1.05rem;margin:16px 0 3px}
+#user-guide-results ul {list-style:none;padding:0;margin:0;border-top:1px solid var(--line)}
+#user-guide-results li {border-bottom:1px solid var(--line)}
+#user-guide-results button {display:block;width:100%;text-decoration:none;color:var(--text)}
+#user-guide-topic:not([hidden]) {display:flex;flex-direction:column;overflow:hidden;min-height:0}
+#user-guide-contents {align-self:flex-start;flex:none}
+#user-guide-reading {overflow:auto;overscroll-behavior:contain;padding:1px 8px 5px 3px;min-height:0}
+#user-guide-heading {font-size:clamp(1.2rem,3vw,1.65rem);margin:0 0 14px;line-height:1.25}
+#user-guide-body ol {margin:0;padding-inline-start:1.7em}
+#user-guide-body li {padding:0 0 .65em .2em}
+#user-guide-body li::marker {font-weight:700;color:var(--gold)}
+#user-guide-body h4 {font:700 1rem/1.3 system-ui,sans-serif;margin:12px 0 4px}
+#user-guide-body p {color:var(--text);margin:0 0 10px}
+body[data-controller-menu=active] #user-guide-reading.controller-menu-focus,
+#user-guide-reading:focus {outline:0!important;box-shadow:none!important}
+body[data-controller-menu=active] #user-guide-reading:focus #user-guide-heading,
+#user-guide-reading:focus-visible #user-guide-heading {text-decoration:underline;text-decoration-color:var(--gold);text-underline-offset:4px}
+body:has(#user-guide[open]) {overflow:hidden}
+@media(max-width:490px){
+ body[data-profile] .launcher-header {padding-inline:8px;gap:4px}
+ .launcher-quick {gap:4px;min-width:0}
+ #world-short {max-width:18vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ body[data-profile] .launcher-header button {padding-inline:7px}
+ body[data-profile] #controls-toggle {width:38px}
+ #user-guide {font-size:15px}
+}

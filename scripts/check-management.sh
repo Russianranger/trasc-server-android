@@ -35,6 +35,8 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     tests/java/io/github/russianranger/trasc/AllSessionHostTest.java \
     tests/java/io/github/russianranger/trasc/TarExtractorHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/WorldProfiles.java \
+    app/src/main/java/io/github/russianranger/trasc/ServerRuntimeArchive.java \
+    tests/java/io/github/russianranger/trasc/ServerRuntimeArchiveHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/ServerRuntimeIdentity.java \
     tests/java/io/github/russianranger/trasc/ServerRuntimeIdentityHostTest.java \
     tests/java/io/github/russianranger/trasc/NamedWorldProfilesHostTest.java \
@@ -97,6 +99,7 @@ java -cp "$classes" io.github.russianranger.trasc.NamedWorldProfilesHostTest
 java -cp "$classes" io.github.russianranger.trasc.WorldProfilesHostTest
 java -cp "$classes" io.github.russianranger.trasc.SessionGateHostTest
 java -cp "$classes" io.github.russianranger.trasc.ServerRuntimeIdentityHostTest
+java -cp "$classes" io.github.russianranger.trasc.ServerRuntimeArchiveHostTest
 java -cp "$classes" io.github.russianranger.trasc.StorageFilesTest
 java -cp "$classes" io.github.russianranger.trasc.ClientHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientProfilePolicyHostTest

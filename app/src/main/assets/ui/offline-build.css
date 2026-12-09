@@ -1,0 +1,6 @@
+.offline-build-card .section-title{margin-bottom:.4rem}
+.offline-build-card .section-title .hint{overflow-wrap:anywhere}
+#offline-build-summary{margin:.35rem 0 .7rem}
+#offline-build-summary p{margin:.25rem 0}
+#offline-build-summary[data-state="ready"] strong{color:var(--success,#b9d8a6)}
+#offline-runtime-digest{overflow-wrap:anywhere;font-family:monospace}

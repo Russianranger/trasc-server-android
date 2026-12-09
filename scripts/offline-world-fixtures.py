@@ -1,6 +1,7 @@
 """Fetch the pinned inputs for one ARM64 qualification; compilation runs in another container."""
 import hashlib
 import json
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -35,8 +36,14 @@ else:
     with zipfile.ZipFile(out/'maps.zip', 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(out/'poknowledge.map', 'maps/base/poknowledge.map')
     if family == 'traditional':
-        fetch('https://db.eqemu.dev/api/v1/dump/archive/peq-1759046415.zip', out/'peq.zip',
-              'ac8649f23d2c3aea2cade138dfe10d46d1b21ad1a80d08ca95f5434fab7f218d')
+        # Use the same client as the qualified Traditional runtime workflow.
+        # The archive service can return 403 when accessed through urllib.
+        subprocess.run(['curl', '--fail', '--location', '--retry', '3', '--retry-all-errors',
+                        '--max-time', '180', '--output', out/'peq.zip',
+                        'https://db.eqemu.dev/api/v1/dump/archive/peq-1759046415.zip'], check=True)
+        with (out/'peq.zip').open('rb') as archive:
+            if hashlib.file_digest(archive, 'sha256').hexdigest() != 'ac8649f23d2c3aea2cade138dfe10d46d1b21ad1a80d08ca95f5434fab7f218d':
+                raise ValueError('The pinned PEQ database fixture checksum differs')
         fetch('https://codeload.github.com/ProjectEQ/projecteqquests/zip/2124cc0f069f05f5b90916162fb2ffa430a531bf',
               out/'quests.zip','a964618fecea89053265c8f21fabbb7404a0261d43662f4171f09ba0cca1c7f7')
     elif family == 'custom':

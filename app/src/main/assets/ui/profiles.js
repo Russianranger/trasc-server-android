@@ -95,7 +95,7 @@ function renderProfile(n){
    $('build-jobs').value='1';
    for(const option of $('build-jobs').options){option.disabled=Number(option.value)>2;if(option.value==='2')option.textContent='2 · more memory required';}
    $('client-import-help').textContent='Import a separate, clean ROF2 client ZIP. Traditional uses Wine’s built-in DirectInput; your Custom client and DLL stay in their own profile.';
-   $('source-import-help').textContent='Use the tested Russianranger/Server revision, then Import from GitHub. Build prepares a patched copy and fetches its pinned websocket headers. Your original source stays intact. Other revisions need qualification.';
+   $('source-import-help').textContent='Use the tested Russianranger/Server revision, then Import from GitHub. The source import prepares the pinned websocketpp headers for offline builds. Your original source stays intact. Other revisions need qualification.';
    $('setup-finish-help').textContent='Import the database, maps, quests and server assets, then deploy your staged build in Builds. Import a separate RoF2 client, prepare it and start the server.';
    renderDatabaseSelection();
   }
@@ -109,6 +109,9 @@ function syncProfileControls(){
  const blocked=!lastNative||!lastClientNative||!!(busy||sessionAction||lastNative.alive||lastNative.installing||lastNative.session_busy||lastClientNative.alive||lastClientNative.busy);
  $('world-profile').disabled=blocked;$('switch-profile').disabled=blocked||$('world-profile').value===activeProfile;
  $('profile-status').textContent=blocked?'Stop the client and server runtime, then finish transfers to switch.':'Each world keeps its own database, files, client and backups. Switching discards unsaved form edits.';
+ if(window.offlineBuildAllowed){
+  $('build-server').disabled=!window.offlineBuildAllowed()||!!(busy||sessionAction||lastState?.running||!lastClientNative||lastClientNative.alive||lastClientNative.busy||lastNative?.session_busy||lastNative?.installing||lastState?.jobs?.some(j=>['queued','running'].includes(j.status)));
+ }
  if(traditional()||takp()){
   const world=takp()?lastState?.takp:lastState?.traditional,deployment=world?.deployment;
   const serverBlocked=!!(busy||sessionAction||!lastNative?.alive||lastNative?.installing||lastNative?.session_busy||lastState?.profile!==activeProfile||lastState?.jobs?.some(j=>['queued','running'].includes(j.status)));
@@ -121,7 +124,7 @@ function syncProfileControls(){
   $('client-prepare').disabled=clientBlocked||!lastState?.client?.imported||!deployment?.client_data_allowed;
   $('client-import').disabled=clientBlocked;
   const activeJob=lastState?.jobs?.some(j=>['queued','running'].includes(j.status));
-  $('build-server').disabled=!!(busy||sessionAction||!lastNative?.alive||lastNative?.installing||lastNative?.session_busy||!lastClientNative||lastClientNative.alive||lastClientNative.busy||activeJob||lastState?.profile!==activeProfile||!world?.build?.build_allowed);
+  $('build-server').disabled=!!(busy||sessionAction||!lastNative?.alive||lastNative?.installing||lastNative?.session_busy||!lastClientNative||lastClientNative.alive||lastClientNative.busy||activeJob||lastState?.profile!==activeProfile||!world?.build?.build_allowed||window.offlineBuildAllowed?.()===false);
   $('traditional-tested-source').disabled=!!(busy||sessionAction||lastNative?.installing||lastNative?.session_busy||activeJob);
   for(const id of ['client-native-dll','client-fast-spells','client-load-pauses']){$(id).checked=false;$(id).disabled=true;}
   $('client-mouse-warp').disabled=takp()||!!(busy||sessionAction||!lastClientNative||lastClientNative.alive||lastClientNative.busy);

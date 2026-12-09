@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/named-worlds-0100]
+    branches: [feature/offline-guide-0110]
 permissions:
   contents: read
 concurrency:
@@ -99,11 +99,11 @@ jobs:
         run: |
           gradle --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.10.0-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.11.0-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='102' versionName='0.10.0-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='103' versionName='0.11.0-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -113,7 +113,7 @@ jobs:
           path: dist/
   android-focus:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -147,8 +147,15 @@ jobs:
       - name: Build the test launcher and instrumentation
         timeout-minutes: 6
         run: gradle --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
-      - name: Check left-stick focus in the Android WebView
+      - name: Build the signed debug upgrade baseline from TRASC 0.10.0
         timeout-minutes: 6
+        run: |
+          baseline=18279c0dfae0f21e39ca22daec2ed837d8d84355
+          git fetch --depth=1 origin "$baseline"
+          git worktree add --detach "$RUNNER_TEMP/upgrade-0100" "$baseline"
+          gradle --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0100" assembleDebug
+      - name: Upgrade the previous profile and check Android WebView focus
+        timeout-minutes: 9
         run: |
           set -euo pipefail
           adb start-server
@@ -163,8 +170,7 @@ jobs:
           adb shell input keyevent 82
           adb shell wm dismiss-keyguard
           adb shell settings put secure show_ime_with_hard_keyboard 0
-          timeout 40 adb install -g app/build/outputs/apk/debug/app-debug.apk
-          timeout 40 adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          bash scripts/check-android-upgrade.sh
           timeout 155 adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
           grep -F 'PASS launcher stick and WebView focus, secondary display and companion controls' focus.log
           mkdir -p "$RUNNER_TEMP/companion-preview"
@@ -248,3 +254,14 @@ jobs:
           name: hailstone-windows-startup-log
           path: ${{ runner.temp }}/hailstone-startup/*.log
           if-no-files-found: ignore
+  proot-offline:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Qualify the offline compiler in the frozen ARM64 runtime under patched PRoot
+        run: bash scripts/check-offline-proot.sh

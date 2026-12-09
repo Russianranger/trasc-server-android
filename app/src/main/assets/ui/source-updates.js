@@ -16,7 +16,7 @@ function renderSourceUpdatesControls(){
  $('source-update-refresh').disabled=!!(busy||sessionAction||sourceUpdateLoading||!lastNative?.alive||lastNative.installing||lastNative.session_busy);
  $('source-update-check').disabled=blocked||!source;$('source-update-ref').disabled=blocked;
  $('source-update-apply').disabled=blocked||!sourceUpdatePreview?.token||!sourceUpdatePreview.apply_allowed||sourceUpdatePreview.up_to_date||!!sourceUpdatePreview.conflict_count;
- const canBuild=source&&(!world||world.build?.build_allowed);
+ const canBuild=source&&(!world||world.build?.build_allowed)&&window.offlineBuildAllowed?.()!==false;
  $('source-update-build').disabled=blocked||!canBuild||!!sourceUpdateData?.requires_fresh_build;
  $('source-update-fresh').hidden=!sourceUpdateData?.requires_fresh_build;
  $('source-update-fresh').disabled=blocked||!canBuild||!sourceUpdateData?.requires_fresh_build;

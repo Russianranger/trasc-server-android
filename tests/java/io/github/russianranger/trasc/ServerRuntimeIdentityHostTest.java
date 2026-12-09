@@ -10,10 +10,10 @@ public final class ServerRuntimeIdentityHostTest {
         try{task.run();throw new AssertionError("Unsupported runtime accepted");}catch(IOException expected){}
     }
     public static void main(String[] args)throws Exception {
-        check(ServerRuntimeIdentity.release("custom").endsWith("/runtime-v1/"),"Custom release is retained");
-        check(ServerRuntimeIdentity.release("traditional").endsWith("/traditional-runtime-v1/"),"Traditional release is separate");
-        check(ServerRuntimeIdentity.release("takp").endsWith("/traditional-runtime-v1/"),"TAKP reuses the compatible dependency image");
-        rejected(()->ServerRuntimeIdentity.release("unknown"));
+        check(ServerRuntimeArchive.imageFamily("custom").equals("custom"),"Custom image selection");
+        check(ServerRuntimeArchive.imageFamily("traditional").equals("traditional"),"Traditional image selection");
+        check(ServerRuntimeArchive.imageFamily("takp").equals("traditional"),"TAKP reuses the compatible dependency image");
+        rejected(()->ServerRuntimeArchive.imageFamily("unknown"));
         ServerRuntimeIdentity.validateInstall("custom",1,"arm64","","1.1",0);
         ServerRuntimeIdentity.validateInstall("traditional",1,"arm64","traditional","traditional-1.0",1);
         ServerRuntimeIdentity.validateInstall("takp",1,"arm64","traditional","traditional-1.0",1);

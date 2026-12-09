@@ -10,28 +10,7 @@ evidence_dir="$qualification_work/traditional-proot-evidence"
 case "$(uname -m)" in aarch64|arm64) ;; *) echo 'This qualification requires a native ARM64 runner' >&2; exit 2 ;; esac
 test -f "$qualification_work/server/bin.staged/verification.json"
 mkdir -p "$task_dir" "$evidence_dir"
-sudo apt-get update
-sudo apt-get install -y build-essential libtalloc-dev gawk
-if [ ! -d "$task_dir/proot/.git" ]; then
-    git clone https://github.com/termux/proot.git "$task_dir/proot"
-fi
-git -C "$task_dir/proot" checkout 7266fb3e8516535682f5a9c8f3a7e70f6506eddb
-for patch_file in proot-acceleration.patch proot-sysvipc.patch; do
-    if git -C "$task_dir/proot" apply --check "$repo_root/native/$patch_file"; then
-        git -C "$task_dir/proot" apply "$repo_root/native/$patch_file"
-    else
-        git -C "$task_dir/proot" apply --reverse --check "$repo_root/native/$patch_file"
-    fi
-done
-python3 - "$task_dir/proot/src/extension/ashmem_memfd/ashmem_memfd.c" <<'PY'
-from pathlib import Path
-import sys
-path = Path(sys.argv[1])
-text = path.read_text()
-if '#include <string.h>' not in text:
-    path.write_text('#include <string.h>\n' + text)
-PY
-make -C "$task_dir/proot/src" -j2 PROOT_UNBUNDLE_LOADER=/unused HAS_LOADER_32BIT=
+bash "$repo_root/scripts/build-host-proot.sh" "$task_dir/proot"
 rootfs_dir="$(mktemp -d "$task_dir/root.XXXXXX")"
 proot_tmp_dir="$(mktemp -d /tmp/trasc-tradproot.XXXXXX)"
 hidden_build="$(mktemp -d "$task_dir/hidden-build.XXXXXX")"

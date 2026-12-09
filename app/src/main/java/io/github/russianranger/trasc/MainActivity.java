@@ -399,13 +399,18 @@ public final class MainActivity extends Activity {
                         case "client_start":
                             if(!reviewClientLaunch(profile,args)||!clientReviewAllowed(profile)){result=new JSONObject().put("cancelled",true).put("message","Client launch cancelled");break;}
                             service();runOnUiThread(()->controller.capture(false));result=clientRuntime.start(args);break;
-                        case "client_stop": clientRuntime.stop();if(!runtime.alive()&&!runtime.installing)stopService(new Intent(MainActivity.this,ServerService.class));result=clientRuntime.state();break;
+                        case "client_stop": clientRuntime.stop();if(!runtime.alive()&&!runtime.installing&&!runtime.archiveBusy)stopService(new Intent(MainActivity.this,ServerService.class));result=clientRuntime.state();break;
                         case "client_view":
                             if(!clientRuntime.alive()||!clientRuntime.displaySocket().exists())throw new IOException("Launch Wine desktop or the game before opening its display");
                             runOnUiThread(()->startActivity(new Intent(MainActivity.this,ClientActivity.class)));result=new JSONObject();break;
+                        case "runtime_archive_download":
+                            service();
+                            try {runtime.downloadRuntimeArchive();result=runtime.nativeState();}
+                            finally {if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!runtime.archiveBusy&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));}
+                            break;
                         case "runtime_install": service();runtime.installOnline();result=runtime.nativeState();break;
                         case "runtime_start": service();runtime.start();result=runtime.nativeState();break;
-                        case "runtime_stop": runtime.stop();if(!clientRuntime.alive()&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));result=runtime.nativeState();break;
+                        case "runtime_stop": runtime.stop();if(!clientRuntime.alive()&&!clientRuntime.busy&&!runtime.archiveBusy)stopService(new Intent(MainActivity.this,ServerService.class));result=runtime.nativeState();break;
                         case "runtime_log": result=runtime.logs("runtime.log");break;
                         case "log_retention": result=runtime.logRetention(args);break;
                         case "clear_logs":
@@ -446,7 +451,8 @@ public final class MainActivity extends Activity {
                         case "client_addons_copy": case "client_dll_deploy":
                         case "set_takp_skeletons":
                         case "source_update_preview": case "source_update_apply":
-                        case "build_update": case "deploy_update":
+                        case "build_update": case "deploy_update": case "offline_verify_build":
+                        case "offline_source_prepare": case "offline_source_dependency": case "offline_source_export":
                         case "client_dll_sdk": case "client_dll_download":
                         case "opcode_apply": case "opcode_restore":
                         case "quest_sync_apply": case "lon_data_apply": case "custom_deployment_recover":
@@ -492,12 +498,16 @@ public final class MainActivity extends Activity {
         try{pickerLease=runtime.profiles.enter(profile);}catch(Exception e){reply(id,null,e);return;}
         pickerId=id;pickerKind=kind;pickerLauncher=launcher;
         pickerGuided=guided&&("client".equals(kind)||"database".equals(kind));
-        boolean allExport=kind.equals("session-export-all"),templateSave=kind.equals("template-save");
-        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(allExport||templateSave?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":templateSave?"application/json":"*/*");
+        boolean allExport=kind.equals("session-export-all"),templateSave=kind.equals("template-save"),runtimeExport=kind.equals("runtime-export");
+        boolean create=allExport||templateSave||runtimeExport;
+        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
         if(templateSave)intent.putExtra(Intent.EXTRA_TITLE,"trasc-world.json");
         if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Profiles-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())+".zip");
-        try{startActivityForResult(intent,allExport||templateSave?EXPORT:IMPORT);}catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
+        try{
+            if(runtimeExport)intent.putExtra(Intent.EXTRA_TITLE,runtime.runtimeArchiveFilename());
+            startActivityForResult(intent,create?EXPORT:IMPORT);
+        }catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
     }
     private File exportFile(String path)throws IOException {
         File file=TarExtractor.path(runtime.work,path);
@@ -549,14 +559,14 @@ public final class MainActivity extends Activity {
             boolean accepted=submit(()->{
                 try{reply(id,SafLonImport.stage(runtime,clientRuntime,getContentResolver(),uri,"lon-data-folder".equals(kind)),null);}
                 catch(Exception e){runtime.recordFailure("lon_input_stage",e);if(e instanceof InterruptedIOException)reply(id,new JSONObjectSafeCancelled().value,null);else reply(id,null,e);}
-                finally{transferLease.close();if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));}
+                finally{transferLease.close();if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!runtime.archiveBusy&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));}
             });
             if(!accepted){SafLonImport.finish();transferLease.close();reply(id,null,new IOException("Launcher closed before the input transfer could start"));}
             return;
         }
         boolean accepted=submit(()->{
             File temp=null;android.os.ParcelFileDescriptor sessionDescriptor=null;boolean sessionTransport=false,destinationFinished=false;
-            boolean allExport="session-export-all".equals(kind),allImport="session-all".equals(kind);
+            boolean allExport="session-export-all".equals(kind),allImport="session-all".equals(kind),runtimeExport="runtime-export".equals(kind);
             try {
                 if(allExport||allImport){runtime.beginSessionTransport(allExport?"preparing":"copy");sessionTransport=true;}
                 if(allExport) {
@@ -566,6 +576,19 @@ public final class MainActivity extends Activity {
                         result=runtime.backupAllSessions(launcher,out);
                     }
                     destinationFinished=true;reply(id,result,null);return;
+                }
+                if(runtimeExport){
+                    runtime.saveRuntimeArchive(uri);destinationFinished=true;
+                    reply(id,new JSONObject().put("saved",true).put("message","Runtime archive saved"),null);
+                    return;
+                }
+                if("runtime".equals(kind)){
+                    try(InputStream in=getContentResolver().openInputStream(uri)){
+                        if(in==null)throw new IOException("Cannot open selected runtime archive");
+                        runtime.installOffline(in);
+                    }
+                    reply(id,runtime.nativeState(),null);
+                    return;
                 }
                 if(request==EXPORT){
                     try(InputStream in=new FileInputStream(exportFile(path));OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
@@ -622,9 +645,6 @@ public final class MainActivity extends Activity {
                     try{reply(id,clientRuntime.installDirectX(temp),null);}finally{temp.delete();}
                 }else if("client-runtime".equals(kind)){
                     try{reply(id,clientRuntime.installOffline(temp),null);}finally{temp.delete();}
-                }else if("runtime".equals(kind)){
-                    runtime.beginInstall();try{runtime.installArchive(temp);}finally{runtime.installing=false;temp.delete();}
-                    reply(id,runtime.nativeState(),null);
                 }else {
                     JSONObject result=new JSONObject().put("file",unique).put("path","incoming/"+unique).put("name",name).put("size",temp.length());
                     if(guided){
@@ -638,9 +658,9 @@ public final class MainActivity extends Activity {
             finally{
                 if(allImport&&temp!=null)temp.delete();
                 if(sessionDescriptor!=null)try{sessionDescriptor.close();}catch(IOException ignored){}
-                if(allExport&&!destinationFinished)try{android.provider.DocumentsContract.deleteDocument(getContentResolver(),uri);}catch(Exception ignored){}
+                if((allExport||runtimeExport)&&!destinationFinished)try{android.provider.DocumentsContract.deleteDocument(getContentResolver(),uri);}catch(Exception ignored){}
                 if(sessionTransport)runtime.endSessionTransport();transferLease.close();
-                if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));
+                if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!runtime.archiveBusy&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));
             }
         });
         if(!accepted)transferLease.close();

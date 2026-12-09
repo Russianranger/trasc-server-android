@@ -129,7 +129,7 @@
   }
   ($('setup-manual-body-'+group)||$('setup-body-'+group)).append(card);
  }
- const mapping={runtime:['runtime-online','client-runtime-online','client-directx-online'],imports:['database-deployment','client-import'],server:['maps-git','takp-setup','takp-initialize','content-git','assets-git','plugins-import-panel','lua-modules-import-panel','source-updates-panel','custom-quest-sync','custom-lon-data'],advanced:['source-git','build-server','deploy-build'],client:['save-network','client-prepare','client-options','client-connection-reload','client-spellbook-check','export-client'],extras:['client-ui-panel','game-settings-tile','controller-layer','takp-skeleton-panel'],account:['takp-create-account'],};
+ const mapping={runtime:['runtime-online','client-runtime-online','client-directx-online'],imports:['database-deployment','client-import'],server:['maps-git','takp-setup','takp-initialize','content-git','assets-git','plugins-import-panel','lua-modules-import-panel','source-updates-panel','custom-quest-sync','custom-lon-data'],advanced:['offline-build-panel','source-git','build-server','deploy-build'],client:['save-network','client-prepare','client-options','client-connection-reload','client-spellbook-check','export-client'],extras:['client-ui-panel','game-settings-tile','controller-layer','takp-skeleton-panel'],account:['takp-create-account'],};
  window.placeSetupTools=function(tabName){
   if(!mounted)return;
   if(tabName!=='setup'){
@@ -334,6 +334,7 @@
   root.append(named('p','setup-world',undefined,'guide-kicker'),named('h2','setup-title','Prepare your files'));
   const modes=node('div',undefined,'guide-modes');modes.setAttribute('role','group');modes.setAttribute('aria-label','Setup path');
   for(const [key,label]of [['new','New setup'],['existing','Use existing files'],['restore','Restore a backup']])modes.append(button('setup-mode-'+key,label,()=>{rememberMode(key);if(key==='new')$('setup-group-imports').open=true;}));
+  if(window.makeGuideLink)root.append(window.makeGuideLink('first-setup','Which setup path should I use?'));
   root.append(modes,named('p','setup-path-help'));
   const profileList=node('details');profileList.append(node('summary','Saved checks for all worlds'),named('div','setup-profile-summary'));
   root.append(named('div','setup-restore-panels'));
@@ -543,6 +544,10 @@
       const [target,label]=repair(r);
       if(target==='review-client-data')box.append(node('p','Refresh only the generated game data from the current database. Your world and characters stay in place.','hint'));
       box.append(button('setup-fix-'+r.id,label,()=>inline(target,id)));
+      if(window.makeGuideLink&&r.state==='attention'){
+       const help=window.makeGuideLink('verify-world','How do I resolve this check?');
+       help.id='setup-guide-help-'+r.id;box.append(help);
+      }
       if(['attention','input','stale'].includes(r.state)&&r.checked_at)box.append(setupLog(r));
      }
      content.append(box);

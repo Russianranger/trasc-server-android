@@ -467,8 +467,14 @@ class TraditionalBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'not qualified'):
             build._guard_source(self.engine)
 
+    def test_0100_stage_keeps_its_verified_source_and_runtime_checks(self):
+        self.check_legacy_stage(build.V0100_ADAPTER_SHA256)
+
     def test_092_stage_keeps_its_verified_source_and_runtime_checks(self):
-        old_recipe = build._recipe_identity(build.V092_ADAPTER_SHA256)
+        self.check_legacy_stage(build.V092_ADAPTER_SHA256)
+
+    def check_legacy_stage(self, adapter_digest):
+        old_recipe = build._recipe_identity(adapter_digest)
         with patch.object(build, '_recipe_identity', return_value=old_recipe):
             self.compile()
         self.assertTrue(build.status(self.engine)['staged_valid'])

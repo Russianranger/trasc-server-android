@@ -1,0 +1,184 @@
+'use strict';
+// Shipped with the launcher so that every link works with the server closed or offline.
+(()=>{
+ const topics={
+  'first-setup':{
+   title:'Choose a setup path',group:'World setup',keywords:'first visit new setup existing files verify interrupted restore',
+   steps:['Choose your world on Play. For another copy of a world, open Worlds → Add world, enter a name, and choose its server template and client.',
+    'In Manage → Setup, choose New setup for a fresh installation. Choose Use existing files for a world already on this device, or Restore a backup for a complete TRASC session ZIP.',
+    'In New setup, choose the files listed for this world, then review the proposed tasks. For an existing world, choose Verify this world to check the installed files.'],
+   success:'Play shows the verified world or points to a specific unfinished check.',
+   trouble:'If setup was interrupted, open Use existing files and Review & resume. Review the remaining work before confirming it.'
+  },
+  'runtime-archive':{
+   title:'Save or import a server runtime',group:'World setup',keywords:'runtime archive download offline tar.gz checksum sha256 template compiler services',
+   steps:['In Manage → Setup, open the server runtime tools for the selected world. Open Offline runtime archive.',
+    'Use Download runtime archive while online, then Save runtime archive and choose a folder on the SD card. Keep this copy for a fresh installation.',
+    'On the receiving device, select the world with the matching server template and choose Import runtime archive. Select the saved .tar.gz in the Android file picker.'],
+   success:'The launcher verifies the archive and reports the server runtime installed for that world.',
+   trouble:'If verification fails, check the template and select a fresh copy of the matching release archive. For an existing world whose original installer is unavailable, a complete session backup includes its installed runtime.'
+  },
+  'source-archive':{
+   title:'Prepare and transfer server source',group:'World setup',keywords:'import source zip github repository branch commit export prepared source revision dependency fork TAKP',
+   steps:['Choose the world first. For Triptych or Traditional, open Manage → Setup → Import server. Import from GitHub uses the chosen repository and revision. TAKP uses the source supplied by its world setup.',
+    'In Manage → Updates & builds, open Offline build and choose Check readiness. Resolve each missing dependency for the displayed source revision.',
+    'Choose Export prepared source and save the ZIP. On the receiving installation, open that world’s server runtime. In Manage → Updates & builds → Offline build, choose Import source ZIP and check readiness again.'],
+   success:'The receiving world shows the expected source revision and its required dependencies pass verification.',
+   trouble:'For an unverified fork with local inputs, choose Verify with clean build. This stages binaries from a separate empty cache. If a dependency is missing, supply it and repeat the check.'
+  },
+  'offline-build':{
+   title:'Build with the network disconnected',group:'Build and deploy',keywords:'build offline airplane mode ready readiness incremental downloads switcher profile',
+   steps:['In Manage → Updates & builds, open Offline build. Confirm the world and source revision, then select Check readiness.',
+    'If a requirement is missing, use the action beside it to import a local file or prepare the dependency while online.',
+    'When Ready to build offline appears, disconnect from the network. Use Build imported source for the installed source, or Build updated source after a reviewed update. Keep the device powered during compilation.'],
+   success:'The build finishes and stages binaries for this world. Deployment is a separate action.',
+   trouble:'If readiness changes after a source update, check the new revision. For a compiler failure, open Settings → Logs → Build logs.'
+  },
+  websocketpp:{
+   title:'Supply the Traditional websocketpp dependency',group:'Build and deploy',keywords:'websocketpp missing headers pinned hash dependency checksum Traditional tar.gz',
+   steps:['In Manage → Updates & builds, open Offline build for the Traditional world and check its source revision.',
+    'With internet access, choose Prepare dependencies online. If you already have the pinned websocketpp archive, choose Import websocketpp and select it in the file picker.',
+    'Choose Check readiness. To use the prepared source on another installation, choose Export prepared source.'],
+   success:'The websocketpp requirement passes. Ready to build offline appears when all the other requirements also pass.',
+   trouble:'A checksum mismatch means the file differs from the required revision. Obtain the pinned archive shown by TRASC, or use Prepare dependencies online.'
+  },
+  'update-world':{
+   title:'Build or update an existing world',group:'Build and deploy',keywords:'first build imported source incremental update existing world inventory move swap bags second screen compile',
+   steps:['Select your existing world and open Manage → Updates & builds. To rebuild the revision already installed, use the Offline build check and then Build imported source. This is also the path for enabling second-screen inventory moves on a supported Triptych or Traditional revision.',
+    'For a newer source revision, open Updates and choose Check source update. Review the revision and changed files, then choose Apply reviewed source update.',
+    'Check offline readiness for the applied revision. Choose Build updated source and wait for a staged result. Deploy updated binaries activates that update.'],
+   success:'The displayed staged or deployed revision matches the revision you chose. A successful compile stages binaries until you deploy them.',
+   trouble:'If review reports local source edits, preserve them before applying an update. If a build fails, your previously deployed server remains available.'
+  },
+  deploy:{
+   title:'Deploy a successful build',group:'Build and deploy',keywords:'deploy staged binaries zone rollback previous build start failed inventory',
+   steps:['Wait for the build to finish. Confirm the staged revision under Manage → Updates & builds.',
+    'Stop the game client and server for this world. Choose Deploy successful build after Build imported source, or Deploy updated binaries after Build updated source.',
+    'Start the server, then open Play. For second-screen movement, open Inventory → Bags → Move and tap the source and destination slots.'],
+   success:'The selected build is deployed and the server starts with your existing world and characters.',
+   trouble:'If startup fails, open Settings → Logs → Server logs. To return to the previous binaries, stop the server and use Restore previous binaries when available.'
+  },
+  backup:{
+   title:'Choose a backup for your world',group:'Backups and recovery',keywords:'backup world all single profile save sd card database characters complete session',
+   steps:['Stop the client. Use Single Profile Backup under the server’s session backup tools for the selected world, or Manage → Backups & files → All Profile Backup for several worlds.',
+    'Choose a destination with enough space for the ZIP. For a large session, use storage that accepts files over 4 GB.',
+    'Wait for the backup to finish before moving the ZIP. Keep the archive private because it can contain accounts, characters and settings.'],
+   success:'The launcher reports a completed export and the ZIP is present at the saved destination.',
+   trouble:'If the destination fills up, choose another location and export again. A world template shares setup choices. A complete session backup transfers installed files and characters.'
+  },
+  restore:{
+   title:'Restore a complete session',group:'Backups and recovery',keywords:'restore named slot all profiles matching single backup replace save declined conflict',
+   steps:['Open Manage → Setup → Restore a backup and stop the client. Select the matching single-profile or all-profile ZIP option.',
+    'Choose the session archive in the Android file picker. Review each listed world and any data that will be replaced. Replacing a world can discard newer character progress.',
+    'Confirm only the intended restore and wait for validation. Open the restored world, choose Use existing files and verify it before launching.'],
+   success:'The restored world appears under its saved name and verification finds its installed files.',
+   trouble:'If the identities conflict, compare the name, backup type and occupied profile before continuing. A database seed belongs in New setup. Use a complete session ZIP for this restore.'
+  },
+  'build-logs':{
+   title:'Find the cause of a failed build',group:'Troubleshooting',keywords:'logs compiler cmake ninja failed error configure killed build server-build.log export log bundle',
+   steps:['Keep the same world selected. Open Settings → Logs, expand Browse logs, select Build logs and choose server-build.log when available.',
+    'Find the first failing command or compiler error. Missing-file messages usually name the dependency. If a compiler process was killed, retry with fewer Parallel compiler jobs when memory is limited.',
+    'For support, choose Export log bundle after the failure and record the world name, source revision and action that failed.'],
+   success:'You have the error from the failed operation and the matching world’s log.',
+   trouble:'If Build logs is empty, choose Launcher logs for runtime or import errors. After a successful deployment, use Server logs to investigate startup.'
+  },
+  'verify-world':{
+   title:'Resolve a failed world check',group:'Troubleshooting',keywords:'attention verification maps opcodes opcode duplicate patch_SoD.conf scripts connection client login database bots',
+   steps:['In Manage → Setup, choose Use existing files and verify the world. Open the check that needs attention and read its recorded result.',
+    'Use the action beside that check. For a duplicate patch or opcode warning, open Opcodes and choose Check opcodes. Review the source and installed paths before any repair.',
+    'For maps, client data, or a connection warning, open the matching review action for that world. Run verification again after changes.'],
+   success:'The check shows a new result and timestamp. When required checks pass, return to Play.',
+   trouble:'Use View related log on the check when available. In Settings → Logs, Server logs covers world startup and Client logs covers game launch.'
+  }
+ };
+ const dialog=document.getElementById('user-guide');
+ if(!dialog)return;
+ const get=id=>document.getElementById('user-guide-'+id);
+ const search=get('search'),results=get('results'),reading=get('reading');
+ const entryText=Object.entries(topics).map(([id,t])=>[id,[t.title,t.keywords,...t.steps,t.trouble].join(' ').toLowerCase()]);
+ let origin=null;
+ function node(tag,text){
+  const el=document.createElement(tag);
+  if(text)el.textContent=text;
+  return el;
+ }
+ function topicLink(id,text){
+  const button=node('button',text);
+  button.type='button';button.className='guide-link';button.dataset.guideTopic=id;
+  button.setAttribute('aria-haspopup','dialog');
+  return button;
+ }
+ function showIndex(){
+  get('index').hidden=false;get('topic').hidden=true;
+  const tokens=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches=entryText.filter(([,text])=>tokens.every(token=>text.includes(token)));
+  results.replaceChildren();
+  let group=null,list;
+  for(const [id] of matches){
+   const t=topics[id];
+   if(t.group!==group){
+    group=t.group;results.append(node('h3',group));
+    list=node('ul');results.append(list);
+   }
+   const li=node('li');li.append(topicLink(id,t.title));list.append(li);
+  }
+  get('empty').hidden=matches.length>0;
+ }
+ function showTopic(id){
+  const t=topics[id];
+  get('index').hidden=true;get('topic').hidden=false;get('heading').textContent=t.title;
+  const list=node('ol');
+  for(const step of t.steps)list.append(node('li',step));
+  get('body').replaceChildren(list,node('h4','How to check'),node('p',t.success),node('h4','If you get stuck'),node('p',t.trouble));
+  reading.scrollTop=0;
+ }
+ function open(id,trigger){
+  if(id!=='index'&&!Object.hasOwn(topics,id))return;
+  const opening=!dialog.open;
+  if(opening){
+   origin={element:trigger||document.activeElement,id:trigger?.id,x:window.scrollX,y:window.scrollY};
+   search.value='';
+  }
+  if(id==='index')showIndex();else showTopic(id);
+  if(opening)dialog.showModal();
+  if(id==='index')get('close').focus({preventScroll:true});else reading.focus({preventScroll:true});
+ }
+ window.openUserGuide=open;
+ window.closeUserGuide=()=>{
+  if(!dialog.open)return false;
+  dialog.close();
+  return true;
+ };
+ dialog.addEventListener('close',()=>{
+  if(!origin||dialog.open)return;
+  const {element,id,x,y}=origin;origin=null;
+  // Setup checks can complete and redraw their row while the user is reading.
+  const target=element?.isConnected&&element.getClientRects().length?element:document.getElementById(id)||get('open');
+  target?.focus({preventScroll:true});
+  window.scrollTo(x,y);
+ });
+ get('close').addEventListener('click',()=>dialog.close());
+ get('contents').addEventListener('click',()=>{showIndex();search.focus({preventScroll:true});});
+ search.addEventListener('input',showIndex);
+ document.addEventListener('click',event=>{
+  const link=event.target.closest('[data-guide-topic]');
+  if(link){event.preventDefault();open(link.dataset.guideTopic,link);}
+ });
+ function issueTopic(message,id){
+  if(/websocketpp/i.test(message))return ['websocketpp','Where do I get websocketpp?'];
+  if(/^runtime-/.test(id)||/runtime archive|runtime checksum/i.test(message))return ['runtime-archive','How do I check the runtime archive?'];
+  if(/^session-import/.test(id))return ['restore','How do I restore my world?'];
+  if(/^session-export/.test(id))return ['backup','Which backup should I choose?'];
+  if(/offline|dependencies not prepared/i.test(message)&&/build|source|dependency/i.test(message))return ['offline-build','How do I prepare an offline build?'];
+  if(/^(build-server|source-update-(build|fresh))$/.test(id)||/compiler|cmake|ninja|server-build\.log/i.test(message))return ['build-logs','Where do I find the build log?'];
+  if(/^(deploy-build|source-update-deploy)$/.test(id))return ['deploy','How do I check deployment?'];
+  if(/^source-update-/.test(id))return ['update-world','How do I update this world?'];
+  if(/^source-(git|zip)$/.test(id))return ['source-archive','How do I prepare the source?'];
+  return null;
+ }
+ window.addGuideIssueLink=(parent,message,id)=>{
+  const link=issueTopic(message,id||'');
+  if(link)parent.append(' ',topicLink(...link));
+ };
+ window.makeGuideLink=topicLink;
+})();

@@ -30,6 +30,7 @@ const server=http.createServer((req,res)=>{
     else if(op==='profile_switch'){if(f.alive||f.client||f.busy)throw Error('Stop runtime and client before switching');localStorage.takpWorld=a.profile;f.profile=a.profile;result={profile:f.profile};}
     else if(op==='runtime_start'){f.alive=true;result={};}
     else if(op==='runtime_stop'){f.alive=false;result={};}
+    else if(op==='offline_build_status')result={profile:f.profile,ready:f.source,can_build:f.source,status:f.source?'ready':'no_source',actions:[]};
     else if(op==='state')result=f.state();
     else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
     else if(op==='files'||op==='native_files')result={path:'.',items:[],total:0,offset:0,next_offset:null};

@@ -155,6 +155,11 @@
   const element=current(items);
   if(!element){focus(modal()?items[0]:tabButton()||items[0]);return true;}
   editing=null;keyboard(false);
+  if(element.id==='user-guide-reading'&&(direction==='down'||direction==='up')){
+   const before=element.scrollTop;
+   element.scrollTop+=(direction==='down'?1:-1)*Math.max(48,element.clientHeight-48);
+   if(Math.abs(element.scrollTop-before)>1)return true;
+  }
   if(element.tagName==='SUMMARY'){
    const detail=element.parentElement;
    if(direction==='right'&&!detail.open){detail.open=true;focus(element);return true;}
