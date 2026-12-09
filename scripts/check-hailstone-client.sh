@@ -42,8 +42,11 @@ vulkaninfo --summary > "$work/vulkan-device.log" 2>&1
 grep -E 'deviceName|apiVersion|driverInfo' "$work/vulkan-device.log"
 screen="$WINEPREFIX/drive_c/hailstone-login.png"
 rm -f "$screen"
+# Even the no-zone demo constructs a GameDir in 0.7.5-beta. Give it an
+# existing empty directory; only zone rendering needs real game files.
+mkdir -p "$WINEPREFIX/drive_c/empty-game-dir"
 demo_rc=0
-timeout 120 "$work/wine/bin/wine" "$PWD/hailstone.exe" --ui-demo login --frames 5 \
+timeout 120 "$work/wine/bin/wine" "$PWD/hailstone.exe" --game-dir 'C:\empty-game-dir' --ui-demo login --frames 5 \
     --screenshot 'C:\hailstone-login.png' > "$work/windows-demo.log" 2>&1 || demo_rc=$?
 # Wine GUI errors can reach the client's own file instead of stderr.
 while IFS= read -r -d '' log; do tail -80 "$log" >> "$work/windows-demo.log"; done \
