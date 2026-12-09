@@ -62,7 +62,8 @@ async function checkFullUiPolling(browser){
      await page.waitForFunction(()=>fixture.downloaded&&!busy&&!clientConnectionMutating);
      const download=await page.evaluate(()=>fixture.calls.find(c=>c.op==='client_4gb_download'));
      assert.deepEqual(download.a,{revision:'exe-1',__profile:'custom'},'The shipped API submits the inspected revision and owning profile');
-     assert((await page.textContent('#client-4gb-download-status')).includes('saved at client/current/4gb_patch.exe'),'The full UI displays the completed download');
+     // The follow-up status poll can briefly render its checking message after the job returns.
+     await page.waitForFunction(()=>document.getElementById('client-4gb-download-status').textContent.includes('saved at client/current/4gb_patch.exe'));
     }
     assert.deepEqual(errors,[],'Full client status UI has no browser errors for '+profile);
    }finally{await page.close();}

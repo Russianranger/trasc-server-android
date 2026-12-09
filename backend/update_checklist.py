@@ -282,6 +282,13 @@ def _maps(engine):
 
 
 def _client_data(engine, deployed):
+    import client_identity
+    if client_identity.alternate(engine):
+        status = client_identity.summary(engine)
+        row = _row('client_data', 'current' if status['kind'] == 'hailstone' and status['assets_present'] else 'review',
+                   'Hailstone game assets imported.' if status['assets_present'] else status['message'])
+        row['action']['target'] = 'inspect-client'
+        return row
     try:
         record = _json(engine, 'logs/client-data-sync.json')
         hashes = record.get('sha256')
@@ -307,6 +314,12 @@ def _client_data(engine, deployed):
 
 
 def _compatibility(engine, args):
+    import client_identity
+    if client_identity.alternate(engine):
+        status = client_identity.inspect(engine)
+        row = _row('compatibility', 'review' if status['program_present'] else 'attention', status['message'])
+        row['action']['target'] = 'inspect-client'
+        return row
     if engine.profile != 'custom':
         row = _row('compatibility', 'review', 'Review this profile’s client connection, generated data and first login. Custom spellbook checks do not apply to this client.')
         row['action']['target'] = 'client-connection-reload'

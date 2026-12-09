@@ -123,7 +123,7 @@ class IdentityTest(unittest.TestCase):
             plan = setup_workflow.preview(self.engine, {'tasks': [
                 {'operation':'import_client_zip','args':{'file':'client.zip'}},
                 {'operation':'prepare_client'}]})
-            self.assertEqual(expected, 'prepare_client' in [step['operation'] for step in plan['plan']['steps']])
+            self.assertEqual(expected, 'prepare_client' in [step['operation'] for step in plan["steps"]])
 
     def test_tob_requires_build_evidence_and_never_enables_launch(self):
         engine = self.world('world2','tob')

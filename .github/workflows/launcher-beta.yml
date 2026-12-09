@@ -239,11 +239,11 @@ jobs:
       - name: Prepare a private X11 display for Wine
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb xauth libvulkan1 mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends xvfb xauth libvulkan1 mesa-vulkan-drivers vulkan-tools
       - name: Execute the official Hailstone x64 client with the production Wine build
         run: xvfb-run -a bash scripts/check-hailstone-client.sh
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: hailstone-windows-startup-log
           path: ${{ runner.temp }}/hailstone-startup/*.log

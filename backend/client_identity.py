@@ -267,8 +267,12 @@ def _status(engine, full):
         result['verification'] = 'recognized' if result.get('catalog_match') else 'candidate'
         evidence = ('Executable matches the published ToB release #630 fingerprint.'
                     if result.get('catalog_match') else f'Windows x64 executable has the {TOB_BUILD} ToB markers; its fingerprint differs from release #630.')
-        result['message'] = (evidence + ' Inspection only. Joining a world requires a ToB login listener and game protocol. '
-                             'This launcher has no verified ToB launch adapter.')
+        locations = ('server/login_opcodes_tob.conf', 'server/assets/opcodes/login_opcodes_tob.conf',
+                     'sources/current/loginserver/login_util/login_opcodes_tob.conf')
+        result['server_evidence'] = next((p for p in locations if (engine.work/p).is_file()), '')
+        pairing = ('ToB login opcodes found at ' + result['server_evidence'] + '. Confirm the world implements the ToB game protocol.'
+                   if result['server_evidence'] else 'Joining a world requires a ToB login listener and game protocol.')
+        result['message'] = evidence + ' Inspection only. ' + pairing + ' This launcher has no verified ToB launch adapter.'
         return result
     if result.get('build'):
         result['label'] += ' ' + result['build']

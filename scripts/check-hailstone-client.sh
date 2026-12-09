@@ -28,3 +28,47 @@ if ! timeout 150 "$work/wine/bin/wine" "$PWD/hailstone.exe" --help > "$work/wind
 fi
 grep -F 'usage: hailstone [options]' "$work/windows-help.log"
 grep -F -- '--game-dir DIR' "$work/windows-help.log"
+
+# The upstream demo exercises its renderer and packaged shaders without any EQ
+# data. Hardware Vulkan remains a separate on-device qualification.
+shopt -s nullglob
+software_icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+if (( ${#software_icds[@]} == 0 )); then
+    echo "No Mesa software Vulkan manifest was installed for the login demo." >&2
+    exit 1
+fi
+export VK_DRIVER_FILES="${software_icds[0]}" VK_ICD_FILENAMES="${software_icds[0]}"
+vulkaninfo --summary > "$work/vulkan-device.log" 2>&1
+grep -E 'deviceName|apiVersion|driverInfo' "$work/vulkan-device.log"
+screen="$WINEPREFIX/drive_c/hailstone-login.png"
+rm -f "$screen"
+demo_rc=0
+timeout 120 "$work/wine/bin/wine" "$PWD/hailstone.exe" --ui-demo login --frames 5 \
+    --screenshot 'C:\hailstone-login.png' > "$work/windows-demo.log" 2>&1 || demo_rc=$?
+# Wine GUI errors can reach the client's own file instead of stderr.
+while IFS= read -r -d '' log; do tail -80 "$log" >> "$work/windows-demo.log"; done \
+    < <(find "$PWD" -type f -iname 'hailstone.log' -print0)
+if [[ $demo_rc == 0 && -f $screen ]]; then
+    python3 - "$screen" <<'PY'
+import struct
+import sys
+from pathlib import Path
+
+data = Path(sys.argv[1]).read_bytes()
+if (data[:8] != b'\x89PNG\r\n\x1a\n' or data[12:16] != b'IHDR'
+        or b'IDAT' not in data or data[-8:-4] != b'IEND'):
+    raise SystemExit('The Hailstone screenshot is incomplete')
+width, height = struct.unpack('>II', data[16:24])
+if min(width, height) < 64:
+    raise SystemExit(f'Unexpected Hailstone demo dimensions {width} x {height}')
+print(f'Hailstone login demo rendered {width} x {height} PNG with Wine and Mesa software Vulkan.')
+PY
+else
+    tail -60 "$work/windows-demo.log"
+    if grep -Ei 'no usable GPU|Vulkan found no GPU|no suitable (GPU|Vulkan)|no compatible Vulkan|VK_ERROR_(FEATURE_NOT_PRESENT|INCOMPATIBLE_DRIVER)' "$work/windows-demo.log"; then
+        echo "::warning::Hailstone started, but the software Vulkan device did not qualify for the login demo. See windows-demo.log."
+    else
+        echo "Hailstone did not render its login demo (exit $demo_rc)." >&2
+        exit 1
+    fi
+fi
