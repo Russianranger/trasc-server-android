@@ -16,9 +16,10 @@ final class SafLonImport {
     private static volatile boolean busy,cancelled;
     private static volatile long files,bytes,total=-1;
     private static volatile String phase="idle",status="Choose a LoN data folder or client ZIP",profile="custom";
-    static synchronized void begin(String selected)throws IOException {
+    static void begin(String selected)throws IOException {begin(selected,selected);}
+    static synchronized void begin(String selected,String family)throws IOException {
         if(busy)throw new IOException("A Legends of Norrath input transfer is already in progress");
-        if(!"custom".equals(selected))throw new IOException("Legends of Norrath import belongs to the Triptych Custom profile");
+        if(!"custom".equals(family))throw new IOException("Legends of Norrath import belongs to the Triptych Custom profile");
         busy=true;cancelled=false;files=0;bytes=0;total=-1;phase="preparing";status="Preparing LoN input transfer";profile=selected;
     }
     static boolean busy(){return busy;}

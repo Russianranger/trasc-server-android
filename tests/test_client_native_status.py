@@ -170,6 +170,7 @@ def executed_native_snapshots():
     signatures = (
         'boolean installed()',
         'private boolean takp()',
+        'private String clientKind()',
         'boolean alive()',
         'File displaySocket()',
         'static JSONObject json(File file)',

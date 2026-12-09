@@ -87,6 +87,7 @@
   const panel=el?.closest('.tab');
   if(panel&&typeof launcherTabAllowed==='function'&&!launcherTabAllowed(panel.id))return false;
   for(let node=el;node&&node!==document.body;node=node.parentElement){
+   if(node.hasAttribute('data-legacy-client')&&experimentalClient())return false;
    if(node.hidden||node.getAttribute('aria-hidden')==='true')return false;
    if(node.hasAttribute('data-custom-only')&&profile()!=='custom')return false;
    if(node.hasAttribute('data-traditional-only')&&profile()!=='traditional')return false;

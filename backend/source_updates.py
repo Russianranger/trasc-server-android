@@ -202,7 +202,7 @@ def _candidate(engine, folder, args, baseline=False):
         ref = args.get('ref', engine.config.get('ref', ''))
         if not baseline and engine.profile == 'takp':
             repo, ref = takp_build.REPOSITORY, takp_build.REVISION
-        elif not baseline and engine.profile == 'traditional':
+        elif not baseline and engine.profile == 'traditional' and getattr(engine, 'instance', 'traditional') == 'traditional':
             repo, ref = traditional_build.REPOSITORY, traditional_build.REVISION
         metadata.update(engine.github_download(repo, ref, archive))
         metadata['type'] = 'github'
@@ -583,7 +583,11 @@ def apply(engine, args):
 def status(engine):
     import takp_build
     import traditional_build
-    target = takp_build.REVISION if engine.profile == 'takp' else traditional_build.REVISION if engine.profile == 'traditional' else engine.config.get('ref', 'main')
+    target = engine.config.get('ref', 'main')
+    if engine.profile == 'takp':
+        target = takp_build.REVISION
+    elif engine.profile == 'traditional' and getattr(engine, 'instance', 'traditional') == 'traditional':
+        target = traditional_build.REVISION
     result = {'profile': engine.profile, 'target_revision': target, 'download_mode': 'immutable-archive',
               'source_available': (engine.work / 'sources/current/trasc-source.json').is_file(),
               'recovery_required': (engine.work / 'run/source-update.json').exists()}

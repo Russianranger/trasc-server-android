@@ -966,15 +966,20 @@ def _atomic_json(path, value):
         temporary.unlink(missing_ok=True)
 
 
-def _recipe_identity():
+# 0.9.2 used the same compiler, patches and verifier. Accept its artifacts
+# while their other recipe inputs still match the current installation.
+V092_ADAPTER_SHA256 = 'e2be14bbdea97cf48085456d45426f7ed01b27f6ab109f5557204d1f68c8ea9c'
+
+
+def _recipe_identity(adapter_hash=None):
     helper = Path(__file__).with_name('traditional_verify.py')
-    return _digest({'recipe': RECIPE, 'adapter': _sha(Path(__file__)), 'verifier': _sha(helper),
+    return _digest({'recipe': RECIPE, 'adapter': adapter_hash or _sha(Path(__file__)), 'verifier': _sha(helper),
                     'websocket': WEBSOCKET_TREE_SHA256,
                     'inventory_bridge': inventory_bridge.metadata('traditional'),
                     'bot_creation_bridge': modern_bot_bridge.metadata('traditional')})
 
 
-def _guard_source(engine):
+def _guard_source(engine, recipe_identity=None):
     if engine.profile != 'traditional':
         raise ValueError('This build recipe belongs to the Traditional profile')
     root = _confined(engine, engine.source_root())
@@ -990,8 +995,13 @@ def _guard_source(engine):
         raise ValueError('Reimport the Traditional source to record its archive SHA256')
     kind = provenance.get('type')
     if kind == 'github':
-        if str(provenance.get('repo', '')).rstrip('/').removesuffix('.git').lower() != REPOSITORY.lower() or provenance.get('commit') != REVISION:
-            raise ValueError('Pull ' + REPOSITORY + ' at the qualified commit ' + REVISION)
+        repo = str(provenance.get('repo', '')).rstrip('/').removesuffix('.git').casefold()
+        if getattr(engine, 'instance', 'traditional') == 'traditional':
+            if repo != REPOSITORY.casefold() or provenance.get('commit') != REVISION:
+                raise ValueError('Pull ' + REPOSITORY + ' at the qualified commit ' + REVISION)
+        elif (repo != engine.config['repo'].rstrip('/').removesuffix('.git').casefold()
+                or not re.fullmatch(r'[0-9a-f]{40}', str(provenance.get('commit', '')))):
+            raise ValueError('Import the configured Traditional server repository and revision for this world')
     elif kind != 'archive':
         raise ValueError('Unrecognized Traditional source provenance')
     # Whitelist fields; imports cannot inject paths or command arguments here.
@@ -1002,7 +1012,7 @@ def _guard_source(engine):
         hashes[name] = _sha(path, limit=4 * 1024**2)
         if hashes[name] != expected:
             raise ValueError('Traditional source is not qualified for ' + RECIPE + ': ' + name)
-    identity = _digest({'provenance': provenance, 'critical': hashes, 'recipe': _recipe_identity()})
+    identity = _digest({'provenance': provenance, 'critical': hashes, 'recipe': recipe_identity or _recipe_identity()})
     return root, provenance, identity
 
 
@@ -1428,7 +1438,12 @@ def _staged(engine, source_identity, runtime_identity):
         _regular(stage, True)
         info_path, report_path = stage / 'build-info.json', stage / 'verification.json'
         info, report = _json(info_path), _json(report_path)
-        if (info.get('format') != 1 or info.get('recipe') != RECIPE or info.get('recipe_identity') != _recipe_identity()
+        recipe_identity = info.get('recipe_identity')
+        if recipe_identity == _recipe_identity(V092_ADAPTER_SHA256):
+            _, _, source_identity = _guard_source(engine, recipe_identity)
+        elif recipe_identity != _recipe_identity():
+            return False, 'Build the imported Traditional source with the installed build recipe'
+        if (info.get('format') != 1 or info.get('recipe') != RECIPE
                 or info.get('source_identity') != source_identity or info.get('runtime_identity') != runtime_identity
                 or info.get('verification_sha256') != _digest(report) or info.get('compile_only') is not True):
             return False, 'The staged Traditional build belongs to an earlier source or runtime; build again'
@@ -1453,7 +1468,7 @@ def status(engine):
     try:
         _, provenance, identity = _guard_source(engine)
         supported = True
-        source_message = ('Qualified GitHub source' if provenance['type'] == 'github' else 'Recipe-matched source archive') + ' at ' + REVISION
+        source_message = ('Recipe-matched GitHub source at ' + provenance['commit'] if provenance['type'] == 'github' else 'Recipe-matched source archive')
     except (OSError, ValueError, KeyError, TypeError) as error:
         source_message = str(error)
     runtime = _runtime(engine)

@@ -23,6 +23,10 @@ final class SetupInputPreview {
     private SetupInputPreview() {}
 
     static long inspect(File staged, String displayName, String kind, String profile) throws IOException {
+        return inspect(staged, displayName, kind, profile, "takp".equals(profile) ? "takp" : "rof2");
+    }
+
+    static long inspect(File staged, String displayName, String kind, String profile, String clientType) throws IOException {
         String name = displayName.toLowerCase(Locale.ROOT);
         boolean client = "client".equals(kind);
         boolean traditional = "traditional".equals(profile);
@@ -37,7 +41,8 @@ final class SetupInputPreview {
             throw new IOException(client ? "Choose a ZIP of the complete game folder." :
                 "Choose a full database in SQL, SQL.GZ or ZIP format.");
         try (ZipFile zip = new ZipFile(staged)) {
-            if (client) return clientBytes(zip, "takp".equals(profile));
+            if (client && "hailstone".equals(clientType)) return hailstoneBytes(zip);
+            if (client) return clientBytes(zip, "takp".equals(clientType));
             checkDatabase(zip, traditional);
             return 0;
         } catch (ZipException | IllegalArgumentException e) {
@@ -77,6 +82,56 @@ final class SetupInputPreview {
         } else if (!otherSql) {
             throw new IOException("No SQL database found. Choose a ZIP with a full SQL or SQL.GZ database.");
         }
+    }
+
+    // Hailstone's renderer and its owned EQ data can be selected in two separate ZIPs.
+    // Validate layout here; the worker inspects executable headers/build evidence before activation.
+    private static long hailstoneBytes(ZipFile zip) throws IOException {
+        if (zip.size() > MAX_FILES) throw new IOException("The game ZIP contains too many files.");
+        String program = null, assets = null;
+        long total = 0;
+        for (Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements();) {
+            ZipEntry entry = entries.nextElement();
+            long size = entry.getSize();
+            if (size < 0 || size > MAX_CLIENT_BYTES - total)
+                throw new IOException("The game ZIP exceeds the supported extraction size.");
+            total += size;
+            if (size == 0 || entry.isDirectory()) continue;
+            String path = entry.getName().toLowerCase(Locale.ROOT);
+            int start = path.lastIndexOf('/') + 1;
+            String file = path.substring(start);
+            if (file.equals("hailstone.exe") || file.equals("hailstone")) {
+                if (program != null) throw new IOException("Choose one Hailstone program package at a time.");
+                program = path.substring(0, start);
+            }
+            if (file.equals("eqlsstr_us.txt")) {
+                if (assets != null) throw new IOException("Choose one game asset directory at a time.");
+                assets = path.substring(0, start);
+            }
+        }
+        if (program == null && assets == null)
+            throw new IOException("Choose the Hailstone program ZIP or a complete owned RoF2 or Live game asset ZIP.");
+        boolean ui = false, shaders = false, spells = false, models = false;
+        for (Enumeration<? extends ZipEntry> entries = zip.entries(); entries.hasMoreElements();) {
+            ZipEntry entry = entries.nextElement();
+            if (entry.getSize() == 0 || entry.isDirectory()) continue;
+            String path = entry.getName().toLowerCase(Locale.ROOT);
+            if (program != null) {
+                ui |= path.equals(program + "ui/modern/ui.ini");
+                shaders |= path.startsWith(program + "shaders/") && path.endsWith(".spv");
+            }
+            if (assets != null) {
+                spells |= path.equals(assets + "spells_us.txt");
+                models |= path.equals(assets + "global_chr.s3d");
+            }
+        }
+        if (program != null && !(ui && shaders))
+            throw new IOException("Choose the full Hailstone program folder with its UI and compiled shaders.");
+        if (assets != null && !(spells && models))
+            throw new IOException("Choose the complete owned game assets folder including spells and zone models.");
+        if (assets != null && program != null && !assets.startsWith(program))
+            throw new IOException("Choose the Hailstone program and the game assets as separate ZIPs.");
+        return total;
     }
 
     private static long clientBytes(ZipFile zip, boolean takp) throws IOException {

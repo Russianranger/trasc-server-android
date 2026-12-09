@@ -19,8 +19,14 @@ final class StreamSessionArchive {
     static final long MAX_METADATA=512L*1024*1024;
     static final int BUFFER=1024*1024;
     // Literal checks avoid per-record native regex allocation on Android.
-    static final List<String> RUNTIME_ROOTS=Arrays.asList("worlds/custom/runtime","worlds/traditional/runtime","worlds/takp/runtime");
-    static final List<String> SETTINGS_FILES=Arrays.asList("worlds/custom/configuration/settings.json","worlds/traditional/configuration/settings.json","worlds/takp/configuration/settings.json");
+    static final List<String> RUNTIME_ROOTS=componentPaths("runtime");
+    static final List<String> SETTINGS_FILES=componentPaths("configuration/settings.json");
+    private static List<String> componentPaths(String component) {
+        List<String> paths=new ArrayList<>();
+        for(String id:SessionArchive.WORLDS)paths.add("worlds/"+id+"/"+component);
+        for(String id:WorldProfiles.OPTIONAL_IDS)paths.add("worlds/"+id+"/"+component);
+        return paths;
+    }
     static final class Record {
         int type,mode;long size;String name,link;
         Record(int type,int mode,long size,String name,String link){this.type=type;this.mode=mode;this.size=size;this.name=name;this.link=link;}
@@ -57,9 +63,11 @@ final class StreamSessionArchive {
         return target;
     }
     static List<SessionArchive.Source> sources(File base,String selected,File preferences,Properties manifest)throws IOException {
-        WorldProfiles.valid(selected);WorldProfiles profiles=new WorldProfiles(base.getCanonicalFile());List<SessionArchive.Source> result=new ArrayList<>();
-        manifest.setProperty("format",FORMAT);manifest.setProperty("profiles","custom,traditional,takp");manifest.setProperty("selected_profile",selected);
-        for(String id:SessionArchive.WORLDS){
+        WorldProfiles.valid(selected);WorldProfiles profiles=new WorldProfiles(base.getCanonicalFile());profiles.reload();List<SessionArchive.Source> result=new ArrayList<>();
+        manifest.setProperty("format",FORMAT);List<String> ids=profiles.ids();
+        manifest.setProperty("profiles",String.join(",",ids));manifest.setProperty("selected_profile",selected);
+        SessionArchive.addDefinitions(manifest,profiles.definitions(),ids);SessionArchive.archiveProfiles(manifest);
+        for(String id:ids){
             File home=profiles.home(id),root=new File(home,"rootfs"),work=new File(home,"work");
             List<SessionArchive.Source> all=SessionArchive.sources(root,work,"worlds/"+id+"/"),workSources=new ArrayList<>(all.subList(1,all.size()));
             boolean runtime=Files.exists(root.toPath(),LinkOption.NOFOLLOW_LINKS),data=SessionArchive.hasData(workSources);
@@ -146,7 +154,7 @@ final class StreamSessionArchive {
         try(DirectoryStream<Path> items=Files.newDirectoryStream(stage)){if(items.iterator().hasNext())throw new IOException("Streaming restore requires empty staging");}
         File journal=File.createTempFile("session-finalize-",".bin",staging.getParentFile());
         try(ZipFile zip=SessionArchive.openArchive(archive);RandomAccessFile deferred=new RandomAccessFile(journal,"rw")){
-            Properties m=SessionArchive.readManifest(archive);SessionArchive.archiveProfiles(m);SessionArchive.presentProfiles(m);
+            Properties m=SessionArchive.readManifest(archive);List<String> ids=SessionArchive.archiveProfiles(m);SessionArchive.presentProfiles(m);
             if(!FORMAT.equals(m.getProperty("format"))||!"arm64".equals(m.getProperty("architecture"))||!"clean_shutdown".equals(m.getProperty("database_state")))throw new IOException("Unsupported streaming backup");
             long count=number(m,"entries",MAX_RECORDS),bytes=number(m,"uncompressed_bytes",SessionArchive.MAX_BYTES),metadata=number(m,"metadata_bytes",MAX_METADATA);
             if(!m.getProperty("payload_sha256","").matches("[0-9a-f]{64}"))throw new IOException("Invalid streaming checksum");
@@ -155,8 +163,8 @@ final class StreamSessionArchive {
             if(names.size()!=2)throw new IOException("Incomplete streaming backup");
             ZipEntry member=zip.getEntry(PAYLOAD);if(member.getSize()!=bytes+metadata+5)throw new IOException("Streaming payload size does not match its manifest");
             SessionArchive.checkSpace(staging,bytes+count*8192L+metadata+16L*1024*1024);
-            for(String id:SessionArchive.WORLDS)Files.createDirectories(stage.resolve("worlds/"+id+"/work"));Files.createDirectory(stage.resolve("global"));
-            boolean[][] presence=new boolean[3][4];Totals actual=new Totals();byte[] buffer=new byte[BUFFER];long completed=0;MessageDigest digest=SessionArchive.sha(),fileHash=SessionArchive.sha();progress.bytes(0,bytes);
+            for(String id:ids)Files.createDirectories(stage.resolve("worlds/"+id+"/work"));Files.createDirectory(stage.resolve("global"));
+            boolean[][] presence=new boolean[ids.size()][4];Totals actual=new Totals();byte[] buffer=new byte[BUFFER];long completed=0;MessageDigest digest=SessionArchive.sha(),fileHash=SessionArchive.sha();progress.bytes(0,bytes);
             try(DataInputStream in=new DataInputStream(new BufferedInputStream(new DigestInputStream(zip.getInputStream(member),digest),BUFFER))){
                 if(in.readInt()!=MAGIC)throw new IOException("Invalid streaming backup header");int type;
                 while((type=in.readUnsignedByte())!=0){
@@ -164,7 +172,8 @@ final class StreamSessionArchive {
                     if(actual.count>count||actual.bytes>bytes||actual.metadata>metadata)throw new IOException("Streaming payload exceeds its manifest");
                     if(!Files.isDirectory(target.getParent(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Streaming parent directory is missing or not a real directory: "+r.name);
                     if(r.name.startsWith("worlds/")){
-                        int separator=r.name.indexOf('/',7),i=SessionArchive.WORLDS.indexOf(r.name.substring(7,separator));String component=r.name.substring(separator+1);presence[i][0]=true;
+                        int separator=r.name.indexOf('/',7),i=ids.indexOf(r.name.substring(7,separator));if(i<0)throw new IOException("Backup contains an undeclared world");
+                        String component=r.name.substring(separator+1);presence[i][0]=true;
                         boolean runtime=component.equals("runtime")||component.startsWith("runtime/");if(!runtime)presence[i][1]=true;
                         if(component.equals("runtime")&&r.type=='D')presence[i][2]=true;if(component.equals("configuration/settings.json")&&r.type=='F')presence[i][3]=true;
                     }
@@ -188,13 +197,13 @@ final class StreamSessionArchive {
             }
             if(actual.count!=count||actual.bytes!=bytes||actual.metadata!=metadata||!SessionArchive.hex(digest.digest()).equals(m.getProperty("payload_sha256")))throw new IOException("Streaming backup inventory or checksum mismatch");
             String[] flags={"present","work","runtime","settings"};
-            for(int i=0;i<3;i++)for(int k=0;k<4;k++)if(!Boolean.toString(presence[i][k]).equals(m.getProperty(SessionArchive.WORLDS.get(i)+"."+flags[k])))throw new IOException("Streaming world presence mismatch");
+            for(int i=0;i<ids.size();i++)for(int k=0;k<4;k++)if(!Boolean.toString(presence[i][k]).equals(m.getProperty(ids.get(i)+"."+flags[k])))throw new IOException("Streaming world presence mismatch");
             for(long end=deferred.length();end>0;){
                 progress.check();deferred.seek(end-4);int size=deferred.readInt();if(size<21||size>MAX_TEXT*2+21||size>end-4)throw new IOException("Invalid finalization journal");
                 end-=size+4;deferred.seek(end);Record r=header(deferred,deferred.readUnsignedByte());Path target=validate(stage,r);
                 if(r.type=='L'){Files.delete(target);Files.createSymbolicLink(target,Paths.get(r.link));}else if(r.type=='D')SessionArchive.chmod(target,r.mode);else throw new IOException("Invalid deferred record");
             }
-            for(String id:SessionArchive.WORLDS){Path world=stage.resolve("worlds/"+id);Files.createDirectories(world.resolve("rootfs"));for(String dir:new String[]{"run","incoming","exports"})Files.createDirectories(world.resolve("work/"+dir));}
+            for(String id:ids){Path world=stage.resolve("worlds/"+id);Files.createDirectories(world.resolve("rootfs"));for(String dir:new String[]{"run","incoming","exports"})Files.createDirectories(world.resolve("work/"+dir));}
             progress.update("Streaming session verified; ready to activate");return m;
         }finally{Files.deleteIfExists(journal.toPath());}
     }

@@ -73,7 +73,7 @@ public final class ClientActivity extends Activity {
     }};
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);runtime=ClientRuntime.get(this);
-        try{profileLease=runtime.server.profiles.enter(runtime.server.profiles.current());profileWork=runtime.server.work;profileRun=runtime.run;takpWorld=runtime.server.profiles.current().equals("takp");}catch(IOException e){finish();return;}
+        try{profileLease=runtime.server.profiles.enter(runtime.server.profiles.current());profileWork=runtime.server.work;profileRun=runtime.run;takpWorld=runtime.server.profiles.activeFamily().equals("takp");}catch(IOException e){finish();return;}
         controlsPreferences=getSharedPreferences("client-controls",MODE_PRIVATE);controlsPreferencePrefix=runtime.server.profiles.current()+".";
         controlsX=ClientOverlayPosition.normalized(controlsPreferences.getFloat(controlsPreferencePrefix+"x",1f),1f);controlsY=ClientOverlayPosition.normalized(controlsPreferences.getFloat(controlsPreferencePrefix+"y",0f),0f);
         lookTileVisible=controlsPreferences.getBoolean(controlsPreferencePrefix+"look_tile",true);controlsDrag=new ClientOverlayPosition.Drag(ViewConfiguration.get(this).getScaledTouchSlop());
@@ -163,7 +163,7 @@ public final class ClientActivity extends Activity {
             return insets;
         });
         setContentView(layout);immersive();
-        controller=new ControllerManager(this,profileWork,runtime.server.profiles.current(),event->{
+        controller=new ControllerManager(this,profileWork,runtime.server.profiles.activeFamily(),event->{
             switch(event.optString("type")) {
                 case "button":if(event.optString("action").equals("ClientMenu")){setMenuOpen(true);break;}if(event.optString("action").equals("MouseLookToggle")){if(event.optBoolean("down"))changeMouseLook(!display.input.mouseLookEnabled());break;}display.input.action(event.optString("action"),event.optBoolean("down"));break;
                 case "pointer":display.input.move((float)event.optDouble("x"),(float)event.optDouble("y"));break;
@@ -354,7 +354,7 @@ public final class ClientActivity extends Activity {
     private CompanionGame companionInput;
     CompanionGame companionGame() {
         if (companionInput == null) {
-            companionInput = new CompanionGame(runtime.server.profiles.current(), display.input) {
+            companionInput = new CompanionGame(runtime.server.profiles.current(),runtime.server.profiles.activeFamily(),display.input) {
                 @Override boolean ready() {
                     return gameInputActive() && !isFinishing() && !isDestroyed() && runtime.alive()
                         && display.connection != null && !display.closed && displayError == null;
@@ -415,7 +415,7 @@ public final class ClientActivity extends Activity {
             public boolean relative(int dx,int dy,int buttons){return sendRelative(1,dx,dy,buttons);}
             public boolean buttons(int buttons){return sendRelative(2,0,0,buttons);}
             public void mouseLook(boolean enabled){mouseLookChanged(enabled);}
-        },runtime.server.profiles.current());
+        },runtime.server.profiles.activeFamily());
         interface Send {void write(RfbConnection connection)throws IOException;}
         ClientView(){super(ClientActivity.this);setFocusable(true);setFocusableInTouchMode(true);}
         void send(Send send){if(!closed)writer.execute(()->{try{RfbConnection r=connection;if(r!=null)send.write(r);}catch(IOException e){failure(e);}});}
@@ -439,7 +439,7 @@ public final class ClientActivity extends Activity {
                     File inputPath=new File(profileRun,"input.sock");ClientTransientPaths.validateSocket(inputPath);
                     control.connect(new LocalSocketAddress(inputPath.getPath(),LocalSocketAddress.Namespace.FILESYSTEM));control.setSoTimeout(3000);
                     RelativeInput channel=new RelativeInput(control.getInputStream(),control.getOutputStream());control.setSoTimeout(0);
-                    if(runtime.server.profiles.current().equals("takp"))pointerTrace=new PointerPacketTrace(new File(profileWork,"logs/client-pointer-packets.log"));
+                    if(runtime.server.profiles.activeFamily().equals("takp"))pointerTrace=new PointerPacketTrace(new File(profileWork,"logs/client-pointer-packets.log"));
                     relative=channel;
                 }catch(IOException inputError){closeInput();RuntimeManager.recordFailure(profileWork,"client_relative_input",inputError);}
                 // A native failure can happen during the input-only handshake.

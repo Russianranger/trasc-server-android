@@ -47,13 +47,14 @@ public final class RuntimeManager {
         }},1000,60000);
     }
     private void bindProfile(String id)throws IOException {
+        if (!profiles.ids().contains(id)) throw new IOException("Create this world first");
         boundProfile=id;home=profiles.home(id);work=new File(home,"work");rootfs=new File(home,"rootfs");
         if(sessionRecoveryError==null)recoveryError=null;token=null;process=null;
         recoverSessionSwap();
         for(String folder:new String[]{"incoming","logs","run"}) {
             File dir=new File(work,folder);if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot prepare the selected profile");
         }
-        status=WorldProfiles.label(id)+" · "+(installed()?"Runtime stopped":"Install the runtime to begin.");
+        status=profiles.displayName(id)+" · "+(installed()?"Runtime stopped":"Install the runtime to begin.");
     }
     JSONObject switchProfile(String expected,String id)throws Exception {
         requireRecovered();WorldProfiles.valid(id);profiles.beginSwitch(expected);
@@ -95,13 +96,13 @@ public final class RuntimeManager {
         if (installing) throw new IOException("Runtime installation is in progress");
         if (!installed()) {status="Install the runtime to begin."; return;}
         JSONObject marker=runtimeMarker(rootfs);
-        ServerRuntimeIdentity.validateSession(boundProfile,marker.optInt("format"),marker.optString("architecture"),
+        ServerRuntimeIdentity.validateSession(profiles.family(boundProfile),marker.optInt("format"),marker.optString("architecture"),
             marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"));
         File nativeDir=new File(context.getApplicationInfo().nativeLibraryDir);
         File proot=new File(nativeDir,"libproot.so"), loader=new File(nativeDir,"libproot-loader.so");
         if (!proot.canExecute() || !loader.exists()) throw new IOException("This APK is missing its ARM64 runtime launcher");
         File backend=new File(home,"backend"); backend.mkdirs();
-        for(String name:new String[]{"engine.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
+        for(String name:new String[]{"engine.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
         for(String name:new String[]{"takp-client/eqw-LICENSE.txt","takp-client/d3d8to9-LICENSE.txt","takp-skeleton-patcher/LICENSE"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
@@ -119,7 +120,13 @@ public final class RuntimeManager {
             "-b","/dev","-b","/proc","-b",work.getPath()+":/work","-b",backend.getPath()+":/opt/trasc",
             "-b",tmp.getPath()+":/tmp","-w","/work","/usr/bin/env","-i","HOME=/root","USER=root",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","LANG=C.UTF-8","TMPDIR=/tmp",
-            "PYTHONUNBUFFERED=1","/usr/bin/python3","/opt/trasc/engine.py","--token-file","/work/run/api-token","--profile",boundProfile));
+            "PYTHONUNBUFFERED=1","/usr/bin/python3","/opt/trasc/engine.py","--token-file","/work/run/api-token","--profile",profiles.family(boundProfile)));
+        if (WorldProfiles.isAdditional(boundProfile)) {
+            Collections.addAll(command, "--instance", boundProfile, "--client-kind", profiles.clientKind(boundProfile));
+            String repo = profiles.repo(boundProfile), ref = profiles.ref(boundProfile);
+            if (!repo.isEmpty()) Collections.addAll(command, "--source-repo", repo);
+            if (!ref.isEmpty()) Collections.addAll(command, "--source-ref", ref);
+        }
         ProcessBuilder pb=new ProcessBuilder(command);
         pb.environment().put("PROOT_LOADER",loader.getPath());
         pb.environment().put("PROOT_TMP_DIR",tmp.getPath());
@@ -139,16 +146,48 @@ public final class RuntimeManager {
     }
     JSONObject request(String op, JSONObject args,int timeout) throws Exception {
         if(token==null) throw new IOException("Open the runtime first");
+        String id = boundProfile, family = profiles.family(id);
+        if (args.has("__profile") && !id.equals(args.optString("__profile")))
+            throw new IOException("The active world changed. Reopen the screen and retry.");
+        JSONObject backendArgs = new JSONObject(args.toString());
+        backendArgs.put("__profile", family);
+        if ("companion_move".equals(op)) {
+            if (!id.equals(backendArgs.optString("profile")))
+                throw new IOException("Select the item again in the active world");
+            backendArgs.put("profile", family);
+        }
         HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:18775/").openConnection();
         c.setConnectTimeout(2500); c.setReadTimeout(timeout); c.setRequestMethod("POST"); c.setDoOutput(true);
         c.setRequestProperty("Authorization","Bearer "+token); c.setRequestProperty("Content-Type","application/json");
-        byte[] body=new JSONObject().put("operation",op).put("args",args).toString().getBytes(StandardCharsets.UTF_8);
+        byte[] body=new JSONObject().put("operation",op).put("args",backendArgs).toString().getBytes(StandardCharsets.UTF_8);
         c.setFixedLengthStreamingMode(body.length);
         try {
             try(OutputStream out=c.getOutputStream()){out.write(body);}
             if(c.getResponseCode()!=200) throw new IOException("Local control service returned "+c.getResponseCode());
-            try(InputStream in=c.getInputStream()){return new JSONObject(readText(in,4*1024*1024));}
+            try(InputStream in=c.getInputStream()){
+                JSONObject response = new JSONObject(readText(in,4*1024*1024));
+                translateReceipt(response.optJSONObject("result"), id, family);
+                return response;
+            }
         } finally {c.disconnect();}
+    }
+    // The Python build recipes and on-disk ledgers use their server family. The app's
+    // stale-action guards instead compare the selected world, including for job results.
+    private static void translateReceipt(JSONObject value, String id, String family) throws Exception {
+        if (value == null || id.equals(family)) return;
+        if (family.equals(value.optString("profile"))) {
+            value.put("profile", id);
+            value.put("profile_family", family);
+        }
+        for (String child : new String[]{"setup", "plan", "preview", "result"})
+            translateReceipt(value.optJSONObject(child), id, family);
+        org.json.JSONArray jobs = value.optJSONArray("jobs");
+        if (jobs != null) {
+            for (int i=0; i<jobs.length(); i++) {
+                JSONObject job = jobs.optJSONObject(i);
+                if (job != null) translateReceipt(job.optJSONObject("result"), id, family);
+            }
+        }
     }
     synchronized void stop() throws Exception {
         if(!alive()) {status="Runtime stopped"; return;}
@@ -173,8 +212,10 @@ public final class RuntimeManager {
             .put("restored_activation",restoration.getString("activation",null)).put("launcher_preferences",launcher)
             .put("last_restore",lastRestore(restoration))
             .put("setup_profiles",setupSnapshots()).put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
-            .put("profile",profiles.current()).put("profile_label",WorldProfiles.label(profiles.current()))
-            .put("runtime_build_ready",buildReady(profiles.current(),marker))
+            .put("profile",profiles.current()).put("profile_label",profiles.displayName(profiles.current()))
+            .put("profile_family",profiles.activeFamily()).put("profile_client",profiles.clientKind(profiles.current()))
+            .put("world_profiles",worldCatalog())
+            .put("runtime_build_ready",buildReady(profiles.activeFamily(),marker))
             .put("runtime_version",marker.optString("runtime"))
             .put("runtime_profile",marker.optString("profile","legacy"));
     }
@@ -190,9 +231,9 @@ public final class RuntimeManager {
             JSONObject profiles=new JSONObject();
             receipt.put("at",System.currentTimeMillis()).put("all",plan.all).put("selected",plan.selected).put("profiles",profiles);
             if(recovery!=null)receipt.put("recovery",recovery);
-            for(String id:SessionArchive.WORLDS) {
+            for(String id:plan.worlds) {
                 String work=plan.effects.get(id+"/work"),runtime=plan.effects.get(id+"/rootfs");
-                JSONObject row=new JSONObject().put("work",work).put("runtime",runtime);
+                JSONObject row=new JSONObject().put("name",plan.name(id)).put("work",work).put("runtime",runtime);
                 profiles.put(id,row);
                 if("keep".equals(work)){
                     row.put("state","keep".equals(runtime)?"retained":"runtime_only");
@@ -224,9 +265,17 @@ public final class RuntimeManager {
         }
         return receipt;
     }
+    private org.json.JSONArray worldCatalog() throws Exception {
+        org.json.JSONArray catalog = new org.json.JSONArray();
+        for (String id : profiles.ids())
+            catalog.put(new JSONObject().put("id",id).put("name",profiles.displayName(id))
+                .put("family",profiles.family(id)).put("client",profiles.clientKind(id))
+                .put("repo",profiles.repo(id)).put("ref",profiles.ref(id)));
+        return catalog;
+    }
     private JSONObject setupSnapshots() throws Exception {
         JSONObject result=new JSONObject();
-        for(String id:SessionArchive.WORLDS) {
+        for(String id:profiles.ids()) {
             File folder=new File(profiles.home(id),"work"),settingsFile=new File(folder,"settings.json"),ledger=new File(folder,"setup-progress.json");
             JSONObject value=new JSONObject().put("profile",id).put("configured",settingsFile.isFile());
             try {
@@ -236,7 +285,10 @@ public final class RuntimeManager {
                     value.put("origin",settings.has("setup_restored_at")?"restored":"installed");
                     if(ledger.isFile()&&ledger.length()<=8*1024*1024) {
                         JSONObject saved=new JSONObject(new String(Files.readAllBytes(ledger.toPath()),StandardCharsets.UTF_8));
-                        if(id.equals(saved.optString("profile"))&&epoch.equals(saved.optString("epoch")))value.put("saved",saved);
+                        if(profiles.family(id).equals(saved.optString("profile"))&&epoch.equals(saved.optString("epoch"))) {
+                            translateReceipt(saved, id, profiles.family(id));
+                            value.put("saved",saved);
+                        }
                     }
                 }
             }catch(Exception error){value.put("error","Saved check unavailable; open this profile and check again.");}
@@ -248,14 +300,14 @@ public final class RuntimeManager {
     private JSONObject verifyRestoredProfiles(SessionArchive.RestorePlan plan,JSONObject results,String recovery) throws Exception {
         String selected=profiles.current();JSONObject receipt=null;sessionPhase="checking";
         try {
-            for(String id:SessionArchive.WORLDS) {
+            for(String id:plan.worlds) {
                 if("keep".equals(plan.effects.get(id+"/work")))continue;
                 try {
                     bindProfile(id);
                     if(!installed()||!new File(work,"settings.json").isFile()) {
                         results.put(id,new JSONObject().put("state","not_configured"));continue;
                     }
-                    status="Checking restored "+WorldProfiles.label(id)+"…";
+                    status="Checking restored "+plan.name(id)+"…";
                     start();awaitJob("setup_scan",new JSONObject().put("allow_database_start",true).put("__profile",id));
                     results.put(id,request("setup_status",new JSONObject()).getJSONObject("result"));
                 }catch(Exception error){
@@ -333,7 +385,7 @@ public final class RuntimeManager {
             .put("message","Reset "+cleared[0]+" diagnostic log files to 0 bytes.");
     }
     private void captureFerryDiagnostics() {
-        if(!alive()||!boundProfile.equals("custom"))return;
+        if(!alive()||!"custom".equals(profiles.family(boundProfile)))return;
         try {
             JSONObject snapshot=request("ferry_diagnostics",new JSONObject(),5000);
             if(!snapshot.optBoolean("ok"))throw new IOException(snapshot.optString("error"));
@@ -363,10 +415,10 @@ public final class RuntimeManager {
         File manifest=new File(cache,"runtime-manifest.json"), archive=new File(cache,"runtime.tar.gz");
         try {
             Files.createDirectories(cache.toPath());
-            String release=ServerRuntimeIdentity.release(profiles.current());
+            String release=ServerRuntimeIdentity.release(profiles.activeFamily());
             download(release+"runtime-manifest.json",manifest);
             JSONObject m=new JSONObject(new String(Files.readAllBytes(manifest.toPath()),StandardCharsets.UTF_8));
-            ServerRuntimeIdentity.validateInstall(profiles.current(),m.optInt("format"),m.optString("architecture"),
+            ServerRuntimeIdentity.validateInstall(profiles.activeFamily(),m.optInt("format"),m.optString("architecture"),
                 m.optString("profile"),m.optString("runtime"),m.optInt("build_adapter"));
             String name=m.getString("file");
             if(!name.equals("runtime-arm64.tar.gz")) throw new IOException("Unexpected runtime filename");
@@ -440,7 +492,7 @@ public final class RuntimeManager {
             stop();
             if(alive())throw new IOException("Runtime must be stopped before copying session files");
             target.getParentFile().mkdirs();
-            SessionArchive.create(rootfs,work,target,BuildConfig.VERSION_NAME,profiles.current(),sessionProgress("archive"));
+            SessionArchive.create(rootfs,work,target,BuildConfig.VERSION_NAME,profiles.current(),profiles.definitions(),sessionProgress("archive"));
             status="Single Profile Backup ready. Runtime stopped; open runtime to continue.";
             return new JSONObject().put("file","exports/"+target.getName()).put("message","Single Profile Backup created. Save it outside the app. The runtime is stopped.");
         } catch(Exception e) {
@@ -454,7 +506,7 @@ public final class RuntimeManager {
         ClientRuntime.get(context).stop();String selected=profiles.current();boolean selectedPrepared=false;
         try {
             if(alive()) {assertNoJobs();awaitJob("prepare_session_backup");stop();selectedPrepared=true;}
-            for(String id:SessionArchive.WORLDS) {
+            for(String id:profiles.ids()) {
                 sessionProgress("checkpoint").check();if(id.equals(selected)&&selectedPrepared)continue;
                 File candidate=profiles.home(id),candidateRoot=new File(candidate,"rootfs"),candidateWork=new File(candidate,"work");
                 if(!new File(candidateRoot,"etc/trasc-runtime.json").isFile()||!new File(candidateWork,"settings.json").isFile()) {
@@ -462,7 +514,7 @@ public final class RuntimeManager {
                     if(data!=null&&data.length>0)throw new IOException("Cannot verify the stopped database in incomplete world: "+id);
                     continue; // Partial/offline imports need no unavailable runtime launch.
                 }
-                bindProfile(id);status="Preparing "+WorldProfiles.label(id)+" for backup…";start();assertNoJobs();awaitJob("prepare_session_backup");stop();
+                bindProfile(id);status="Preparing "+profiles.displayName(id)+" for backup…";start();assertNoJobs();awaitJob("prepare_session_backup");stop();
                 if(alive())throw new IOException("A world runtime did not stop cleanly: "+id);
             }
         } finally {
@@ -495,11 +547,10 @@ public final class RuntimeManager {
         if(type.equals("unsupported"))throw new IOException("Unsupported saved client control preference");return new JSONObject().put("key",key).put("type",type).put("value",value);
     }
     private void preserveOmittedControls(Properties preferences,Properties manifest)throws Exception {
-        List<String> preserved=new ArrayList<>();for(String id:SessionArchive.WORLDS)if(!"true".equals(manifest.getProperty(id+".work")))preserved.add(id);
         Map<String,JSONObject> archived=new LinkedHashMap<>(),current=new LinkedHashMap<>();org.json.JSONArray values=new org.json.JSONArray(preferences.getProperty("client_controls"));
         for(int i=0;i<values.length();i++){JSONObject item=values.getJSONObject(i);archived.put(item.getString("key"),item);}
         for(Map.Entry<String,?> e:context.getSharedPreferences("client-controls",Context.MODE_PRIVATE).getAll().entrySet())current.put(e.getKey(),controlPreference(e.getKey(),e.getValue()));
-        org.json.JSONArray merged=new org.json.JSONArray();for(JSONObject item:SessionPreferences.merge(archived,current,preserved).values())merged.put(item);preferences.setProperty("client_controls",merged.toString());
+        org.json.JSONArray merged=new org.json.JSONArray();for(JSONObject item:SessionPreferences.forRestore(archived,current,profiles.ids(),manifest).values())merged.put(item);preferences.setProperty("client_controls",merged.toString());
     }
     private Properties checkedPreferences(File file)throws Exception {
         if(!Files.isRegularFile(file.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||file.length()>131072)throw new IOException("Invalid All Profile Backup device settings");
@@ -538,8 +589,8 @@ public final class RuntimeManager {
         try {
             quiesceAllProfiles();prefs=preferencesSnapshot(launcher);SessionArchive.Progress progress=sessionProgress("archive");
             SessionArchive.createAll(context.getFilesDir(),target,BuildConfig.VERSION_NAME,selected,prefs,progress,output);
-            status="All three worlds backed up. Client and server runtimes are stopped.";
-            JSONObject result=new JSONObject().put("message",status).put("profiles",new org.json.JSONArray(SessionArchive.WORLDS));
+            status="All registered worlds backed up. Client and server runtimes are stopped.";
+            JSONObject result=new JSONObject().put("message",status).put("profiles",new org.json.JSONArray(profiles.ids()));
             if(output==null)result.put("file","exports/"+target.getName());return result;
         } catch(Exception e){if(output==null)target.delete();recordFailure("session_backup_all",e);throw e;}
         finally {if(prefs!=null)prefs.delete();if(own)endSessionTransport();}
@@ -553,17 +604,17 @@ public final class RuntimeManager {
         if(!Files.exists(target,java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
         if(!Files.isRegularFile(target,java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IOException("Configuration must be a regular file: "+relative);return true;
     }
-    private void validateStagedWorld(File world,String id)throws Exception {
+    private void validateStagedWorld(File world,String family)throws Exception {
         File settingsFile=new File(world,"work/settings.json");
         if(stagedConfiguration(world,"rootfs/etc/trasc-runtime.json")) {
             JSONObject marker=runtimeMarker(new File(world,"rootfs"));
-            ServerRuntimeIdentity.validateSession(id,marker.optInt("format"),marker.optString("architecture"),marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"));
+            ServerRuntimeIdentity.validateSession(family,marker.optInt("format"),marker.optString("architecture"),marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"));
         }
         if(stagedConfiguration(world,"work/settings.json")) {
-            if(!Files.isRegularFile(settingsFile.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||settingsFile.length()>131072)throw new IOException("Invalid "+id+" settings");
+            if(!Files.isRegularFile(settingsFile.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS)||settingsFile.length()>131072)throw new IOException("Invalid "+family+" settings");
             JSONObject settings=new JSONObject(new String(Files.readAllBytes(settingsFile.toPath()),StandardCharsets.UTF_8));
-            if(!id.equals(settings.optString("profile","custom"))||!settings.getString("database").matches("[A-Za-z0-9_]+"))throw new IOException("World settings do not match "+id);
-            for(String key:new String[]{"db_password","root_password"})if(!settings.getString(key).matches("[0-9a-f]{40}"))throw new IOException("Invalid database credentials in "+id);
+            if(!family.equals(settings.optString("profile","custom"))||!settings.getString("database").matches("[A-Za-z0-9_]+"))throw new IOException("World settings do not match "+family);
+            for(String key:new String[]{"db_password","root_password"})if(!settings.getString(key).matches("[0-9a-f]{40}"))throw new IOException("Invalid database credentials in "+family);
             settings.put("bot_database_epoch",java.util.UUID.randomUUID().toString().replace("-",""));
             settings.put("setup_restore_epoch",java.util.UUID.randomUUID().toString()).put("setup_restored_at",System.currentTimeMillis()/1000.0);
             int settingsMode=SessionArchive.mode(settingsFile.toPath());File temp=new File(settingsFile.getParentFile(),"settings.session-new");
@@ -581,14 +632,14 @@ public final class RuntimeManager {
             if(alive()){awaitJob("prepare_session_backup");stop();}
             SessionArchive.removeTree(staging);Files.createDirectories(staging.toPath());
             Properties manifest=SessionArchive.restore(archive,staging,sessionProgress("verify"));
-            for(String id:SessionArchive.WORLDS)validateStagedWorld(new File(staging,"worlds/"+id),id);
+            for(String id:SessionArchive.archiveProfiles(manifest))validateStagedWorld(new File(staging,"worlds/"+id),approved.family(id));
             File preferences=new File(staging,"global/preferences.properties");Properties prefs=checkedPreferences(preferences);preserveOmittedControls(prefs,manifest);prefs.setProperty("activation",java.util.UUID.randomUUID().toString());
             try(FileOutputStream out=new FileOutputStream(preferences)){prefs.store(out,"Restored device settings");out.getFD().sync();}
             checkedPreferences(preferences);
             SessionArchive.syncDirectories(staging,sessionProgress("verify"));sessionProgress("verify").check();
             approved.validate(manifest,profiles);
             sessionCancellable=false;sessionPhase="activate";status="Activating verified worlds…";
-            String recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,manifest.getProperty("selected_profile"),approved.replaces(),SessionArchive.includedComponents(manifest));activated=true;
+            String recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,manifest.getProperty("selected_profile"),approved.replaces(),SessionArchive.includedComponents(manifest),true,approved.writesDefinitions?approved.definitions:null,i->{});activated=true;
             saveRestoreResult(approved,new JSONObject(),recoveryCopy);
             profiles.reload();bindProfile(profiles.current());ClientRuntime.get(context).bindProfile(profiles.current());JSONObject launcher=applyAllPreferences();
             JSONObject setupResults=new JSONObject();
@@ -622,10 +673,12 @@ public final class RuntimeManager {
     JSONObject restoreSession(File archive,SessionArchive.RestorePlan approved)throws Exception {
         beginSession();
         File staging=new File(home,"session-stage");
+        File world=approved.writesDefinitions?new File(staging,"worlds/"+approved.selected):staging;
+        boolean activated=false;
         try {
-            SessionArchive.requireProfile(archive,profiles.current());
+            SessionArchive.requireProfile(archive,approved.selected);
             approved.validate(SessionArchive.readManifest(archive),profiles);
-            if((installed()||new File(work,"settings.json").isFile())&&!approved.replaces())
+            if(approved.selected.equals(profiles.current())&&(installed()||new File(work,"settings.json").isFile())&&!approved.replaces())
                 throw new IOException("Select Replace this profile before restoring");
             ClientRuntime.get(context).stop();
             if(alive()) {
@@ -639,43 +692,44 @@ public final class RuntimeManager {
             }
             TarExtractor.remove(staging);staging.mkdirs();
             status="Checking Single Profile Backup…";
-            Properties manifest=SessionArchive.restore(archive,staging,sessionProgress("verify"));
-            for(String path:new String[]{"rootfs/etc/trasc-runtime.json","work/settings.json"})
-                if(new File(staging,path).length()>131072)throw new IOException("Session configuration exceeds supported size");
-            JSONObject marker=new JSONObject(new String(Files.readAllBytes(new File(staging,"rootfs/etc/trasc-runtime.json").toPath()),StandardCharsets.UTF_8));
-            ServerRuntimeIdentity.validateSession(profiles.current(),marker.optInt("format"),marker.optString("architecture"),
-                marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"));
-            JSONObject settings=new JSONObject(new String(Files.readAllBytes(new File(staging,"work/settings.json").toPath()),StandardCharsets.UTF_8));
-            if(!settings.optString("profile","custom").equals(profiles.current()))throw new IOException("Session settings belong to a different world profile");
-            if(!settings.getString("database").matches("[A-Za-z0-9_]+"))throw new IOException("Invalid database name in session");
-            for(String key:new String[]{"db_password","root_password"})if(!settings.getString(key).matches("[0-9a-f]{40}"))throw new IOException("Invalid database credentials in session");
-            // A restored database is a new owner/roster snapshot. Old previews
-            // and idempotency tokens must not target it even when IDs repeat.
-            settings.put("bot_database_epoch",java.util.UUID.randomUUID().toString().replace("-",""));
-            settings.put("setup_restore_epoch",java.util.UUID.randomUUID().toString()).put("setup_restored_at",System.currentTimeMillis()/1000.0);
-            write(new File(staging,"work/settings.json"),settings.toString(2));
+            Properties manifest=SessionArchive.restore(archive,world,sessionProgress("verify"));
+            validateStagedWorld(world,approved.family(approved.selected));
             approved.validate(manifest,profiles);
             sessionProgress("verify").check();sessionCancellable=false;sessionPhase="activate";
-            Properties journal=new Properties();
-            for(String name:new String[]{"rootfs","work"}) {
-                journal.setProperty(name,String.valueOf(new File(home,name).exists()));
-                TarExtractor.remove(new File(home,name+"-session-previous"));
-            }
-            try(FileOutputStream out=new FileOutputStream(sessionJournal())){journal.store(out,"Rollback an interrupted session activation");out.getFD().sync();}
-            try {
+            String recoveryCopy=null;
+            if(approved.writesDefinitions){
+                List<String> included=Arrays.asList(approved.selected+"/rootfs",approved.selected+"/work");
+                recoveryCopy=AllProfileSwap.activate(context.getFilesDir(),staging,approved.selected,approved.replaces(),included,false,approved.definitions,i->{});
+                activated=true;profiles.reload();bindProfile(profiles.current());ClientRuntime.get(context).bindProfile(profiles.current());
+            }else{
+                Properties journal=new Properties();
                 for(String name:new String[]{"rootfs","work"}) {
-                    File live=new File(home,name),previous=new File(home,name+"-session-previous"),next=new File(staging,name);
-                    if(live.exists()&&!live.renameTo(previous))throw new IOException("Cannot preserve previous "+name);
-                    if(!next.renameTo(live))throw new IOException("Cannot activate restored "+name);
+                    journal.setProperty(name,String.valueOf(new File(home,name).exists()));
+                    TarExtractor.remove(new File(home,name+"-session-previous"));
                 }
-                if(!sessionJournal().delete())throw new IOException("Cannot finish session activation");
-            } catch(Exception e){recoverSessionSwap();throw e;}
+                try(FileOutputStream out=new FileOutputStream(sessionJournal())){journal.store(out,"Rollback an interrupted session activation");out.getFD().sync();}
+                try {
+                    for(String name:new String[]{"rootfs","work"}) {
+                        File live=new File(home,name),previous=new File(home,name+"-session-previous"),next=new File(staging,name);
+                        if(live.exists()&&!live.renameTo(previous))throw new IOException("Cannot preserve previous "+name);
+                        if(!next.renameTo(live))throw new IOException("Cannot activate restored "+name);
+                    }
+                    if(!sessionJournal().delete())throw new IOException("Cannot finish session activation");
+                } catch(Exception e){recoverSessionSwap();throw e;}
+            }
             token=null;
-            saveRestoreResult(approved,new JSONObject(),null);
+            saveRestoreResult(approved,new JSONObject(),recoveryCopy);
             JSONObject setupResults=new JSONObject();
-            JSONObject receipt=verifyRestoredProfiles(approved,setupResults,null);
+            JSONObject receipt=verifyRestoredProfiles(approved,setupResults,recoveryCopy);
             status="Single Profile Restore completed. Review this profile’s checks in Setup.";
-            return new JSONObject().put("last_restore",receipt).put("message",status).put("source_version",manifest.getProperty("app_version")).put("setup_results",setupResults);
+            return new JSONObject().put("active_profile",profiles.current()).put("last_restore",receipt).put("message",status).put("source_version",manifest.getProperty("app_version")).put("setup_results",setupResults);
+        } catch(Exception error) {
+            if(approved.writesDefinitions&&(activated||AllProfileSwap.pending(context.getFilesDir()))) {
+                sessionRecoveryError="Reopen the app to finish recovering the restored profile, then run Check installed setup.";
+                recoveryError=sessionRecoveryError;status=recoveryError;
+                throw new IOException(recoveryError,error);
+            }
+            throw error;
         } finally {try{TarExtractor.remove(staging);}finally{sessionBusy=false;profiles.endMaintenance();}}
     }
     void installArchive(File archive) throws Exception {
@@ -685,14 +739,14 @@ public final class RuntimeManager {
             status="Unpacking runtime…";
             TarExtractor.extract(archive,staging,(n)->status="Unpacking runtime · "+n+" files");
             JSONObject marker=runtimeMarker(staging);
-            ServerRuntimeIdentity.validateInstall(profiles.current(),marker.optInt("format"),marker.optString("architecture"),
+            ServerRuntimeIdentity.validateInstall(profiles.activeFamily(),marker.optInt("format"),marker.optString("architecture"),
                 marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"));
             for(String needed:new String[]{"usr/bin/python3.11","usr/sbin/mariadbd","usr/bin/cmake","usr/bin/git","usr/bin/g++"})
                 if(!new File(staging,needed).exists()) throw new IOException("Runtime is incomplete: "+needed);
-            if(!"custom".equals(profiles.current()))
+            if(!"custom".equals(profiles.activeFamily()))
                 for(String needed:new String[]{"usr/bin/ninja","usr/bin/pkg-config","usr/bin/openssl","usr/bin/luajit","usr/bin/readelf","usr/lib/aarch64-linux-gnu/ossl-modules/legacy.so"})
-                    if(!new File(staging,needed).isFile())throw new IOException(WorldProfiles.label(profiles.current())+" runtime is incomplete: "+needed);
-            if(ServerRuntimeIdentity.reusableTakpImage(profiles.current(),marker.optInt("format"),marker.optString("architecture"),
+                    if(!new File(staging,needed).isFile())throw new IOException(profiles.displayName(profiles.current())+" runtime is incomplete: "+needed);
+            if(ServerRuntimeIdentity.reusableTakpImage(profiles.activeFamily(),marker.optInt("format"),marker.optString("architecture"),
                     marker.optString("profile"),marker.optString("runtime"),marker.optInt("build_adapter"))) {
                 marker.put("source_profile",marker.getString("profile")).put("source_runtime",marker.getString("runtime"))
                     .put("profile","takp").put("runtime",ServerRuntimeIdentity.TAKP_VERSION);

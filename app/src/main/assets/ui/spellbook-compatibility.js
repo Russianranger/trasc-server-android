@@ -8,7 +8,7 @@ function resetSpellbookCompatibilityProfile(){
  spellbookCompatibilityLoading=false;spellbookCompatibilityMutating=false;spellbookCompatibilityLoadedAt=0;spellbookCompatibilityError='';spellbookCompatibilityObserved='';spellbookCompatibilityFeedback='';
 }
 function spellbookCompatibilityContextReady(){
- return activeProfile==='custom'&&lastNative?.profile==='custom'&&!!lastNative.alive&&!lastNative.installing&&!lastNative.session_busy&&!lastNative.lon_input?.busy&&lastClientNative?.profile==='custom'&&lastState?.profile==='custom';
+ return worldFamily()==='custom'&&lastNative?.profile===activeProfile&&!!lastNative.alive&&!lastNative.installing&&!lastNative.session_busy&&!lastNative.lon_input?.busy&&lastClientNative?.profile===activeProfile&&lastState?.profile===activeProfile;
 }
 function spellbookCompatibilityBlocked(ownAction=false){
  return !!(busy>(ownAction?1:0)||sessionAction||spellbookCompatibilityLoading||spellbookCompatibilityMutating||spellbookCompatibilityError||!spellbookCompatibilityContextReady()||lastClientNative.alive||lastClientNative.busy||lastState?.running||lastState?.jobs?.some(j=>['queued','running'].includes(j.status))||spellbookCompatibilityData?.profile!=='custom');
@@ -20,7 +20,7 @@ function spellbookFreshnessLabel(value,requirements=null){
  return value?((labels[value.state]||'Not verified')+(value.reason?' · '+value.reason:'')):'Not verified';
 }
 function spellbookCompatibilityContext(){
- if(activeProfile!=='custom')return 'Available for the Triptych Custom profile.';
+ if(worldFamily()!=='custom')return 'Available for the Triptych Custom profile.';
  if(!lastNative?.alive)return 'Open this world’s server runtime to check client compatibility.';
  if(lastNative.installing)return 'Wait for runtime installation to finish.';
  if(lastNative.session_busy||lastNative.lon_input?.busy||sessionAction)return 'Wait for the current file transfer to finish.';
@@ -34,13 +34,13 @@ function spellbookCompatibilityContext(){
 function renderSpellbookCompatibilityControls(){
  resetSpellbookCompatibilityProfile();
  const panel=$('client-spellbook-panel');if(!panel)return;
- panel.hidden=activeProfile!=='custom';
+ panel.hidden=worldFamily()!=='custom';
  const data=spellbookCompatibilityData,blocked=spellbookCompatibilityBlocked(),context=spellbookCompatibilityContext(),dll=data?.dll;
  $('client-spellbook-check').disabled=!!(busy||sessionAction||spellbookCompatibilityLoading||spellbookCompatibilityMutating||!spellbookCompatibilityContextReady());
  $('client-spellbook-apply').disabled=blocked||data?.can_apply!==true;
  $('client-spellbook-apply').textContent=data?.patched?'Verify 1,440-slot client patch':'Apply 1,440-slot client patch';
  $('client-spellbook-restore').disabled=blocked||data?.can_restore!==true;
- $('client-spellbook-compiler').disabled=!!(busy||sessionAction||activeProfile!=='custom');
+ $('client-spellbook-compiler').disabled=!!(busy||sessionAction||worldFamily()!=='custom');
  $('client-spellbook-status').textContent=context||spellbookCompatibilityFeedback||data?.warning||data?.message||(data?.patched?'The executable has the 1,440-slot spellbook and 4 GB address patches.':'Check client compatibility before entering a server with the expanded spellbook.');
  const requirements=data?.requirements;
  $('client-spellbook-source').textContent=data?'Selected source: '+(requirements?.selected_source_commit||dll?.source?.commit||'revision not recorded')+(requirements?.selected_spellbook_slots?' · '+requirements.selected_spellbook_slots+' slots in source.':'.')+'\nDeployed server: '+(requirements?.deployed_source_commit||'revision not verified')+(requirements?.known_deployed&&requirements?.deployed_binary_verified&&requirements?.required_spellbook_slots?' · '+requirements.required_spellbook_slots+' slots verified.':' · spellbook requirement not verified.')+(requirements?.message?'\n'+requirements.message:''):'Selected source has not been checked.';
@@ -49,7 +49,7 @@ function renderSpellbookCompatibilityControls(){
  $('client-spellbook-backup').textContent=data?.backup_exists?'Protected pre-patch executable: '+(data.backup_path||'retained in this profile’s protected recovery folder')+'. Restore checks the current file revision before replacing it.':'Apply retains a protected copy of the current executable before making changes.';
 }
 function showSpellbookCompatibility(data){
- if(activeProfile!=='custom'||data?.profile!==activeProfile)return false;
+ if(worldFamily()!=='custom'||data?.profile!==activeProfile)return false;
  spellbookCompatibilityData=data;spellbookCompatibilityLoadedAt=Date.now();spellbookCompatibilityError='';spellbookCompatibilityFeedback='';renderSpellbookCompatibilityControls();return true;
 }
 async function loadSpellbookCompatibility(){

@@ -158,6 +158,11 @@ class ManagedContent:
         from client_spells import test_record
         marker = self.work / 'client/current/trasc-client.json'
         result = json.loads(marker.read_text()) if marker.exists() else {'imported': False}
+        import client_identity
+        if client_identity.alternate(self):
+            status = client_identity.summary(self)
+            return dict(result, client_type=client_identity.kind(self), profile=self.profile,
+                        prepared=status['prepared'], launch_available=status['launch_supported'])
         if self.profile == 'takp':
             import takp_client
             import takp_skeletons
@@ -261,6 +266,9 @@ class ManagedContent:
         return str(backup.relative_to(self.work))
 
     def prepare_client(self, args):
+        import client_identity
+        if client_identity.alternate(self):
+            return client_identity.prepare(self)
         if self.profile == 'takp':
             from takp_client import prepare
             return prepare(self, args)
@@ -290,8 +298,9 @@ class ManagedContent:
     def import_client_zip(self, args):
         from engine import atomic_json, safe_path, extract_archive
         from client_spells import require_no_test
-        if self.profile != 'takp': require_no_test(self.work)
-        else:
+        import client_identity
+        if client_identity.kind(self) == 'rof2': require_no_test(self.work)
+        if self.profile == 'takp':
             self.recover_takp_skeletons()
             skeletons = self.takp_skeleton_status()
             if skeletons['state'] in ('error', 'interrupted'):
@@ -303,14 +312,19 @@ class ManagedContent:
             raise ValueError('Choose a client ZIP through the Android file picker')
         stage = self.work / 'client' / ('import-' + secrets.token_hex(4))
         try:
-            if not zipfile.is_zipfile(archive): raise ValueError('Select a ZIP containing your ' + ('TAKP' if self.profile == 'takp' else 'ROF2') + ' client')
+            if not zipfile.is_zipfile(archive): raise ValueError('Select a ZIP containing your ' + client_identity.LABELS[client_identity.kind(self)] + ' client')
             stats = extract_archive(archive, stage)
+            if client_identity.alternate(self):
+                return client_identity.install(self, stage, stats)
             candidates = [p.parent for p in stage.rglob('*') if p.is_file() and p.name.lower() == 'eqgame.exe']
             if len(candidates) != 1: raise ValueError('The ZIP must contain exactly one client directory with eqgame.exe')
             root = candidates[0]
             executable = next(p for p in root.iterdir() if p.name.lower() == 'eqgame.exe')
             with executable.open('rb') as f:
-                if f.read(2) != b'MZ': raise ValueError('eqgame.exe is not a Windows executable')
+                header = f.read(1024**2)
+                if header[:2] != b'MZ': raise ValueError('eqgame.exe is not a Windows executable')
+                if client_identity.is_64bit_windows(header, executable.stat().st_size):
+                    raise ValueError('This is a 64-bit Windows executable. Choose a matching client adapter in a named profile.')
             dll = next((p for p in root.iterdir() if p.name.lower() == 'dinput8.dll' and p.is_file()), None)
             record = {'imported': True, 'imported_at': time.time(), 'files': stats['files'], 'bytes': stats['bytes'],
                       'executable': executable.name, 'dinput8_present': dll is not None,

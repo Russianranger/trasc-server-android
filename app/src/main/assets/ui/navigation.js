@@ -9,7 +9,7 @@ const launcherAreas={
 };
 const launcherAreaHistory={play:'play',manage:'setup',customize:'gameplay',settings:'client'};
 function launcherAreaForTab(name){return Object.keys(launcherAreas).find(area=>launcherAreas[area].includes(name))||'play';}
-function launcherTabAllowed(name){return Object.values(launcherAreas).some(names=>names.includes(name))&&!(name==='spire'&&activeProfile==='takp');}
+function launcherTabAllowed(name){return Object.values(launcherAreas).some(names=>names.includes(name))&&!(name==='spire'&&worldFamily()==='takp');}
 function syncLauncherNavigation(){
  const area=launcherAreaForTab(currentTab);
  document.body.dataset.area=area;launcherAreaHistory[area]=currentTab;
@@ -31,7 +31,8 @@ function navigateLauncherArea(area){
 }
 function launcherControlAvailable(element){
  if(!element||element.closest('[hidden],[inert],[aria-hidden="true"]'))return false;
- const profile=activeProfile||document.body.dataset.profile||'custom';
+ if(experimentalClient()&&element.closest('[data-legacy-client]'))return false;
+ const profile=worldFamily();
  if(element.closest('[data-custom-only]')&&profile!=='custom')return false;
  if(element.closest('[data-traditional-only]')&&profile!=='traditional')return false;
  if(element.closest('[data-takp-only]')&&profile!=='takp')return false;

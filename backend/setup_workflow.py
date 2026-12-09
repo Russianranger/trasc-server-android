@@ -5,6 +5,7 @@ or installs bots. File presence is deliberately different from verification.
 Long operations run in Engine's worker, independent of the WebView lifecycle.
 """
 import copy
+import client_identity
 import hashlib
 import json
 from pathlib import Path
@@ -182,6 +183,19 @@ def _signature(engine, key, opcode_paths=None):
         matches = directory_names[parent].get(name.casefold(), [])
         return matches[0] if len(matches) == 1 else parent / name
     paths = WATCHES[key]
+    import client_identity
+    if client_identity.alternate(engine) and key in ('client_files', 'client_data', 'compatibility', 'connection'):
+        paths = ['client/current/trasc-client.json', 'client/hailstone-assets/trasc-assets.json']
+        if key == 'client_files':
+            paths += ['client/current/' + name for name in ('eqgame.exe', 'hailstone.exe', 'hailstone')]
+        if key == 'compatibility':
+            paths += ['server/patch_RoF2.conf', 'server/assets/patches/patch_RoF2.conf', 'server/bin/world']
+        if key == 'connection' and client_identity.kind(engine) == 'hailstone':
+            receipt = client_identity._receipt(engine, engine.work/'client/current/trasc-client.json')
+            assets, _ = client_identity._asset_location(engine, receipt)
+            name = receipt.get('host_file', 'eqhost.txt')
+            if assets and isinstance(name, str) and name.casefold() == 'eqhost.txt':
+                paths += [str((assets/name).relative_to(engine.work))]
     if key == 'opcodes' and opcode_paths is not None:
         # The verified scan records its exact sources and destinations. Treat
         # even this small list as untrusted after a backup has been restored.
@@ -388,6 +402,24 @@ def _matched_files(engine, key):
 
 
 def _check(engine, key, allow_start, args):
+    import client_identity
+    if client_identity.alternate(engine) and key in ('client_files', 'client_data', 'connection', 'compatibility'):
+        identity = client_identity.inspect(engine) if key == 'client_files' else client_identity.summary(engine)
+        target = 'prepare-hailstone' if key == 'connection' and identity['kind'] == 'hailstone' else 'inspect-client'
+        if key == 'client_files':
+            passed = identity['verification'] == 'recognized'
+            return _row(key, 'verified' if passed else 'attention', identity['message'], target=target)
+        if identity['kind'] == 'hailstone':
+            if key == 'client_data' and identity['assets_present']:
+                return _row(key, 'verified', 'Owned game assets are installed for Hailstone.', target=target)
+            if key == 'connection' and identity['prepared']:
+                return _row(key, 'verified', 'Hailstone game assets contain this profile’s local login endpoint.', target=target)
+            if key == 'compatibility' and identity['launch_supported']:
+                patches = ('server/patch_RoF2.conf', 'server/assets/patches/patch_RoF2.conf')
+                if any((engine.work/path).is_file() for path in patches):
+                    return _row(key, 'optional', 'RoF2 server opcode map found. Confirm Hailstone login and any custom server features in game.', target=target)
+                return _row(key, 'attention', 'Install the matching RoF2 server assets and inspect its opcode map.', target=target)
+        return _row(key, 'attention', identity['message'], target=target)
     if key == 'server':
         matched = _matched_files(engine, key) if engine.profile == 'custom' else None
         if matched:
@@ -567,6 +599,7 @@ def scan(engine, args=None, automatic=False):
 
 def _client_preview(engine, filename):
     """Inspect only the staged ZIP. No installation or world mutation here."""
+    import client_identity
     from engine import MAX_EXTRACT_BYTES, MAX_FILES
     from pathlib import PurePosixPath
     if not isinstance(filename, str) or not filename or Path(filename).name != filename:
@@ -593,32 +626,39 @@ def _client_preview(engine, filename):
                 members.add(path)
                 if path.name.casefold() == 'eqgame.exe':
                     executables.append(item)
-            if len(executables) != 1:
-                raise ValueError('Choose a complete client ZIP with exactly one eqgame.exe')
-            exe = executables[0]
-            root = PurePosixPath(exe.filename).parent
-            files = {path.name.casefold() for path in members if path.parent == root}
-            if engine.profile == 'takp':
-                if not {'eqmac.exe', 'eqmain.dll', 'eqgfx_dx8.dll', 'eqstr_en.txt'} <= files:
-                    raise ValueError('Choose the complete Windows TAKP 2.1 or 2.2 ZIP, including eqmac.exe')
-                if not files.intersection({'spells_en.txt', 'spells_us.txt'}):
-                    raise ValueError('Choose a complete TAKP ZIP with spells_en.txt or the legacy spells_us.txt')
-                if not any(name.endswith('.s3d') for name in files):
-                    raise ValueError('Choose a complete TAKP ZIP with .s3d zone and model files')
-            elif 'eqmac.exe' in files and 'eqgfx_dx8.dll' in files:
-                raise ValueError('This is a TAKP client. Choose a Rain of Fear II client ZIP instead.')
-            if not any(name.endswith(('.s3d', '.eqg')) for name in files):
-                raise ValueError('Choose a complete game ZIP including the zone and model files')
-            # Use the final installation check before accepting the input.
-            # A truncated MZ file would otherwise survive until after imports.
-            import client_connection
-            if exe.file_size > client_connection.MAX_EXE:
-                raise ValueError('The selected eqgame.exe exceeds the supported size')
-            with source.open(exe) as stream:
-                try:
-                    client_connection.pe_info(stream.read(client_connection.MAX_EXE + 1))
-                except ValueError as error:
-                    raise ValueError('Choose a complete game ZIP with a valid 32-bit Windows eqgame.exe') from error
+            if client_identity.alternate(engine):
+                program, _ = client_identity.archive_layout(members, client_identity.kind(engine))
+                if program:
+                    entry = source.getinfo(str(program))
+                    with source.open(entry) as stream:
+                        client_identity.binary_info(stream, entry.file_size, client_identity.kind(engine), engine.check_cancel)
+            else:
+                if len(executables) != 1:
+                    raise ValueError('Choose a complete client ZIP with exactly one eqgame.exe')
+                exe = executables[0]
+                root = PurePosixPath(exe.filename).parent
+                files = {path.name.casefold() for path in members if path.parent == root}
+                if engine.profile == 'takp':
+                    if not {'eqmac.exe', 'eqmain.dll', 'eqgfx_dx8.dll', 'eqstr_en.txt'} <= files:
+                        raise ValueError('Choose the complete Windows TAKP 2.1 or 2.2 ZIP, including eqmac.exe')
+                    if not files.intersection({'spells_en.txt', 'spells_us.txt'}):
+                        raise ValueError('Choose a complete TAKP ZIP with spells_en.txt or the legacy spells_us.txt')
+                    if not any(name.endswith('.s3d') for name in files):
+                        raise ValueError('Choose a complete TAKP ZIP with .s3d zone and model files')
+                elif 'eqmac.exe' in files and 'eqgfx_dx8.dll' in files:
+                    raise ValueError('This is a TAKP client. Choose a Rain of Fear II client ZIP instead.')
+                if not any(name.endswith(('.s3d', '.eqg')) for name in files):
+                    raise ValueError('Choose a complete game ZIP including the zone and model files')
+                # Use the final installation check before accepting the input.
+                # A truncated MZ file would otherwise survive until after imports.
+                import client_connection
+                if exe.file_size > client_connection.MAX_EXE:
+                    raise ValueError('The selected eqgame.exe exceeds the supported size')
+                with source.open(exe) as stream:
+                    try:
+                        client_connection.pe_info(stream.read(client_connection.MAX_EXE + 1))
+                    except ValueError as error:
+                        raise ValueError('Choose a complete game ZIP with a valid 32-bit Windows eqgame.exe') from error
     except (zipfile.BadZipFile, NotImplementedError, EOFError) as error:
         raise ValueError('Choose a readable ZIP of your complete game directory') from error
     free = shutil.disk_usage(engine.work).free
@@ -666,6 +706,7 @@ def _task_label(operation, values):
 
 def preview(engine, args):
     """Prepare a concrete, bounded plan. Imports/overwrites require their own inputs."""
+    import client_identity
     if engine.server_running():
         raise ValueError('Stop the server before preparing setup work. No session was stopped.')
     record = status(engine)
@@ -680,6 +721,7 @@ def preview(engine, args):
         if not isinstance(request,dict) or request.get('operation') not in allowed or request['operation'] in seen:
             raise ValueError('Invalid or repeated setup task')
         operation = request['operation']; values = request.get('args', {})
+        client_identity.guard_operation(engine, operation)
         if not isinstance(values,dict) or values.get('replace') or values.get('__profile',engine.profile)!=engine.profile:
             raise ValueError('Replacement requires the component’s separate review')
         if operation == 'import_content':
@@ -710,8 +752,8 @@ def preview(engine, args):
         if operation == 'build' and (engine.work/'server/bin.staged/build-info.json').is_file():
             continue
         if operation == 'setup_matched_install':
-            if engine.profile != 'custom': raise ValueError('The matched Custom package cannot be used for this profile')
             import matched_release
+            matched_release.require_eligible(engine)
             release = matched_release.pin()
             values = {'release_sha256':release['sha256'], 'version':release['version']}
         label = _task_label(operation, values)
@@ -719,12 +761,14 @@ def preview(engine, args):
         if source:
             label += ' · ' + str(source)
         steps.append({'operation': operation, 'args': copy.deepcopy(values), 'label': label})
-    if engine.config.get('database_imported') and engine._local_client(required=False) and (engine.work/'server/bin/export_client_files').is_file():
+    if not client_identity.alternate(engine) and engine.config.get('database_imported') and engine._local_client(required=False) and (engine.work/'server/bin/export_client_files').is_file():
         if rows['client_data']['state'] != 'verified' and 'prepare_client' not in seen:
             steps.append({'operation':'export_client','args':{},'label':'Refresh generated client data from the current database'})
     token = args.get('matched_token')
     if token:
-        if engine.profile != 'custom' or not re.fullmatch('[0-9a-f]{32}',str(token)):
+        import matched_release
+        matched_release.require_eligible(engine)
+        if not re.fullmatch('[0-9a-f]{32}',str(token)):
             raise ValueError('Review this profile’s matched update first')
         review = _read(engine, 'backups/matched-update/preview.json', {})
         pending = _read(engine, 'backups/matched-update/pending.json', {})

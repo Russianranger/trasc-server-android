@@ -2,7 +2,7 @@
 let takpSkeletonData=null,takpSkeletonProfile=null,takpSkeletonLoading=false,takpSkeletonDirty=false;
 function renderTakpSkeletonControls(){
  if(takpSkeletonProfile!==activeProfile){takpSkeletonProfile=activeProfile;takpSkeletonData=null;takpSkeletonDirty=false;$('takp-skeleton-enabled').checked=false;$('takp-skeleton-status').textContent='Import a TAKP client and open the server runtime to check the model archives.';}
- const workspace=activeProfile==='takp'&&lastNative?.alive&&!lastNative.installing&&!lastNative.session_busy&&lastState?.profile==='takp';
+ const workspace=worldFamily()==='takp'&&lastNative?.alive&&!lastNative.installing&&!lastNative.session_busy&&lastState?.profile===activeProfile;
  const blocked=!!(busy||sessionAction||clientFileBusy||takpSkeletonLoading||!workspace||!lastClientNative||lastClientNative.alive||lastClientNative.busy||lastState?.jobs?.some(j=>['queued','running'].includes(j.status)));
  $('takp-skeleton-refresh').disabled=!!(busy||sessionAction||takpSkeletonLoading||!workspace);
  $('takp-skeleton-enabled').disabled=blocked||!takpSkeletonData?.available;
@@ -11,13 +11,13 @@ function renderTakpSkeletonControls(){
  $('takp-skeleton-restore').disabled=blocked||!takpSkeletonData?.restore_available;
 }
 function renderTakpSkeletonStatus(data){
- if(activeProfile!=='takp')return;renderTakpSkeletonControls();takpSkeletonData=data;
+ if(worldFamily()!=='takp')return;renderTakpSkeletonControls();takpSkeletonData=data;
  $('takp-skeleton-status').textContent=data.message||data.error||(data.enabled?'classic skeleton models enabled.':'Original skeleton models selected.');
  if(!takpSkeletonDirty)$('takp-skeleton-enabled').checked=!!data.enabled;
  renderTakpSkeletonControls();
 }
 async function loadTakpSkeletons(){
- if(activeProfile!=='takp'||!lastNative?.alive||lastNative.installing||lastNative.session_busy)return;
+ if(worldFamily()!=='takp'||!lastNative?.alive||lastNative.installing||lastNative.session_busy)return;
  const profile=activeProfile;takpSkeletonLoading=true;renderTakpSkeletonControls();
  try{const data=await api('takp_skeleton_status');if(profile===activeProfile)renderTakpSkeletonStatus(data);}
  finally{takpSkeletonLoading=false;renderTakpSkeletonControls();}

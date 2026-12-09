@@ -24,7 +24,7 @@
  }
  function describe(state,saved=false){
   const text=state.values.enabled?'Opens with the game when a second display is available.':'The game uses one screen.';
-  message((saved?'Saved. ':'')+(names[state.profile]||state.profile)+' · '+text);
+  message((saved?'Saved. ':'')+(names[state.profile]||worldRecord(state.profile)?.name||state.profile)+' · '+text);
  }
  async function read(){
   const state=page={profile:activeProfile};

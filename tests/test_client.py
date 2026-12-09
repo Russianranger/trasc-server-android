@@ -239,6 +239,9 @@ class ClientTests(unittest.TestCase):
         sample=client_metrics.process_threads(10,proc)
         self.assertTrue(sample['incomplete']) # Child 30 exited / is inaccessible.
         self.assertTrue(sample['game_running'])
+        task(20,20,'Hailstone.exe')
+        self.assertTrue(client_metrics.process_threads(10,proc,game_name='hailstone.exe')['game_running'])
+        self.assertFalse(client_metrics.process_threads(10,proc)['game_running'])
         task(20,20,'unrelated.exe')
         self.assertFalse(client_metrics.process_threads(10,proc)['game_running'])
         task(20,20,'eqgame.exe')

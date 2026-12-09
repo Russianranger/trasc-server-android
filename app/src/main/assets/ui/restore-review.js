@@ -87,8 +87,9 @@
   box.querySelector('summary').textContent='Last restore results · '+scope;
   content.append(build('p','Results at the time of restore · '+date,'restore-stamp'));
   const retained=[];
-  for(const [id,label] of Object.entries(labels)){
-   const row=receipt.profiles[id];if(!row)continue;
+  for(const [id,row] of Object.entries(receipt.profiles)){
+   if(!row||!Object.hasOwn(labels,id)&&!namedWorld(id))continue;
+   const label=labels[id]||row.name||worldRecord(id)?.name||id;
    if(row.state==='retained'){retained.push(label);continue;}
    const entry=build('div',null,'restore-profile');
    entry.dataset.profileId=id;entry.dataset.outcome=row.state;

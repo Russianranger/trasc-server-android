@@ -38,6 +38,7 @@ import client_settings
 import client_connection
 import client_spellbook
 import client_compatibility
+import client_identity
 import client_launch_compatibility
 import custom_deployment
 import gameplay_rules
@@ -70,8 +71,8 @@ import modern_bot_bridge
 import source_updates
 from log_retention import rotate
 
-VERSION = '0.9.2-beta'
-DEFAULT_REPO = 'https://github.com/Russianranger/Triptych-Triumvirate'
+VERSION = '0.10.0-beta'
+DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
 MAX_EXTRACT_BYTES = 40 * 1024**3
@@ -184,6 +185,19 @@ def github_parts(url, ref=''):
     return owner, repo, ref
 
 
+def profile_source(url, ref):
+    if not re.fullmatch(r'https://github[.]com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9_.-]{1,100}', url):
+        raise ValueError('Use an HTTPS GitHub repository URL ending in owner/repository')
+    owner, repo, _ = github_parts(url, ref)
+    if not repo or repo in ('.', '..'):
+        raise ValueError('Use a GitHub repository name')
+    if ref and (not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9._/+-]{0,199}', ref)
+            or '..' in ref or '//' in ref or ref.endswith(('.', '/'))
+            or any(part.startswith('.') or part.endswith('.lock') for part in ref.split('/'))):
+        raise ValueError('Use a valid branch, tag or commit for the source revision')
+    return f'https://github.com/{owner}/{repo}', ref
+
+
 def sql_string(value):
     # Hex literals avoid dependence on the session's backslash escaping mode.
     return "CONVERT(X'%s' USING utf8mb4)" % str(value).encode().hex()
@@ -196,27 +210,54 @@ def validate_rule(name, value):
 
 
 class Engine(ManagedContent):
-    def __init__(self, work, profile='custom'):
-        if profile not in ('custom', 'traditional', 'takp'): raise ValueError('Unknown world profile')
+    def __init__(self, work, profile='custom', instance=None, client_kind=None, source_repo=None, source_ref=None):
+        if profile not in ('custom', 'traditional', 'takp'):
+            raise ValueError('Unknown world profile')
         self.profile = profile
+        named = instance is not None
+        if named and instance not in ('world1', 'world2', 'world3'):
+            raise ValueError('Unknown world slot')
+        self.instance = instance if named else profile
+        stock_client = 'takp' if profile == 'takp' else 'rof2'
+        self.client_kind = client_kind or stock_client
+        if self.client_kind not in ((stock_client,) if profile == 'takp' or not named else ('rof2', 'hailstone', 'tob')):
+            raise ValueError('This client is incompatible with the selected world template')
+        default_repo, default_ref = {
+            'custom': (DEFAULT_REPO, 'main'),
+            'traditional': (traditional_build.REPOSITORY, traditional_build.REVISION),
+            'takp': (takp_build.REPOSITORY, takp_build.REVISION),
+        }[profile]
+        if source_repo or source_ref:
+            if not named:
+                raise ValueError('Source template overrides require a named world')
+            if not source_repo:
+                raise ValueError('Choose a GitHub repository before setting its revision')
+            if profile == 'takp':
+                raise ValueError('The TAKP template requires its qualified source and database revision')
+            default_repo, default_ref = profile_source(source_repo, source_ref or '')
         self.work = Path(work).resolve()
+        self.config_path = self.work / 'settings.json'
+        existing = json.loads(self.config_path.read_text()) if self.config_path.exists() else None
+        if existing is not None and (existing.get('profile', 'custom') != profile
+                or existing.get('instance', profile) != self.instance
+                or existing.get('client_kind', stock_client) != self.client_kind):
+            raise ValueError('Workspace belongs to a different world profile or client')
         if profile != 'takp': content_baseline.recover_maps(self)
         for name in ('incoming', 'sources', 'server', 'maps', 'database', 'backups', 'exports', 'logs', 'run', 'builds', 'client'):
             (self.work / name).mkdir(parents=True, exist_ok=True)
-        if profile != 'takp': client_dll.recover_sdk(self)
-        self.config_path = self.work / 'settings.json'
-        self.config = json.loads(self.config_path.read_text()) if self.config_path.exists() else {
-            'repo': takp_build.REPOSITORY if profile == 'takp' else (traditional_build.REPOSITORY if profile == 'traditional' else DEFAULT_REPO), 'ref': takp_build.REVISION if profile == 'takp' else (traditional_build.REVISION if profile == 'traditional' else 'main'), 'ip': '127.0.0.1', 'login_port': 6000 if profile == 'takp' else 5999,
+        if self.client_kind == 'rof2': client_dll.recover_sdk(self)
+        self.config = existing if existing is not None else {
+            'repo': default_repo, 'ref': default_ref, 'ip': '127.0.0.1', 'login_port': 6000 if profile == 'takp' else 5999,
             'workers': 3, 'jobs': 1 if profile in ('traditional', 'takp') else 2, 'database': 'takp' if profile == 'takp' else ('peq' if profile == 'traditional' else 'triune'), 'db_port': 13306,
             'db_password': secrets.token_hex(20), 'server_key': secrets.token_hex(20),
             'database_imported': False, 'rules_pending_restart': False,
         }
-        if self.config.get('profile', profile if not self.config_path.exists() else 'custom') != profile:
-            raise ValueError('Workspace belongs to a different world profile')
         self.config['profile'] = profile
+        if named:
+            self.config.update(instance=self.instance, client_kind=self.client_kind)
         if profile == 'traditional': traditional_content.recover(self)
         if profile == 'takp': takp_runtime.recover(self)
-        if profile != 'takp': client_ui.recover(self)
+        if self.client_kind == 'rof2': client_ui.recover(self)
         self.config.setdefault('root_password', secrets.token_hex(20))
         self.save()
         self.processes = {}
@@ -277,6 +318,9 @@ class Engine(ManagedContent):
                 f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + str(text) + '\n')
 
     def enqueue(self, op, args):
+        if args.get('__profile', self.profile) != self.profile:
+            raise ValueError('World profile changed. Refresh before continuing.')
+        client_identity.guard_operation(self, op)
         lease=self.work/'run/client-dll-building.json'
         if lease.is_file():
             try:
@@ -1398,7 +1442,9 @@ class Engine(ManagedContent):
         takp=takp_runtime.status(self) if self.profile=='takp' else None
         client=self.client_status()
         client['ui']=client_ui.status(self)
-        return {'version':VERSION,'profile':self.profile,'setup':setup_workflow.status(self),'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,
+        return {'version':VERSION,'profile':self.profile,'instance':self.instance,'client_kind':self.client_kind,
+            'client_identity':client_identity.summary(self),'matched_install_available':matched_release.eligible(self),
+            'setup':setup_workflow.status(self),'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,
             'runtime_ready':True,'database_running':bool(self.db and self.db.poll() is None),'database_imported':self.config['database_imported'],
             'maps_ready':takp['maps_ready'] if takp else (self.work/'maps/base').is_dir(),'binaries_ready':takp['build']['deployed_valid'] if takp else all((self.work/'server/bin'/x).exists() for x in BINARIES),
             'build_ready':takp['build']['staged_valid'] if takp else (traditional['build']['staged_valid'] if traditional else (self.work/'server/bin.staged/build-info.json').exists()), 'rollback_ready':takp['deployment']['rollback_allowed'] if takp else (self.work/'server/bin.previous').exists(),
@@ -1409,17 +1455,18 @@ class Engine(ManagedContent):
             'custom_deployment_recovery_error':getattr(self, 'custom_deployment_recovery_error', '') if self.profile == 'custom' else ''}
 
     def dispatch(self,op,args):
+        if args.get('__profile', self.profile) != self.profile:
+            raise ValueError('World profile changed. Refresh before continuing.')
+        client_identity.guard_operation(self, op)
+        if op == 'client_identity_status':
+            return client_identity.inspect(self)
         if op.startswith('setup_'):
-            if args.get('__profile', self.profile) != self.profile:
-                raise ValueError('World profile changed. Refresh before continuing.')
             methods = {'setup_scan':setup_workflow.scan, 'setup_plan':setup_workflow.preview, 'setup_run':setup_workflow.run, 'setup_pause':setup_workflow.pause, 'setup_confirm':setup_workflow.confirm_device}
             if op == 'setup_status': return setup_workflow.status(self)
             if op not in methods: raise ValueError('Unknown setup operation')
             return methods[op](self,args)
         if op == 'matched_release_preview': return matched_release.preview(self, args)
         if op == 'matched_release_apply': return matched_release.apply(self, args)
-        if args.get('__profile', self.profile) != self.profile:
-            raise ValueError('World profile changed. Refresh before continuing.')
         if self.profile == 'custom' and op in ('start', 'deploy', 'deploy_update', 'import_source', 'source_update_apply'):
             custom_deployment.recover(self)
             self.custom_deployment_recovery_error = ''
@@ -1528,8 +1575,8 @@ class Engine(ManagedContent):
         return methods[op](args)
 
 
-def serve(work, port, token, profile='custom'):
-    engine=Engine(work,profile)
+def serve(work, port, token, profile='custom', **template):
+    engine=Engine(work, profile, **template)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
         def do_POST(self):
@@ -1545,7 +1592,7 @@ def serve(work, port, token, profile='custom'):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:
@@ -1569,5 +1616,10 @@ if __name__=='__main__':
     parser.add_argument('--port',type=int,default=18775)
     parser.add_argument('--token-file',required=True)
     parser.add_argument('--profile',choices=('custom','traditional','takp'),default='custom')
+    parser.add_argument('--instance', choices=('world1', 'world2', 'world3'))
+    parser.add_argument('--client-kind', choices=('rof2', 'takp', 'hailstone', 'tob'))
+    parser.add_argument('--source-repo')
+    parser.add_argument('--source-ref')
     a=parser.parse_args()
-    serve(a.work,a.port,Path(a.token_file).read_text().strip(),a.profile)
+    serve(a.work, a.port, Path(a.token_file).read_text().strip(), a.profile,
+          instance=a.instance, client_kind=a.client_kind, source_repo=a.source_repo, source_ref=a.source_ref)

@@ -106,7 +106,7 @@ public final class MainActivity extends Activity {
             pending=result;
             try {
                 dialog=new AlertDialog.Builder(MainActivity.this)
-                    .setTitle(WorldProfiles.label(profile)+" — Confirm action")
+                    .setTitle(runtime.profiles.displayName(profile)+" — Confirm action")
                     .setMessage(message)
                     .setPositiveButton("Continue",(ignored,which)->resolve(result,allowed(view,url)&&profile.equals(runtime.profiles.current())))
                     .setNegativeButton(android.R.string.cancel,(ignored,which)->resolve(result,false))
@@ -166,7 +166,7 @@ public final class MainActivity extends Activity {
     private boolean clientReviewAllowed(String profile){return activityResumed&&!isFinishing()&&!isDestroyed()&&web!=null&&profile.equals(runtime.profiles.current());}
     /** Compatibility is advisory. Continue always retains the user's existing launch path. */
     private boolean reviewClientLaunch(String profile,JSONObject args)throws Exception {
-        if(!"custom".equals(profile)||!"client".equals(args.optString("mode","client"))||!compatibilityWarningsEnabled(profile)||!runtime.alive())return true;
+        if(!"custom".equals(runtime.profiles.family(profile))||!"rof2".equals(runtime.profiles.clientKind(profile))||!"client".equals(args.optString("mode","client"))||!compatibilityWarningsEnabled(profile)||!runtime.alive())return true;
         String warning;
         try {
             JSONObject response=runtime.request("client_spellbook_preflight",new JSONObject(args.toString()).put("__profile",profile));
@@ -194,7 +194,7 @@ public final class MainActivity extends Activity {
                 suppress.setText("Don't warn again");suppress.setChecked(false);
                 if(launcherController!=null)launcherController.reset();
                 dialog=new AlertDialog.Builder(MainActivity.this)
-                    .setTitle(WorldProfiles.label(profile)+" — Client compatibility warning")
+                    .setTitle(runtime.profiles.displayName(profile)+" — Client compatibility warning")
                     .setMessage(message).setView(suppress)
                     .setPositiveButton("Continue",(ignored,which)->resolve(request,clientReviewAllowed(profile),suppress,profile))
                     .setNegativeButton(android.R.string.cancel,(ignored,which)->resolve(request,false,null,profile))
@@ -232,11 +232,12 @@ public final class MainActivity extends Activity {
         if(SessionArchive.allProfiles(manifest)!=all)throw new IOException(all?"Use Single Profile Restore for this archive.":"Use All Profile Restore for this archive.");
         SessionArchive.RestorePlan plan=new SessionArchive.RestorePlan(manifest,runtime.profiles);
         StringBuilder message=new StringBuilder();
-        for(String id:SessionArchive.WORLDS) {
-            message.append(SessionArchive.RestorePlan.label(id)).append("\n").append(plan.describe(id)).append("\n\n");
+        for(String id:plan.worlds) {
+            message.append(plan.name(id)).append("\n").append(plan.describe(id)).append("\n\n");
         }
         if(plan.replaces())message.append("Replacing profile data restores the archived characters, settings and game files. More recent progress may be lost. Prior files are kept as recovery copies.\n\n");
-        if(all)message.append("The launcher will open ").append(SessionArchive.RestorePlan.label(plan.selected)).append(" and restore the backed-up theme and controls. Omitted profiles keep their controls.\n\n");
+        if(!all&&!plan.selected.equals(runtime.profiles.current()))message.append("The launcher will open ").append(plan.name(plan.selected)).append(".\n\n");
+        if(all)message.append("The launcher will open ").append(plan.name(plan.selected)).append(" and restore the backed-up theme and controls. Omitted profiles keep their controls.\n\n");
         String version=manifest.getProperty("app_version","");
         if(version.matches("[a-zA-Z0-9. _+-]{1,48}"))message.append("TRASC ").append(version).append("  ·  ");
         String created=manifest.getProperty("created_utc","");
@@ -304,7 +305,7 @@ public final class MainActivity extends Activity {
     private String restoredActivation(){return getSharedPreferences("session-restoration",MODE_PRIVATE).getString("activation","");}
     private ControllerManager createController(){controllerProfile=runtime.profiles.current();controllerActivation=restoredActivation();File selectedWork;
         try{selectedWork=new File(runtime.profiles.home(controllerProfile),"work");}catch(IOException e){throw new IllegalStateException(e);}
-        return new ControllerManager(this,selectedWork,controllerProfile,event->runOnUiThread(()->{
+        return new ControllerManager(this,selectedWork,runtime.profiles.family(controllerProfile),event->runOnUiThread(()->{
         if(!isDestroyed()&&web!=null)web.evaluateJavascript("window.clientInputEvent && window.clientInputEvent("+event+")",null);
     }));}
     interface UiResult {Object run()throws Exception;}
@@ -360,6 +361,19 @@ public final class MainActivity extends Activity {
                     if(runtime.sessionBusy&&!operation.equals("native_state")&&!operation.equals("runtime_log")&&!operation.equals("logs")&&!operation.equals("client_native_state"))throw new IOException("A profile backup or restore is in progress");
                     switch(operation){
                         case "native_state": result=runtime.nativeState();break;
+                        case "profile_create": {
+                            String world=WorldTemplate.create(runtime.profiles,args);
+                            result=new JSONObject().put("id",world).put("name",runtime.profiles.displayName(world))
+                                    .put("family",runtime.profiles.family(world)).put("client",runtime.profiles.clientKind(world))
+                                    .put("repo",runtime.profiles.repo(world)).put("ref",runtime.profiles.ref(world));
+                            break;
+                        }
+                        case "profile_template_open":
+                            runOnUiThread(()->pick(id,"template-open",profile,null,false));return;
+                        case "profile_template_save": {
+                            JSONObject template=WorldTemplate.validate(args.getJSONObject("template"));
+                            runOnUiThread(()->pick(id,"template-save",profile,template,false));return;
+                        }
                         case "native_files": result=runtime.browseFiles(args);break;
                         case "file_delete_preview": case "file_delete":
                             synchronized(clientRuntime) {synchronized(runtime) {
@@ -409,7 +423,7 @@ public final class MainActivity extends Activity {
                         case "export": runOnUiThread(()->export(id,args.optString("path"),profile));return;
                         case "era_apply": case "era_restore":
                             synchronized(clientRuntime) {
-                                if(!"traditional".equals(profile))throw new IOException("Era rules belong to Traditional EQEmu");
+                                if(!"traditional".equals(runtime.profiles.family(profile)))throw new IOException("Era rules belong to Traditional EQEmu");
                                 if(clientRuntime.alive()||clientRuntime.busy)throw new IOException("Stop the client before switching era rules");
                                 JSONObject response=runtime.request(operation,args);
                                 if(!response.getBoolean("ok"))throw new IOException(response.optString("error"));
@@ -474,15 +488,16 @@ public final class MainActivity extends Activity {
         if(pickerId!=null){reply(id,null,new IOException("Finish the open file picker first"));return;}
         if(SafLonImport.busy()){reply(id,null,new IOException("Finish or cancel the Legends of Norrath input transfer first"));return;}
         boolean lonFolder=kind.equals("lon-data-folder"),lonZip=kind.equals("lon-data-zip");
-        if((lonFolder||lonZip)&&!"custom".equals(profile)){reply(id,null,new IOException("Legends of Norrath data belongs to the Triptych Custom profile"));return;}
+        if((lonFolder||lonZip)&&!"custom".equals(runtime.profiles.family(profile))){reply(id,null,new IOException("Legends of Norrath data belongs to the Triptych Custom profile"));return;}
         try{pickerLease=runtime.profiles.enter(profile);}catch(Exception e){reply(id,null,e);return;}
         pickerId=id;pickerKind=kind;pickerLauncher=launcher;
         pickerGuided=guided&&("client".equals(kind)||"database".equals(kind));
-        boolean allExport=kind.equals("session-export-all");
-        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(allExport?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":"*/*");
+        boolean allExport=kind.equals("session-export-all"),templateSave=kind.equals("template-save");
+        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(allExport||templateSave?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":templateSave?"application/json":"*/*");
+        if(templateSave)intent.putExtra(Intent.EXTRA_TITLE,"trasc-world.json");
         if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Profiles-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())+".zip");
-        try{startActivityForResult(intent,allExport?EXPORT:IMPORT);}catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
+        try{startActivityForResult(intent,allExport||templateSave?EXPORT:IMPORT);}catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
     }
     private File exportFile(String path)throws IOException {
         File file=TarExtractor.path(runtime.work,path);
@@ -509,9 +524,27 @@ public final class MainActivity extends Activity {
         if(id==null){if(transferLease!=null)transferLease.close();return;}
         if(code!=RESULT_OK||data==null||data.getData()==null){if(transferLease!=null)transferLease.close();reply(id,new JSONObjectSafeCancelled().value,null);return;}
         if(transferLease==null){reply(id,null,new IOException("Reopen the file picker in the selected profile"));return;}
-        Uri uri=data.getData();service();
+        Uri uri=data.getData();
+        if("template-open".equals(kind)||"template-save".equals(kind)){
+            boolean accepted=submit(()->{
+                try {
+                    if("template-save".equals(kind)){
+                        try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){WorldTemplate.write(out,launcher);}
+                        reply(id,new JSONObject().put("saved",true),null);
+                    } else {
+                        try(InputStream in=getContentResolver().openInputStream(uri)){
+                            reply(id,new JSONObject().put("template",WorldTemplate.read(in)),null);
+                        }
+                    }
+                } catch(Exception e){reply(id,null,e);}
+                finally{transferLease.close();}
+            });
+            if(!accepted){transferLease.close();reply(id,null,new IOException("Reopen the world template in the launcher"));}
+            return;
+        }
+        service();
         if("lon-data-folder".equals(kind)||"lon-data-zip".equals(kind)) {
-            try{SafLonImport.begin(runtime.profiles.current());}
+            try{SafLonImport.begin(runtime.profiles.current(),runtime.profiles.activeFamily());}
             catch(Exception e){transferLease.close();reply(id,null,e);return;}
             boolean accepted=submit(()->{
                 try{reply(id,SafLonImport.stage(runtime,clientRuntime,getContentResolver(),uri,"lon-data-folder".equals(kind)),null);}
@@ -583,8 +616,7 @@ public final class MainActivity extends Activity {
                         SessionArchive.RestorePlan approved=reviewRestore(temp,false);
                         if(approved==null){reply(id,new JSONObjectSafeCancelled().value,null);return;}
                         JSONObject result=runtime.restoreSession(temp,approved);
-                        runOnUiThread(()->controller.reload());
-                        reply(id,result,null);
+                        runOnUiThread(()->{if(!isDestroyed()){controller.close();controller=createController();}reply(id,result,null);});
                     } finally {temp.delete();}
                 }else if("client-directx".equals(kind)){
                     try{reply(id,clientRuntime.installDirectX(temp),null);}finally{temp.delete();}
@@ -597,7 +629,7 @@ public final class MainActivity extends Activity {
                     JSONObject result=new JSONObject().put("file",unique).put("path","incoming/"+unique).put("name",name).put("size",temp.length());
                     if(guided){
                         runtime.status="Checking "+name+"…";
-                        long bytes=SetupInputPreview.inspect(temp,name,kind,runtime.profiles.current());
+                        long bytes=SetupInputPreview.inspect(temp,name,kind,runtime.profiles.activeFamily(),runtime.profiles.clientKind(runtime.profiles.current()));
                         if("client".equals(kind))result.put("client_bytes",bytes);
                     }
                     runtime.status="File imported: "+name;reply(id,result,null);

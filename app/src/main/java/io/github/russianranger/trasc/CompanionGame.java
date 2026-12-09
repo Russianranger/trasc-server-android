@@ -13,10 +13,15 @@ import java.util.function.Consumer;
 /** Read-only frame access. No additional RFB connection, stream, or framebuffer scaling. */
 abstract class CompanionGame extends CompanionControl {
     final String profile;
+    final String family;
     private final Handler main = new Handler(Looper.getMainLooper());
 
     CompanionGame(String profile, DisplayInput input) {
+        this(profile,profile,input);
+    }
+    CompanionGame(String profile,String family,DisplayInput input) {
         super(input);
+        this.family=family;
         this.profile = profile;
     }
     @Override void after(int milliseconds, Runnable callback) { main.postDelayed(callback, milliseconds); }

@@ -18,6 +18,7 @@ final class CompanionClassView extends FrameLayout {
     private final CompanionOptions options;
     private final CompanionChrome skin;
     private final String profile;
+    private final boolean custom;
     private final LinearLayout card;
     private final TextView hero, subtitle, choose;
     private final CompanionEmblem emblem;
@@ -29,6 +30,7 @@ final class CompanionClassView extends FrameLayout {
         super(context);
         this.options = options;
         this.profile = game.profile;
+        custom = "custom".equals(game.family);
         this.skin = skin;
         card = column();
         addView(card, new LayoutParams(-1, -1));
@@ -69,7 +71,7 @@ final class CompanionClassView extends FrameLayout {
         if (!name.equals(character)) {
             closePicker();
             character = name;
-            preference = "custom".equals(profile) && !name.isEmpty() ?
+            preference = custom && !name.isEmpty() ?
                     "classIcon." + name.toLowerCase(Locale.ROOT) : null;
             String saved = preference == null ? "" : options.read(preference, "");
             override = saved.matches("[1-9]|1[0-6]") ? Integer.parseInt(saved) : 0;

@@ -44,7 +44,9 @@ final class ClientRuntime {
         status="Client stopped. Install or start this profile’s client runtime.";
     }
     boolean installed(){return new File(root,"etc/trasc-client-runtime.json").isFile();}
-    private boolean takp(){return "takp".equals(server.profiles.current());}
+    private boolean takp(){return "takp".equals(server.profiles.activeFamily());}
+    private String clientKind(){return server.profiles.clientKind(server.profiles.current());}
+    private boolean alternateClient(){return "hailstone".equals(clientKind())||"tob".equals(clientKind());}
     private File cacheFile(String name)throws IOException {
         File directory=new File(context.getCacheDir(),server.profiles.current()+"-client");
         if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Could not prepare client download directory");
@@ -65,7 +67,7 @@ final class ClientRuntime {
         File options=new File(server.work,"client/launch-options.json");
         if(options.isFile())try{result.put("launch_options",json(options));}catch(Exception ignored){}
         result.put("directx_installed",takp()?DirectXInstaller.installedTakp(directx):DirectXInstaller.installed(directx));
-        result.put("client_type",takp()?"takp":"rof2");
+        result.put("client_type",clientKind());
         result.put("display_ready",alive()&&displaySocket().exists());
         return result;
     }
@@ -109,12 +111,13 @@ final class ClientRuntime {
             root.getParentFile().mkdirs();TarExtractor.remove(previous);
             if(root.exists()&&!root.renameTo(previous))throw new IOException("Could not preserve the previous client runtime");
             if(!staging.renameTo(root)){if(previous.exists())previous.renameTo(root);throw new IOException("Could not activate the client runtime");}
-            TarExtractor.remove(previous);status="Client runtime installed. Try Wine desktop, then launch "+(takp()?"TAKP":"ROF2")+".";
+            TarExtractor.remove(previous);status=alternateClient()?"Client runtime installed. Check client compatibility in this world.":"Client runtime installed. Try Wine desktop, then launch "+(takp()?"TAKP":"ROF2")+".";
         } finally {TarExtractor.remove(staging);}
     }
     synchronized JSONObject installDirectX(File offline)throws Exception {
         File archive=offline==null?cacheFile("directx_Jun2010_redist.exe"):offline;begin();
         try {
+            if(alternateClient())throw new IOException("This client does not use the legacy DirectX helpers");
             if(alive())throw new IOException("Stop the client before installing DirectX model helpers");
             if(offline==null)server.download(DirectXInstaller.URL,archive,text->status="DirectX helpers: "+text);
             status="Verifying and extracting DirectX model helpers…";
@@ -129,11 +132,15 @@ final class ClientRuntime {
         server.requireRecovered();
         begin();boolean started=false,compilerLease=false,clientLease=false;
         try {
-            Map<String,Object> profileOptions=ClientProfilePolicy.overrides(server.profiles.current(),options.optString("mode","client"));
+            Map<String,Object> profileOptions=ClientProfilePolicy.overrides(server.profiles.activeFamily(),options.optString("mode","client"));
             if(!profileOptions.isEmpty()) {
                 options=new JSONObject(options.toString());
                 for(Map.Entry<String,Object> option:profileOptions.entrySet())options.put(option.getKey(),option.getValue());
             }
+            String kind=clientKind();
+            boolean alternate=alternateClient();
+            if("tob".equals(kind))throw new IOException("The Outer Brood can be inspected. Launch needs a verified ToB login server, world protocol and DirectX 11 runtime.");
+            if(alternate&&!"client".equals(options.optString("mode","client")))throw new IOException("Choose Launch client for Project Hailstone");
             if(alive())throw new IOException("Client is already open. View it or stop it before another launch.");
             recoverCameraAdapter();
             File uiRecovery=new File(server.work,"run/client-ui-import.json");
@@ -142,7 +149,7 @@ final class ClientRuntime {
             if(graphics!=null){graphics.stop();graphics=null;}
             if(audio!=null){audio.close();audio=null;}
             if(!installed())throw new IOException("Install the separate client runtime first");
-            DirectXInstaller.recover(directx);
+            if(!alternate)DirectXInstaller.recover(directx);
             if(server.alive()) {
                 JSONObject response=server.request("state",new JSONObject());
                 if(!response.getBoolean("ok"))throw new IOException(response.optString("error"));
@@ -154,8 +161,8 @@ final class ClientRuntime {
                 }
             }
             RuntimeManager.write(new File(server.work,"run/client-active.json"),new JSONObject().put("pid",android.os.Process.myPid()).toString());clientLease=true;
-            String mode=options.optString("mode","client"),resolution=options.optString("resolution","800x600"),renderer=options.optString("renderer","software");
-            String cpuProfile=options.optString("cpu_profile",server.profiles.current().equals("takp")?"accurate":"balanced");
+            String mode=options.optString("mode","client"),resolution=options.optString("resolution","800x600"),renderer=alternate?"turnip":options.optString("renderer","software");
+            String cpuProfile=options.optString("cpu_profile",takp()?"accurate":"balanced");
             String npcRendering=options.optString("npc_rendering","compatibility");
             String boatMode=options.optString("boat_mode","off");
             if(!Arrays.asList("off","profile").contains(boatMode))throw new IOException("Unsupported boat option");
@@ -188,14 +195,21 @@ final class ClientRuntime {
             }
             File sessionPrefix=mode.equals("compiler")?new File(server.work,"client/compiler-prefix"):prefix;
             if(mode.equals("client")&&takp()&&!DirectXInstaller.installedTakp(directx))throw new IOException("Install DirectX helpers in the Client tab first. TAKP's D3D8 wrapper requires x86 D3DX9_43.");
-            if(mode.equals("client")&&!takp()&&options.optBoolean("native_d3dx",true)&&!DirectXInstaller.installed(directx))throw new IOException("Install DirectX model helpers in the Client tab first, or disable model helpers for a Wine comparison");
-            if(mode.equals("client")&&!new File(client,"trasc-client.json").isFile())throw new IOException("Import your "+(takp()?"complete TAKP":"ROF2")+" client ZIP first");
+            if(mode.equals("client")&&!alternate&&!takp()&&options.optBoolean("native_d3dx",true)&&!DirectXInstaller.installed(directx))throw new IOException("Install DirectX model helpers in the Client tab first, or disable model helpers for a Wine comparison");
+            if(mode.equals("client")&&!new File(client,"trasc-client.json").isFile())throw new IOException("Import your "+(alternate?"Project Hailstone":takp()?"complete TAKP":"ROF2")+" client ZIP first");
             if(mode.equals("client")&&takp()) {
                 JSONObject metadata=json(new File(client,"trasc-client.json"));
                 if(!"takp".equals(metadata.optString("client_type")))throw new IOException("Import a complete TAKP 2.1/2.2 client ZIP into TAKP World");
                 if(!metadata.optBoolean("prepared"))throw new IOException("Prepare the TAKP client for your local login server before launching");
             }
-            String executable=mode.equals("client")?json(new File(client,"trasc-client.json")).getString("executable"):"";
+            JSONObject metadata=mode.equals("client")?json(new File(client,"trasc-client.json")):new JSONObject();
+            if(alternate) {
+                if(!kind.equals(metadata.optString("client_kind")))throw new IOException("Import a Project Hailstone client into this world first");
+                if(!"pe".equals(metadata.optString("format"))||!"x86_64".equals(metadata.optString("architecture")))
+                    throw new IOException("This runtime runs the Windows x64 Hailstone package. The native Linux ARM64 package requires a newer Linux runtime.");
+                if(!metadata.optBoolean("prepared"))throw new IOException("Prepare the Hailstone game assets and local login in the Client tab before launching");
+            }
+            String executable=mode.equals("client")?metadata.getString("executable"):"";
             if(executable.contains("/")||executable.contains("\\"))throw new IOException("Invalid client executable path");
             if(options.optBoolean("repair_prefix",false)) {
                 if(!mode.equals("desktop"))throw new IOException("Repair the Wine prefix in desktop mode first");
@@ -205,8 +219,14 @@ final class ClientRuntime {
             transientPaths.prepare();sessionPrefix.mkdirs();client.mkdirs();
             File presentationLog=new File(server.work,"logs/client-presentation.log");
             LogRetention.rotate(presentationLog);
-            JSONObject request=new JSONObject().put("profile",server.profiles.current()).put("mode",mode).put("resolution",resolution).put("executable",executable).put("native_dinput8",options.optBoolean("native_dinput8",true))
-                .put("diagnostic_logging",options.optBoolean("diagnostic_logging",false)).put("native_d3dx",mode.equals("client")&&options.optBoolean("native_d3dx",true)).put("renderer",renderer).put("cpu_profile",cpuProfile);
+            JSONObject request=new JSONObject().put("profile",server.profiles.activeFamily()).put("instance_id",server.profiles.current()).put("mode",mode).put("resolution",resolution).put("executable",executable).put("native_dinput8",!alternate&&options.optBoolean("native_dinput8",true))
+                .put("diagnostic_logging",options.optBoolean("diagnostic_logging",false)).put("native_d3dx",!alternate&&mode.equals("client")&&options.optBoolean("native_d3dx",true)).put("renderer",renderer).put("cpu_profile",cpuProfile);
+            request.put("client_kind",kind);
+            if(alternate) {
+                File settings=new File(server.work,"settings.json");
+                int port=settings.isFile()?json(settings).optInt("login_port",5999):5999;
+                request.put("asset_dir",metadata.getString("asset_dir")).put("login_port",port);
+            }
             request.put("runtime_mode",runtimeMode).put("storage",new JSONObject().put("kind","app_private_internal")
                 .put("android_directory",client.getCanonicalPath()).put("windows_drive","D:").put("shared_storage",false));
             request.put("transient_storage",new JSONObject().put("profile",server.profiles.current())
@@ -225,10 +245,10 @@ final class ClientRuntime {
             request.put("particle_mode",mode.equals("client")?particleMode:"off");
             request.put("turnip_driver",turnipDriver).put("presentation_mode",presentation).put("display_fps",displayFps);
             File spellJournal=new File(server.work,"backups/client-spell-test/current.json");
-            if(!takp()&&spellJournal.exists())request.put("spell_test",json(spellJournal));
+            if(!alternate&&!takp()&&spellJournal.exists())request.put("spell_test",json(spellJournal));
             RuntimeManager.write(new File(run,"request.json"),request.toString());
             File backend=new File(server.home,"client-backend");backend.mkdirs();
-            for(String name:new String[]{"client_runner.py","client_connection.py","client_spellbook.py","takp_client.py","takp_skeletons.py","managed_content.py","client_mouse.py","traditional_camera.py","trasc-camera-dinput8.dll","traditional-camera-bundle.json","client_presentation.py","log_retention.py","client_display.py","client_xauthority.py","client_metrics.py","client_spells.py","client_vulkan.py","client_audio.py","libasound_module_pcm_trasc.so","audio-bundle.json","graphics_probe.py","runtime_probe.py","wined3d.dll","wined3d-patch.json","wineserver","wineserver-patch.json"})
+            for(String name:new String[]{"client_runner.py","client_identity.py","custom_deployment.py","client_connection.py","client_spellbook.py","takp_client.py","takp_skeletons.py","managed_content.py","client_mouse.py","traditional_camera.py","trasc-camera-dinput8.dll","traditional-camera-bundle.json","client_presentation.py","log_retention.py","client_display.py","client_xauthority.py","client_metrics.py","client_spells.py","client_vulkan.py","client_audio.py","libasound_module_pcm_trasc.so","audio-bundle.json","graphics_probe.py","runtime_probe.py","wined3d.dll","wined3d-patch.json","wineserver","wineserver-patch.json"})
                 try(InputStream in=context.getAssets().open(name)){RuntimeManager.copy(in,new File(backend,name));}
             if(takp()) {
                 try(InputStream in=context.getAssets().open("takp_input_diagnostics.py")){RuntimeManager.copy(in,new File(backend,"takp_input_diagnostics.py"));}
@@ -249,7 +269,7 @@ final class ClientRuntime {
                 if(!new File(backend,"x11-frame-bridge").setExecutable(true,true))throw new IOException("Could not prepare native presentation helper");
             }
             if(renderer.equals("turnip")) {
-                status="Preparing Turnip "+turnipDriver+" and DXVK…";
+                status="Preparing Turnip "+turnipDriver+(alternate?" for Hailstone…":" and DXVK…");
                 for(String name:new String[]{"turnip.so","turnip-26.0.0.so","vulkan-probe","dxvk-d3d9.dll","vulkan-bundle.json"})
                     try(InputStream in=context.getAssets().open(name)){RuntimeManager.copy(in,new File(backend,name));}
                 if(!new File(backend,"vulkan-probe").setExecutable(true,true))throw new IOException("Could not prepare Vulkan preflight executable");
@@ -264,6 +284,13 @@ final class ClientRuntime {
                 "-b",new File(server.work,"logs").getPath()+":/logs","-b",backend.getPath()+":/opt/trasc-client","-b",tmp.getPath()+":/tmp",
                 "-w","/client","/usr/bin/env","-i","HOME=/root","USER=root","PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                 "LANG=C.UTF-8","TMPDIR=/tmp","PYTHONUNBUFFERED=1","/usr/bin/python3",mode.equals("compiler")?"/opt/trasc/client_compile_runner.py":"/opt/trasc-client/client_runner.py"));
+            if(alternate&&metadata.getString("asset_dir").isEmpty()) {
+                File assets=new File(server.work,"client/hailstone-assets");
+                if(!Files.isDirectory(assets.toPath(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Import the Hailstone game assets in the Client tab");
+                File mount=new File(root,"hailstone-assets");
+                if(!mount.isDirectory()&&!mount.mkdir())throw new IOException("Could not prepare the Hailstone assets mount");
+                command.addAll(1,Arrays.asList("-b",assets.getPath()+":/hailstone-assets"));
+            }
             if(mode.equals("compiler"))command.addAll(1,Arrays.asList("-b",server.work.getPath()+":/work","-b",new File(server.home,"backend").getPath()+":/opt/trasc"));
             ProcessBuilder builder=new ProcessBuilder(command);builder.environment().put("PROOT_LOADER",new File(nativeDir,"libproot-loader.so").getPath());
             builder.environment().put("PROOT_TMP_DIR",tmp.getPath());
@@ -341,7 +368,7 @@ final class ClientRuntime {
 
     /** Finish interrupted proxy restoration before imports, backups or profile changes. */
     private void recoverCameraAdapter()throws Exception {
-        if(takp())return;
+        if(takp()||alternateClient())return;
         File journal=new File(client,".trasc-camera-adapter");
         if(!Files.exists(journal.toPath(),LinkOption.NOFOLLOW_LINKS))return;
         if(Files.isSymbolicLink(journal.toPath())||!Files.isDirectory(journal.toPath(),LinkOption.NOFOLLOW_LINKS))

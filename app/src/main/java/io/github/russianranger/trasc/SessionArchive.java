@@ -169,12 +169,12 @@ final class SessionArchive {
     }
     static boolean allProfiles(Properties manifest){return ALL_FORMAT.equals(manifest.getProperty("format"))||StreamSessionArchive.FORMAT.equals(manifest.getProperty("format"));}
     static List<String> presentProfiles(Properties manifest)throws IOException {
-        archiveProfiles(manifest);List<String> result=new ArrayList<>();
-        for(String id:WORLDS){String value=manifest.getProperty(id+".present");if(!Arrays.asList("true","false").contains(value))throw new IOException("Invalid world presence metadata");if(value.equals("true"))result.add(id);}return result;
+        List<String> result=new ArrayList<>();
+        for(String id:archiveProfiles(manifest)){String value=manifest.getProperty(id+".present");if(!Arrays.asList("true","false").contains(value))throw new IOException("Invalid world presence metadata");if(value.equals("true"))result.add(id);}return result;
     }
     static List<String> includedComponents(Properties manifest)throws IOException {
         presentProfiles(manifest);List<String> result=new ArrayList<>();
-        for(String id:WORLDS){if("true".equals(manifest.getProperty(id+".runtime")))result.add(id+"/rootfs");if("true".equals(manifest.getProperty(id+".work")))result.add(id+"/work");}return result;
+        for(String id:archiveProfiles(manifest)){if("true".equals(manifest.getProperty(id+".runtime")))result.add(id+"/rootfs");if("true".equals(manifest.getProperty(id+".work")))result.add(id+"/work");}return result;
     }
     static boolean hasData(List<Source> sources)throws IOException {
         for(Source source:sources)if(Files.exists(source.path,LinkOption.NOFOLLOW_LINKS)) {
@@ -189,16 +189,43 @@ final class SessionArchive {
             });if(found[0])return true;
         }return false;
     }
+    private static final String DEFINITION_PREFIX="profile_registry.";
+    static void addDefinitions(Properties manifest,Properties definitions,List<String> ids)throws IOException {
+        WorldProfiles.validateDefinitions(definitions);
+        for(String key:definitions.stringPropertyNames())
+            if(ids.contains(key.substring(0,key.indexOf('.'))))
+                manifest.setProperty(DEFINITION_PREFIX+key,definitions.getProperty(key));
+    }
+    static Properties archiveDefinitions(Properties manifest)throws IOException {
+        Properties result=new Properties();
+        for(String key:manifest.stringPropertyNames())if(key.startsWith(DEFINITION_PREFIX))
+            result.setProperty(key.substring(DEFINITION_PREFIX.length()),manifest.getProperty(key));
+        WorldProfiles.validateDefinitions(result);
+        return result;
+    }
     static List<String> archiveProfiles(Properties manifest)throws IOException {
-        if(!allProfiles(manifest))return Collections.singletonList(WorldProfiles.valid(manifest.getProperty("profile","custom")));
-        if(!"custom,traditional,takp".equals(manifest.getProperty("profiles")))throw new IOException("Invalid all-world inventory");
-        WorldProfiles.valid(manifest.getProperty("selected_profile"));return WORLDS;
+        Properties defs=archiveDefinitions(manifest);
+        List<String> ids=new ArrayList<>();
+        if(allProfiles(manifest)){
+            ids.addAll(WORLDS);
+            for(String id:WorldProfiles.OPTIONAL_IDS)if(defs.containsKey(id+".uuid"))ids.add(id);
+            if(!String.join(",",ids).equals(manifest.getProperty("profiles"))||!ids.contains(manifest.getProperty("selected_profile")))
+                throw new IOException("Invalid all-world profile list or selection");
+        }else{
+            String id=WorldProfiles.valid(manifest.getProperty("profile","custom"));ids.add(id);
+            for(String slot:WorldProfiles.OPTIONAL_IDS)
+                if(slot.equals(id)!=defs.containsKey(slot+".uuid"))throw new IOException("Single profile definition does not match the archive");
+        }
+        return ids;
     }
     /** Read-only inventory for explicit confirmation. Extraction still validates every file.
      * Keep this separate from the archive itself, which a document provider may change. */
     static final class RestorePlan {
         final boolean all;
         final String selected;
+        final List<String> worlds;
+        final Properties definitions;
+        final boolean writesDefinitions;
         final long bytes;
         final Map<String,String> effects=new LinkedHashMap<>();
         final Properties reviewed=new Properties();
@@ -211,12 +238,32 @@ final class SessionArchive {
             try{bytes=Long.parseLong(manifest.getProperty("uncompressed_bytes"));}
             catch(NumberFormatException error){throw new IOException("Missing or invalid backup size.",error);}
             if(bytes<0||bytes>MAX_BYTES)throw new IOException("Backup size exceeds the supported limit.");
-            selected=all?WorldProfiles.valid(manifest.getProperty("selected_profile")):archiveProfiles(manifest).get(0);
-            if(!all&&!selected.equals(profiles.current()))
-                throw new IOException("This ZIP belongs to "+label(selected)+". Switch to that profile and choose the ZIP again.");
+            List<String> archived=archiveProfiles(manifest);
+            selected=all?manifest.getProperty("selected_profile"):archived.get(0);
+            Properties local=profiles.definitions(),incoming=archiveDefinitions(manifest);
+            definitions=new Properties();definitions.putAll(local);
+            writesDefinitions=!incoming.isEmpty();
+            for(String id:WorldProfiles.OPTIONAL_IDS){
+                String uuid=incoming.getProperty(id+".uuid");
+                if(uuid==null)continue;
+                if(local.containsKey(id+".uuid")){
+                    if(!uuid.equals(local.getProperty(id+".uuid"))||!incoming.getProperty(id+".family").equals(local.getProperty(id+".family"))
+                            ||!incoming.getProperty(id+".client").equals(local.getProperty(id+".client")))
+                        throw new IOException("The backup’s "+incoming.getProperty(id+".name")+" and local "+local.getProperty(id+".name")+" use the same slot for different worlds. Restore on a device where this slot is free.");
+                }else if(hasLocalData(profiles.home(id))){
+                    throw new IOException("The destination for "+incoming.getProperty(id+".name")+" already contains unregistered files.");
+                }
+                // Replace the entire matching descriptor, including any optional source settings.
+                for(String key:local.stringPropertyNames())if(key.startsWith(id+"."))definitions.remove(key);
+            }
+            definitions.putAll(incoming);WorldProfiles.validateDefinitions(definitions);
+            worlds=new ArrayList<>(WORLDS);
+            for(String id:WorldProfiles.OPTIONAL_IDS)if(definitions.containsKey(id+".uuid"))worlds.add(id);
+            if(!all&&!selected.equals(profiles.current())&&(WORLDS.contains(selected)||local.containsKey(selected+".uuid")))
+                throw new IOException("This ZIP belongs to "+name(selected)+". Switch to that profile and choose the ZIP again.");
             List<String> parts=all?includedComponents(manifest):Arrays.asList(selected+"/rootfs",selected+"/work");
-            for(String id:WORLDS){
-                if(all){
+            for(String id:worlds){
+                if(all&&archived.contains(id)){
                     for(String flag:new String[]{"work","runtime","settings"})
                         if(!Arrays.asList("true","false").contains(manifest.getProperty(id+"."+flag)))throw new IOException("Invalid backup inventory.");
                     if(Boolean.parseBoolean(manifest.getProperty(id+".present"))!=(parts.contains(id+"/rootfs")||parts.contains(id+"/work")))
@@ -229,6 +276,8 @@ final class SessionArchive {
             }
         }
         static String label(String id){return "custom".equals(id)?"Triptych (TRASC Custom)":WorldProfiles.label(id);}
+        String name(String id){return definitions.getProperty(id+".name",label(id));}
+        String family(String id){return definitions.getProperty(id+".family",id);}
         boolean replaces(){return effects.containsValue("replace");}
         String describe(String id){
             String data=effects.get(id+"/work"),runtime=effects.get(id+"/rootfs");
@@ -238,7 +287,8 @@ final class SessionArchive {
                 +(runtime.equals("replace")?", replace runtime":runtime.equals("add")?", add runtime":", keep runtime");
         }
         void validate(Properties manifest,WorldProfiles profiles)throws IOException {
-            if(!reviewed.equals(manifest)||!effects.equals(new RestorePlan(manifest,profiles).effects))
+            RestorePlan now=new RestorePlan(manifest,profiles);
+            if(!reviewed.equals(manifest)||!effects.equals(now.effects)||!definitions.equals(now.definitions))
                 throw new IOException("The backup or local profiles changed after review. Choose the ZIP again to review changes.");
         }
     }
@@ -293,9 +343,11 @@ final class SessionArchive {
     static void createAllLegacy(File base,File archive,String version,String selected,File preferences,Progress progress)throws IOException {createAllLegacy(base,archive,version,selected,preferences,progress,null);}
     static void createAllLegacy(File base,File spool,String version,String selected,File preferences,Progress progress,OutputStream external)throws IOException {
         File archive=spool;
-        WorldProfiles.valid(selected);WorldProfiles profiles=new WorldProfiles(base);List<Source> list=new ArrayList<>();
-        Properties manifest=new Properties();manifest.setProperty("format",ALL_FORMAT);manifest.setProperty("profiles","custom,traditional,takp");manifest.setProperty("selected_profile",selected);
-        for(String id:WORLDS) {
+        WorldProfiles.valid(selected);WorldProfiles profiles=new WorldProfiles(base);profiles.reload();List<Source> list=new ArrayList<>();
+        Properties manifest=new Properties();manifest.setProperty("format",ALL_FORMAT);List<String> ids=profiles.ids();
+        manifest.setProperty("profiles",String.join(",",ids));manifest.setProperty("selected_profile",selected);
+        addDefinitions(manifest,profiles.definitions(),ids);archiveProfiles(manifest);
+        for(String id:ids) {
             File home=profiles.home(id),root=new File(home,"rootfs"),work=new File(home,"work");
             List<Source> worldSources=sources(root,work,"worlds/"+id+"/"),workSources=new ArrayList<>(worldSources.subList(1,worldSources.size()));
             boolean runtimePresent=Files.exists(root.toPath(),LinkOption.NOFOLLOW_LINKS),workPresent=hasData(workSources),present=runtimePresent||workPresent;
@@ -308,9 +360,13 @@ final class SessionArchive {
         createSources(list,archive,version,manifest,progress,external);
     }
     static void create(File rootfs,File work,File archive,String version,String profile,Progress progress)throws IOException {
+        create(rootfs,work,archive,version,profile,new Properties(),progress);
+    }
+    static void create(File rootfs,File work,File archive,String version,String profile,Properties definitions,Progress progress)throws IOException {
         WorldProfiles.valid(profile);
         if(!Files.isRegularFile(rootfs.toPath().resolve("etc/trasc-runtime.json"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Install the runtime before creating a Single Profile Backup");
         Properties manifest=new Properties();manifest.setProperty("format","trasc-session-1");manifest.setProperty("profile",profile);
+        addDefinitions(manifest,definitions,Collections.singletonList(profile));archiveProfiles(manifest);
         createSources(sources(rootfs,work,""),archive,version,manifest,progress);
     }
     static void createSources(List<Source> sources,File archive,String version,Properties manifest,Progress progress)throws IOException {createSources(sources,archive,version,manifest,progress,null);}
@@ -420,9 +476,9 @@ final class SessionArchive {
             if(manifestEntry==null||manifestEntry.getSize()>16384||indexEntry==null||indexEntry.getSize()>64L*1024*1024)throw new IOException("This ZIP is not a supported TRASC profile backup");
             Properties manifest=new Properties();try(InputStream in=bounded(zip.getInputStream(manifestEntry),16384)){manifest.load(in);}
             if((!"trasc-session-1".equals(manifest.getProperty("format"))&&!allProfiles(manifest))||!"arm64".equals(manifest.getProperty("architecture"))||!"clean_shutdown".equals(manifest.getProperty("database_state")))throw new IOException("Unsupported session format, architecture or database state");
-            archiveProfiles(manifest);
+            List<String> ids=archiveProfiles(manifest);
             if(allProfiles(manifest))presentProfiles(manifest);
-            if(allProfiles(manifest))for(String id:WORLDS)for(String key:new String[]{"runtime","work","settings"})
+            if(allProfiles(manifest))for(String id:ids)for(String key:new String[]{"runtime","work","settings"})
                 if(!Arrays.asList("true","false").contains(manifest.getProperty(id+"."+key)))throw new IOException("Invalid world presence metadata");
             Map<String,Entry> entries=new LinkedHashMap<>();long total=0;
             try(BufferedReader reader=new BufferedReader(new InputStreamReader(bounded(zip.getInputStream(indexEntry),64L*1024*1024),StandardCharsets.UTF_8))) {
@@ -434,8 +490,10 @@ final class SessionArchive {
                     try{e.mode=Integer.parseInt(cols[1]);e.size=Long.parseLong(cols[2]);}catch(NumberFormatException ex){throw new IOException("Invalid session metadata",ex);}
                     if(!Arrays.asList("F","D","L").contains(e.type)||e.mode<0||e.mode>0777||e.size<0||e.size>MAX_BYTES)throw new IOException("Invalid session file type, mode or size");
                     if(allProfiles(manifest)?(!e.name.startsWith("worlds/")&&!e.name.equals("global/preferences.properties")):e.name.startsWith("worlds/")||e.name.startsWith("global/"))throw new IOException("Session component belongs to the wrong format");
-                    confined(stage,e.name);Path target=destination(stage,e.name);
-                    if((e.name.equals("runtime")||e.name.matches("worlds/(custom|traditional|takp)/runtime"))&&!e.type.equals("D"))throw new IOException("Runtime root must be a directory");
+                    confined(stage,e.name);destination(stage,e.name);
+                    if(e.name.startsWith("worlds/")&&!ids.contains(e.name.substring(7,e.name.indexOf('/',7))))
+                        throw new IOException("Session contains an undeclared world");
+                    if((e.name.equals("runtime")||StreamSessionArchive.RUNTIME_ROOTS.contains(e.name))&&!e.type.equals("D"))throw new IOException("Runtime root must be a directory");
                     if(entries.put(e.name,e)!=null)throw new IOException("Duplicate session path: "+e.name);
                     e.type=e.type.equals("F")?"F":e.type.equals("D")?"D":"L";if(e.link.isEmpty())e.link="";
                     if(e.type.equals("F")) {
@@ -447,7 +505,7 @@ final class SessionArchive {
                     if(e.type.equals("L")&&(e.link.isEmpty()||e.link.indexOf('\0')>=0))throw new IOException("Invalid session symlink");
                 }
             }
-            if(allProfiles(manifest))for(String id:WORLDS) {
+            if(allProfiles(manifest))for(String id:ids) {
                 boolean any=false,workAny=false;for(String name:entries.keySet())if(name.startsWith("worlds/"+id+"/")){any=true;if(!name.equals("worlds/"+id+"/runtime")&&!name.startsWith("worlds/"+id+"/runtime/"))workAny=true;}
                 if(Boolean.parseBoolean(manifest.getProperty(id+".work"))!=workAny)throw new IOException("Work presence does not match its inventory: "+id);
                 if(Boolean.parseBoolean(manifest.getProperty(id+".present"))!=any)throw new IOException("World presence does not match its inventory: "+id);
@@ -495,7 +553,7 @@ final class SessionArchive {
             directories.sort((a,b)->Integer.compare(b.name.length(),a.name.length()));
             for(Entry e:directories)chmod(destination(stage,e.name),e.mode);
             if(allProfiles(manifest)) {
-                for(String id:WORLDS) {
+                for(String id:ids) {
                     Path world=stage.resolve("worlds/"+id);Files.createDirectories(world.resolve("rootfs"));Files.createDirectories(world.resolve("work"));
                     if(Boolean.parseBoolean(manifest.getProperty(id+".settings"))&&!Files.isRegularFile(world.resolve("work/settings.json"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Incomplete world settings: "+id);
                     for(String dir:new String[]{"run","incoming","exports"})Files.createDirectories(world.resolve("work/"+dir));

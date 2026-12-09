@@ -5,7 +5,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.util.*;
 
-/** One crash-recoverable activation for three worlds and device settings. */
+/** One crash-recoverable activation for registered worlds and device settings. */
 final class AllProfileSwap {
     static final String JOURNAL="all-session-swap.properties";
     interface Hook {void moved(int index)throws IOException;}
@@ -26,13 +26,18 @@ final class AllProfileSwap {
         List<String> list=new ArrayList<>();for(String id:SessionArchive.WORLDS)for(String part:new String[]{"rootfs","work"})list.add(id+"/"+part);return list;
     }
     static List<String> components(){List<String> list=worldComponents();list.add("global/preferences.properties");list.add("global/world-profile.properties");return list;}
-    static List<String> components(String included)throws IOException {
+    static List<String> components(String included,boolean preferences,boolean registry)throws IOException {
+        List<String> allowed=worldComponents();
+        for(String id:WorldProfiles.OPTIONAL_IDS){allowed.add(id+"/rootfs");allowed.add(id+"/work");}
         List<String> list=new ArrayList<>();int previous=-1;
-        if(!included.isEmpty())for(String component:included.split(",",-1)){int index=worldComponents().indexOf(component);if(index<0||index<=previous)throw new IOException("Invalid all-world recovery component inventory");previous=index;list.add(component);}
-        list.add("global/preferences.properties");list.add("global/world-profile.properties");return list;
+        if(!included.isEmpty())for(String component:included.split(",",-1)){int index=allowed.indexOf(component);if(index<0||index<=previous)throw new IOException("Invalid all-world recovery component inventory");previous=index;list.add(component);}
+        if(preferences)list.add("global/preferences.properties");
+        if(registry)list.add("global/"+WorldProfiles.REGISTRY_FILE);
+        list.add("global/world-profile.properties");return list;
     }
     static File live(File base,String component)throws IOException {
         if(component.equals("global/preferences.properties"))return new File(base,"session-preferences.properties");
+        if(component.equals("global/"+WorldProfiles.REGISTRY_FILE))return new File(base,WorldProfiles.REGISTRY_FILE);
         if(component.equals("global/world-profile.properties"))return new File(base,"world-profile.properties");
         String[] parts=component.split("/");if(parts.length!=2||!Arrays.asList("rootfs","work").contains(parts[1]))throw new IOException("Invalid session component");
         return new File(new WorldProfiles(base).home(WorldProfiles.valid(parts[0])),parts[1]);
@@ -47,9 +52,12 @@ final class AllProfileSwap {
         File journal=new File(base,JOURNAL);if(!journal.isFile())return;
         if(journal.length()>16384)throw new IOException("Invalid all-world recovery journal");
         Properties p=new Properties();try(InputStream in=new FileInputStream(journal)){p.load(in);}
-        if(!"2".equals(p.getProperty("format"))||!Arrays.asList("activating","committed").contains(p.getProperty("phase")))throw new IOException("Unsupported all-world recovery journal");
+        if(!Arrays.asList("2","3").contains(p.getProperty("format"))||!Arrays.asList("activating","committed").contains(p.getProperty("phase")))throw new IOException("Unsupported all-world recovery journal");
         if(p.getProperty("components")==null||!p.getProperty("recovery","").matches("[0-9a-f-]{36}"))throw new IOException("Invalid recovery destination");
-        List<String> components=components(p.getProperty("components"));
+        boolean extended="3".equals(p.getProperty("format"));
+        if(extended)for(String flag:new String[]{"preferences","registry"})
+            if(!Arrays.asList("true","false").contains(p.getProperty(flag)))throw new IOException("Invalid recovery profile metadata");
+        List<String> components=components(p.getProperty("components"),!extended||Boolean.parseBoolean(p.getProperty("preferences")),extended&&Boolean.parseBoolean(p.getProperty("registry")));
         for(int i=0;i<components.size();i++)if(!Arrays.asList("true","false").contains(p.getProperty("had."+i)))throw new IOException("Invalid all-world recovery inventory");
         if(p.getProperty("phase").equals("committed")) {
             File retainedRoot=new File(base,"all-session-recovery");if(Files.isSymbolicLink(retainedRoot.toPath()))throw new IOException("Recovery copy folder cannot be a symbolic link");
@@ -73,13 +81,22 @@ final class AllProfileSwap {
     static String activate(File base,File staging,String selected,boolean replace,Hook hook)throws IOException {return activate(base,staging,selected,replace,worldComponents(),hook);}
     static String activate(File base,File staging,String selected,boolean replace,List<String> included)throws IOException {return activate(base,staging,selected,replace,included,i->{});}
     static String activate(File base,File staging,String selected,boolean replace,List<String> included,Hook hook)throws IOException {
-        WorldProfiles.valid(selected);recover(base);List<String> parts=components(String.join(",",included));SessionArchive.syncDirectories(staging,s->{});
+        return activate(base,staging,selected,replace,included,true,null,hook);
+    }
+    static String activate(File base,File staging,String selected,boolean replace,List<String> included,boolean preferences,Properties definitions,Hook hook)throws IOException {
+        WorldProfiles.valid(selected);recover(base);
+        List<String> parts=components(String.join(",",included),preferences,definitions!=null);
         File rollback=new File(base,"all-session-rollback");if(exists(rollback))throw new IOException("Previous recovery files require review before restoring");
         File global=new File(staging,"global");Files.createDirectories(global.toPath());
         Properties selection=new Properties();selection.setProperty("active",selected);
         try(FileOutputStream out=new FileOutputStream(new File(global,"world-profile.properties"))){selection.store(out,"Selected restored world");out.getFD().sync();}
-        if(!new File(global,"preferences.properties").isFile())throw new IOException("All Profile Backup is missing device settings");
-        Properties journal=new Properties();journal.setProperty("format","2");journal.setProperty("phase","activating");journal.setProperty("components",String.join(",",included));String recovery=UUID.randomUUID().toString();journal.setProperty("recovery",recovery);
+        if(definitions!=null) {
+            WorldProfiles.validateDefinitions(definitions);
+            try(FileOutputStream out=new FileOutputStream(new File(global,WorldProfiles.REGISTRY_FILE))){definitions.store(out,"TRASC named world profiles");out.getFD().sync();}
+        }
+        SessionArchive.syncDirectories(staging,s->{});
+        if(preferences&&!new File(global,"preferences.properties").isFile())throw new IOException("All Profile Backup is missing device settings");
+        Properties journal=new Properties();journal.setProperty("format","3");journal.setProperty("registry",String.valueOf(definitions!=null));journal.setProperty("preferences",String.valueOf(preferences));journal.setProperty("phase","activating");journal.setProperty("components",String.join(",",included));String recovery=UUID.randomUUID().toString();journal.setProperty("recovery",recovery);
         for(int i=0;i<parts.size();i++) {
             String part=parts.get(i);File current=live(base,part),next=new File(staging,part.startsWith("global/")?part:"worlds/"+part);
             if(Files.isSymbolicLink(current.toPath())||Files.isSymbolicLink(next.toPath()))throw new IOException("A restored world component cannot be a symbolic link");

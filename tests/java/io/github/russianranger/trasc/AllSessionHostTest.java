@@ -127,6 +127,83 @@ public final class AllSessionHostTest {
         single.setProperty("profile","traditional");
         check(new SessionArchive.RestorePlan(single,existing).selected.equals("traditional"),"Named backup matches its active world");
     }
+    static void namedProfiles(Path tmp)throws Exception {
+        Path original=tmp.resolve("named-source"),destination=tmp.resolve("named-destination");
+        Files.createDirectories(original);Files.createDirectories(destination);
+        WorldProfiles source=new WorldProfiles(original.toFile());
+        String id=source.create("Frost Keep","traditional","hailstone","https://github.com/example/server","stable");
+        String second=source.create("Ash Keep","custom","tob","","");
+        File home=source.home(id);
+        write(home.toPath(),"rootfs/etc/trasc-runtime.json","marker");
+        write(home.toPath(),"work/settings.json","settings");
+        write(home.toPath(),"work/database/characters","frost characters");
+        File prefs=tmp.resolve("named-prefs").toFile();
+        Files.writeString(prefs.toPath(),"client_controls=[]");
+        File archive=tmp.resolve("named-all.zip").toFile();
+        SessionArchive.createAll(original.toFile(),archive,"test",id,prefs,s->{});
+        Properties manifest=SessionArchive.readManifest(archive);
+        WorldProfiles fresh=new WorldProfiles(destination.toFile());
+        SessionArchive.RestorePlan full=new SessionArchive.RestorePlan(manifest,fresh);
+        check(full.worlds.size()==5&&"Frost Keep".equals(full.name(id))&&"Ash Keep".equals(full.name(second)),"All names survive, including an unused slot");
+        check(SessionArchive.archiveDefinitions(manifest).equals(source.definitions()),"Server source and client selection travel with the named profiles");
+        File stage=tmp.resolve("named-all-stage").toFile();
+        SessionArchive.restore(archive,stage,s->{});
+        List<String> parts=SessionArchive.includedComponents(manifest);
+        check(parts.equals(Arrays.asList(id+"/rootfs",id+"/work")),"Only populated worlds supply tree replacements");
+        try {
+            AllProfileSwap.activate(destination.toFile(),stage,id,false,parts,true,full.definitions,i->{if(i==parts.size()+1)throw new AssertionError("interrupted");});
+            throw new AssertionError("Expected simulated crash");
+        }catch(AssertionError e){if(!"interrupted".equals(e.getMessage()))throw e;}
+        AllProfileSwap.recover(destination.toFile());fresh.reload();
+        check(fresh.ids().size()==3&&fresh.current().equals("custom")&&!Files.exists(fresh.home(id).toPath().resolve("work")),"Rollback restores data, registry and selection together");
+        SessionArchive.removeTree(stage);SessionArchive.restore(archive,stage,s->{});
+        AllProfileSwap.activate(destination.toFile(),stage,id,false,parts,true,full.definitions,i->{});
+        fresh.reload();check(fresh.current().equals(id)&&fresh.definitions().equals(source.definitions()),"Fresh device gets the active slot and both profiles");
+        check(Files.readString(fresh.home(id).toPath().resolve("work/database/characters")).equals("frost characters"),"Named world data is isolated");
+
+        Path singleDest=tmp.resolve("named-single-destination");Files.createDirectories(singleDest);
+        File single=tmp.resolve("named-single.zip").toFile();
+        SessionArchive.create(new File(home,"rootfs"),new File(home,"work"),single,"test",id,source.definitions(),s->{});
+        Properties header=SessionArchive.readManifest(single);
+        WorldProfiles singleWorlds=new WorldProfiles(singleDest.toFile());
+        SessionArchive.RestorePlan one=new SessionArchive.RestorePlan(header,singleWorlds);
+        check(one.worlds.size()==4&&one.writesDefinitions&&!one.definitions.containsKey(second+".name"),"Single transfer includes only the selected named identity");
+        File singleStage=tmp.resolve("named-single-stage").toFile();
+        SessionArchive.restore(single,new File(singleStage,"worlds/"+id),s->{});
+        write(singleDest,"session-preferences.properties","keep controls");
+        AllProfileSwap.activate(singleDest.toFile(),singleStage,id,false,parts,false,one.definitions,i->{});
+        singleWorlds.reload();
+        check(singleWorlds.current().equals(id)&&singleWorlds.clientKind(id).equals("hailstone"),"Single transfer installs the selected world on a new device");
+        check(Files.readString(singleDest.resolve("session-preferences.properties")).equals("keep controls"),"Single transfer preserves device settings");
+
+        check(one.selected.equals(id)&&one.family(id).equals("traditional"),"Archive addresses the slot while its server marker addresses the server family");
+        check("keep".equals(one.effects.get("custom/work"))&&"keep".equals(one.effects.get("traditional/rootfs"))&&"keep".equals(one.effects.get("takp/work")),
+                "Missing unrelated built-in worlds are untouched by a named single transfer");
+        check(!Files.exists(singleDest.resolve("work"))&&!Files.exists(singleDest.resolve("profiles/traditional"))&&!Files.exists(singleDest.resolve("profiles/takp")),
+                "Named single activation never creates unrelated built-in data trees");
+
+        Path other=tmp.resolve("named-conflicting");Files.createDirectories(other);
+        WorldProfiles conflict=new WorldProfiles(other.toFile());conflict.create("Different world","traditional","hailstone","","");
+        rejected(()->new SessionArchive.RestorePlan(manifest,conflict),"Two devices using the same slot must not overwrite unrelated worlds");
+        rejected(()->new SessionArchive.RestorePlan(header,conflict),"Single restore also checks stable identity");
+        Properties missing=new Properties();missing.putAll(header);missing.remove("profile_registry."+id+".uuid");
+        rejected(()->new SessionArchive.RestorePlan(missing,fresh),"Named transfer needs a complete definition");
+        Path legacyBase=tmp.resolve("old-source");fixture(legacyBase,"old ");
+        File legacy=backup(legacyBase,tmp);
+        SessionArchive.RestorePlan old=new SessionArchive.RestorePlan(SessionArchive.readManifest(legacy),fresh);
+        check("keep".equals(old.effects.get(id+"/work"))&&!old.writesDefinitions,"An old backup keeps additional worlds and their identities");
+        Map<String,String> sourceControls=new HashMap<>(),localControls=new HashMap<>();
+        sourceControls.put("world1.second.class","source-frost");localControls.put("world1.second.class","target-frost");
+        sourceControls.put("world2.second.class","source-ash");localControls.put("world2.second.class","target-ash");
+        sourceControls.put("world3.second.class","unregistered");localControls.put("custom.second.enabled","target-custom");
+        Map<String,String> merged=SessionPreferences.forRestore(sourceControls,localControls,fresh.ids(),manifest);
+        check("source-frost".equals(merged.get("world1.second.class"))&&"target-ash".equals(merged.get("world2.second.class"))&&
+                "target-custom".equals(merged.get("custom.second.enabled"))&&!merged.containsKey("world3.second.class"),
+                "Named controls follow included work and cannot leak into an unregistered future slot");
+        merged=SessionPreferences.forRestore(sourceControls,localControls,fresh.ids(),SessionArchive.readManifest(legacy));
+        check("target-frost".equals(merged.get("world1.second.class"))&&"target-ash".equals(merged.get("world2.second.class")),
+                "Legacy all-profile backups preserve local controls for additional worlds");
+    }
     static void boundedTransport()throws Exception {
         long length=48L*1024*1024;int[] maxRead={0};long[] remaining={length},written={0};
         InputStream in=new InputStream(){public int read(){throw new AssertionError("Byte-by-byte large transport");}public int read(byte[] b,int off,int n){maxRead[0]=Math.max(maxRead[0],n);if(remaining[0]==0)return -1;int count=(int)Math.min(n,remaining[0]);Arrays.fill(b,off,off+count,(byte)7);remaining[0]-=count;return count;}};
@@ -198,7 +275,7 @@ public final class AllSessionHostTest {
     }
     public static void main(String[] args)throws Exception {
         Path tmp=Files.createTempDirectory("trasc-all-session-");
-        try{roundtripAndFailures(tmp);boundedTransport();centralBounds(tmp);partialPreferences();if(args.length>0&&args[0].equals("--zip64"))zip64(tmp);if(args.length>0&&args[0].equals("--entries"))highEntries(tmp);if(args.length>0&&args[0].equals("--metadata"))largeMetadata(tmp);System.out.println("All-world archive, rollback/crash recovery, namespace, cancellation and bounded transport tests passed");}
+        try{roundtripAndFailures(tmp);namedProfiles(tmp);boundedTransport();centralBounds(tmp);partialPreferences();if(args.length>0&&args[0].equals("--zip64"))zip64(tmp);if(args.length>0&&args[0].equals("--entries"))highEntries(tmp);if(args.length>0&&args[0].equals("--metadata"))largeMetadata(tmp);System.out.println("All-world archive, rollback/crash recovery, namespace, cancellation and bounded transport tests passed");}
         finally{SessionArchive.removeTree(tmp.toFile());}
     }
 }

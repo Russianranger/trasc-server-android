@@ -39,7 +39,7 @@ window.createOpcodeReview=function({work,locked,openRuntime,state,inline}){
   report=null;stamp=null;selected.clear();error=message;files.replaceChildren();
  }
  function selectable(row){
-  return profile==='custom'&&report?.can_repair&&report.token&&row.repairable!==false&&['changed','missing'].includes(row.status);
+  return worldFamily(profile)==='custom'&&report?.can_repair&&report.token&&row.repairable!==false&&['changed','missing'].includes(row.status);
  }
  function writeLines(parent,label,value){
   if(!value)return;
@@ -92,7 +92,7 @@ window.createOpcodeReview=function({work,locked,openRuntime,state,inline}){
   scan.disabled=busy||!lastNative?.installed||!profile;
   scan.textContent=lastNative?.installed&&!lastNative.alive?'Open runtime & check':'Check opcodes';
   const writable=!busy&&live()&&stopped();
-  const canRepair=!!report?.files.some(selectable),canRestore=!!(profile==='custom'&&report?.can_restore&&report.restore_token);
+  const canRepair=!!report?.files.some(selectable),canRestore=!!(worldFamily(profile)==='custom'&&report?.can_restore&&report.restore_token);
   for(const box of files.querySelectorAll('input'))box.disabled=!writable;
   apply.hidden=!canRepair;apply.disabled=!writable||!selected.size;
   apply.textContent=selected.size?'Repair selected ('+selected.size+')':'Repair selected';
@@ -101,10 +101,10 @@ window.createOpcodeReview=function({work,locked,openRuntime,state,inline}){
   changes.hidden=!canRepair&&!canRestore;
   backup.textContent=[canRepair||canRestore?!stopped()?'Stop the server and game in Controls before changing files.':'':'',report?.restore_detail].filter(Boolean).join(' ');
   backup.hidden=!backup.textContent;
-  const custom=profile==='custom';
+  const custom=worldFamily(profile)==='custom';
   const matched=report?.source_label?.startsWith('Installed matched release')||report?.files.some(f=>f.source==='logs/matched-release.json');
-  route.dataset.target=custom?(matched?'matched-update-check':'source-git'):profile==='traditional'?'assets-git':'takp-setup';
-  route.textContent=custom?(matched?'Review matched package':'Review server source'):profile==='traditional'?'Review server assets':'Review TAKP world files';
+  route.dataset.target=custom?(matched?'matched-update-check':'source-git'):worldFamily(profile)==='traditional'?'assets-git':'takp-setup';
+  route.textContent=custom?(matched?'Review matched package':'Review server source'):worldFamily(profile)==='traditional'?'Review server assets':'Review TAKP world files';
   route.hidden=!report||report.state==='current'||custom&&canRepair&&!report.files.some(r=>r.status==='unavailable'||r.status!=='matching'&&r.repairable===false);
   route.disabled=busy;
  }

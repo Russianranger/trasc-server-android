@@ -37,6 +37,7 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     app/src/main/java/io/github/russianranger/trasc/WorldProfiles.java \
     app/src/main/java/io/github/russianranger/trasc/ServerRuntimeIdentity.java \
     tests/java/io/github/russianranger/trasc/ServerRuntimeIdentityHostTest.java \
+    tests/java/io/github/russianranger/trasc/NamedWorldProfilesHostTest.java \
     tests/java/io/github/russianranger/trasc/WorldProfilesHostTest.java \
     tests/java/io/github/russianranger/trasc/SessionGateHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/StorageFiles.java \
@@ -92,6 +93,7 @@ if [[ ${TRASC_ARCHIVE_HEAVY_TESTS:-0} == 1 ]]; then
     done
 fi
 java -cp "$classes" io.github.russianranger.trasc.TarExtractorHostTest
+java -cp "$classes" io.github.russianranger.trasc.NamedWorldProfilesHostTest
 java -cp "$classes" io.github.russianranger.trasc.WorldProfilesHostTest
 java -cp "$classes" io.github.russianranger.trasc.SessionGateHostTest
 java -cp "$classes" io.github.russianranger.trasc.ServerRuntimeIdentityHostTest

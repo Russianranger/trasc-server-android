@@ -60,7 +60,7 @@ final class CompanionBagsView extends LinearLayout {
         super(c);
         this.skin=skin;
         this.profile=game.profile;
-        slots=new CompanionMoveSlots(profile);
+        slots=new CompanionMoveSlots(game.family);
         icons=work==null?null:new CompanionIcons(work);
         this.openLive=openLive;
         this.refresh=refresh;
@@ -267,7 +267,7 @@ final class CompanionBagsView extends LinearLayout {
                     who.isEmpty()?"Enter the world to see your inventory.":"Waiting for saved inventory.");
         } else {
             error="";
-            capacity=Math.max(1,Math.min(10,data.optInt("carried_capacity",profile.equals("takp")?8:10)));
+            capacity=Math.max(1,Math.min(10,data.optInt("carried_capacity",slots.carriedCapacity())));
             for(int i=0;i<Math.min(rows.length(),2048);i++) {
                 JSONObject item=rows.optJSONObject(i);
                 if(item==null||slot(item)<0||index(item)<0||item.optInt("id")<=0)continue;

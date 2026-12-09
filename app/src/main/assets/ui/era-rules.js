@@ -2,7 +2,7 @@
 let eraProfile=null,eraGeneration=0,eraReadGeneration=0,eraReading=false,eraNextCheck=0;
 let eraStatus=null,eraReview=null,eraChoice=null,eraMessage='';
 const eraLabels={velious:'Velious',luclin:'Luclin',pop:'Planes of Power',default:'Default'};
-function eraProfileMatches(){return activeProfile==='traditional'&&lastNative?.profile==='traditional'&&lastState?.profile==='traditional'&&(!lastClientNative?.profile||lastClientNative.profile==='traditional');}
+function eraProfileMatches(){return worldFamily()==='traditional'&&lastNative?.profile===activeProfile&&lastState?.profile===activeProfile&&(!lastClientNative?.profile||lastClientNative.profile===activeProfile);}
 function eraHasDraft(){return typeof ruleDraft!=='undefined'&&Object.keys(ruleDraft).length>0;}
 function eraBlockReason(ownAction=false){
  if(!eraProfileMatches())return 'Open the Traditional runtime to check era rules.';
@@ -21,7 +21,7 @@ function resetEraRules(){
 function eraReviewCurrent(){return !!eraReview&&eraReview.profile===activeProfile&&eraReview.era===eraChoice&&!!eraReview.review_token&&eraReview.revision===eraStatus?.revision;}
 function renderEraRules(){
  if(eraProfile!==activeProfile)resetEraRules();
- const traditional=activeProfile==='traditional',blocked=eraBlockReason(),draft=eraHasDraft();
+ const traditional=worldFamily()==='traditional',blocked=eraBlockReason(),draft=eraHasDraft();
  $('era-refresh').disabled=!traditional||!eraProfileMatches()||!lastNative?.alive||!!(busy||sessionAction||eraReading||lastNative.installing||lastNative.session_busy||lastState?.jobs?.some(j=>['queued','running'].includes(j.status)));
  for(const button of $('era-rules-panel').querySelectorAll('[data-era]')){const selected=traditional&&button.dataset.era===eraChoice;button.disabled=!traditional||!!blocked||eraReading;button.setAttribute('aria-pressed',String(selected));button.classList.toggle('secondary',!selected);}
  if(!traditional){$('era-apply').disabled=true;return;}
@@ -47,19 +47,19 @@ async function eraRequest(operation,args,context){
  }
 }
 function acceptEraStatus(status){
- if(status.profile&&status.profile!=='traditional')return false;
+ if(status.profile&&status.profile!==activeProfile)return false;
  if(!status.revision)throw Error('Era status is incomplete. Refresh before choosing an era.');
  if(eraReview&&eraReview.revision!==status.revision)clearEraReview('Database settings changed. Choose the era again to review fresh changes.');
  eraStatus=status;renderEraRules();return true;
 }
 async function refreshEraStatus(){
- if(activeProfile!=='traditional'||!eraProfileMatches()||!lastNative?.alive||lastNative.installing||lastNative.session_busy||eraReading||busy||sessionAction||lastState?.jobs?.some(j=>['queued','running'].includes(j.status)))return;
+ if(worldFamily()!=='traditional'||!eraProfileMatches()||!lastNative?.alive||lastNative.installing||lastNative.session_busy||eraReading||busy||sessionAction||lastState?.jobs?.some(j=>['queued','running'].includes(j.status)))return;
  eraReading=true;eraNextCheck=Date.now()+10000;const read=++eraReadGeneration,context={profile:activeProfile,generation:eraGeneration};renderEraRules();
  try{const status=await eraRequest('era_status',{},context);if(read!==eraReadGeneration||!status||!eraContextCurrent(context))return;acceptEraStatus(status);}
  catch(error){if(read!==eraReadGeneration||!eraContextCurrent(context))return;clearEraReview(error.message);eraStatus=null;}
  finally{if(read===eraReadGeneration){eraReading=false;renderEraRules();}}
 }
-function checkEraStatus(){if(currentTab==='gameplay'&&activeProfile==='traditional'&&Date.now()>=eraNextCheck)refreshEraStatus();}
+function checkEraStatus(){if(currentTab==='gameplay'&&worldFamily()==='traditional'&&Date.now()>=eraNextCheck)refreshEraStatus();}
 function eraValue(value){return value==null?'Not set':typeof value==='object'?JSON.stringify(value):String(value);}
 function eraTableRow(values){const row=document.createElement('tr');for(const value of values){const cell=document.createElement('td');cell.textContent=eraValue(value);row.append(cell);}return row;}
 function eraList(id,values){$(id).replaceChildren(...(values||[]).map(value=>{const item=document.createElement('li');item.textContent=typeof value==='string'?value:value?.rule&&value?.reason?value.rule+': '+value.reason:eraValue(value);return item;}));}

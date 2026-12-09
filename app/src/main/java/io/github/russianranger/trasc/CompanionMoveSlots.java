@@ -22,6 +22,8 @@ final class CompanionMoveSlots {
         stride=mac?10:200;
     }
 
+    int carriedCapacity(){return mac?8:10;}
+
     private int child(int parent,int index){
         return base+(parent-first)*stride+index;
     }

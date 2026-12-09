@@ -48,7 +48,7 @@
  }
  const titles={custom:'Triptych',traditional:'Traditional',takp:'TAKP'};
  let launchStage='',failure=null;
- const worldName=()=>titles[activeProfile]||'this world';
+ const worldName=()=>titles[activeProfile]||worldRecord()?.name||'this world';
  const checks=()=>window.guidedSetupState?.()||{evidence:{rows:[]}};
  const current=(s)=>s&&(!s.profile||s.profile===activeProfile);
  const outstanding=(e)=>e.rows?.find(row=>['attention','input'].includes(row.state))
@@ -76,6 +76,8 @@
   if(!n.installed)return result('setup','Set up '+world,'Select your files or restore a backup to get started.',{mode:'new'});
   if(!g.runtimeReady)return result('setup','Finish game services','Install the missing client runtime or graphics helpers in Setup.',{mode:g.mode==='new'?'new':'existing'});
   if(n.alive&&!s)return result('refresh','Refresh status','The runtime is open. Refresh to check the server before playing.');
+  if(experimentalClient()&&s&&(!s.client_identity?.launch_supported||worldRecord().client==='tob'))
+   return result('inspect','Review client compatibility',s.client_identity?.message||clientHelp[worldRecord().client]);
   if(s?.running&&!canUseServer(s))return result('logs','Review server logs','Some server processes are missing. Check the server logs before launching the game.');
   const problem=outstanding(e);
   if(s?.running&&!g.ready)return result('setup','Review setup','The server is running. Stop it in Controls before verifying this installation.',{mode:'existing'});
@@ -89,9 +91,9 @@
    if(!s.database_imported||!s.maps_ready||!s.client?.imported||!s.binaries_ready)return result('setup','Continue setup','Complete the missing world or game files on the setup page.',{mode:'new'});
    return result('verify','Verify '+world,problem?.detail||'Check the installed files and local database. Verification keeps your saved world in place.');
   }
-  const deployment=activeProfile==='custom'?null:s[activeProfile]?.deployment;
+  const deployment=worldFamily()==='custom'?null:s[worldFamily()]?.deployment;
   if(!s.running&&(!s.database_imported||!s.binaries_ready||!s.maps_ready||!s.client?.imported||
-     (activeProfile!=='custom'&&!deployment?.start_allowed))){
+     (worldFamily()!=='custom'&&!deployment?.start_allowed))){
    return result('setup','Review server setup',deployment?.message||'The installed server is not ready to start. Review the world files and deployment.',{mode:'existing'});
   }
   return result('play',play,s.running?'Your server is running. Open the game using this profile’s client.':'TRASC will start the server, wait for it to finish starting, then open the game.');
@@ -113,6 +115,7 @@
   failure=null;
   // Setup launches use the same progress, retry and log controls as Play.
   if(action.kind==='play'&&currentTab==='setup'){tab('play');window.scrollTo(0,0);}
+  if(action.kind==='inspect'){await go('client-import');return;}
   if(action.kind==='setup'){
    await setup(action.mode);
    if(action.row&&selected===activeProfile)await go(action.row==='opcodes'?'opcode-scan':'setup-fix-'+action.row);
@@ -197,9 +200,9 @@
   }
  }
  function updateTarget(row){
-  const targets={source:'source-update-check',build:profileState()?.source_update?.requires_fresh_build?'source-update-fresh':'source-update-build',deployed:'source-update-deploy',quests:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',plugins:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',lua_modules:activeProfile==='custom'?'quest-scan':activeProfile==='takp'?'takp-setup':'content-git',maps:activeProfile==='takp'?'takp-setup':'maps-git',assets:'opcode-scan',lon:'lon-scan',client_data:'export-client',database:'database'};
+  const targets={source:'source-update-check',build:profileState()?.source_update?.requires_fresh_build?'source-update-fresh':'source-update-build',deployed:'source-update-deploy',quests:worldFamily()==='custom'?'quest-scan':worldFamily()==='takp'?'takp-setup':'content-git',plugins:worldFamily()==='custom'?'quest-scan':worldFamily()==='takp'?'takp-setup':'content-git',lua_modules:worldFamily()==='custom'?'quest-scan':worldFamily()==='takp'?'takp-setup':'content-git',maps:worldFamily()==='takp'?'takp-setup':'maps-git',assets:'opcode-scan',lon:'lon-scan',client_data:'export-client',database:'database'};
   if(row.state==='not_applicable')return null;
-  if(activeProfile==='takp'&&['quests','lua_modules','maps'].includes(row.id))return 'takp-content-'+(row.id==='maps'?'maps':'quests');
+  if(worldFamily()==='takp'&&['quests','lua_modules','maps'].includes(row.id))return 'takp-content-'+(row.id==='maps'?'maps':'quests');
   if(row.id==='build')return targets.build;
   if(row.id==='assets'||row.id==='opcodes')return 'opcode-scan';
   const target=row.action?.target;
@@ -268,7 +271,7 @@
   const verified=g.ready&&a.kind==='play',saved=!!g.historical;
   const header={working:'Please wait',return:'Session open',refresh:'Checking your world',recheck:'Welcome back',verify:'Check your installation',setup:g.resumable?'Pick up where you left off':'Finish setup',logs:'Server needs attention',play:'Ready to play'};
   text('play-title',failure?(a.kind==='return'?'Couldn’t open the display':'Couldn’t start the game'):header[a.kind]);
-  text('play-world',names[activeProfile]||'Selected world');
+  text('play-world',worldRecord()?.name||names[activeProfile]||'Selected world');
   text('play-readiness-summary',a.detail);
   const review=$('play-manage');review.hidden=a.kind==='setup';review.disabled=!!launchStage;
   $('play-problem').hidden=!failure;
@@ -276,7 +279,7 @@
   text('play-log','View '+(failure?.area||'launcher')+' logs');
   const note=$('play-login-note');
   note.hidden=!verified||!!e.device_checks?.world_entry;
-  text('play-login-note',activeProfile==='traditional'?'At first login, enter a zone to confirm client compatibility.':'On your first login, enter a zone to confirm your character loads.');
+  text('play-login-note',worldFamily()==='traditional'?'At first login, enter a zone to confirm client compatibility.':'On your first login, enter a zone to confirm your character loads.');
   const list=$('play-checks'),bars=$('play-bars'),panel=$('play-verification');
   const good=g.verified||0,required=g.required||0;
   const count=required?good+' of '+required+' required checks passed':'No results yet';

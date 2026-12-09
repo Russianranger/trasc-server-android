@@ -36,6 +36,8 @@ public final class SetupInputPreviewHostTest {
                     throw new AssertionError("Wrong unpacked client size");
             }
             reject(staged, "game.zip", "client", "takp", "eqmac.exe");
+            if (SetupInputPreview.inspect(staged, "game.zip", "client", "traditional", "tob") != 768)
+                throw new AssertionError("ToB owned client ZIP rejected by metadata preview");
             reject(staged, "game.zip", "database", "custom", "No SQL");
             zip(staged, "eqgame.exe", "EQMAC.EXE", "eqmain.dll", "eqgfx_dx8.dll", "eqstr_en.txt", "start.s3d");
             reject(staged, "takp.zip", "client", "takp", "spells_en.txt");
@@ -62,6 +64,19 @@ public final class SetupInputPreviewHostTest {
             SetupInputPreview.inspect(staged, "full.sql", "database", "custom");
             SetupInputPreview.inspect(staged, "full.sql.gz", "database", "traditional");
             if (!"SQL fixture".equals(Files.readString(staged.toPath()))) throw new AssertionError("Input modified");
+            zip(staged, "Hailstone/hailstone.exe", "Hailstone/ui/modern/ui.ini", "Hailstone/shaders/scene.spv");
+            if (SetupInputPreview.inspect(staged, "program.zip", "client", "traditional", "hailstone") != 768)
+                throw new AssertionError("Hailstone program ZIP rejected");
+            zip(staged, "owned/eqlsstr_us.txt", "owned/spells_us.txt", "owned/global_chr.s3d");
+            if (SetupInputPreview.inspect(staged, "data.zip", "client", "custom", "hailstone") != 768)
+                throw new AssertionError("Separate game assets ZIP rejected");
+            zip(staged, "Hailstone/hailstone.exe");
+            try {
+                SetupInputPreview.inspect(staged, "bad.zip", "client", "custom", "hailstone");
+                throw new AssertionError("Accepted an incomplete Hailstone program");
+            } catch (IOException expected) {
+                if (!expected.getMessage().contains("shaders")) throw expected;
+            }
         } finally {
             Files.deleteIfExists(staged.toPath());
         }

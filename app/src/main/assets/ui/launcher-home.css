@@ -122,3 +122,18 @@ body[data-profile] #welcome .welcome-options button{display:inline-flex;align-it
  body[data-profile] #welcome .welcome-options button{padding:6px 8px}
  .world-cards{gap:9px}
 }
+
+#world-editor[hidden],#world-source[hidden],#world-message[hidden]{display:none!important}
+#world-editor{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+#world-editor h3{margin:0 0 8px}
+#world-editor .world-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin:12px 0}
+.world-fields label{display:grid;align-content:start;gap:4px}
+.world-fields :is(input,select){min-width:0;width:100%;min-height:48px;box-sizing:border-box}
+#world-slots{display:block;color:var(--muted)}
+#world-source{margin-bottom:12px}
+#world-short,.world-card strong{overflow-wrap:anywhere}
+.world-card[data-family=custom]{--world-art:url('fantasy-landscape.webp')}
+.world-card[data-family=traditional]{--world-art:url('classic-setup.webp')}
+.world-card[data-family=takp]{--world-art:url('fantasy-forest.webp')}
+body[data-game-client] [data-legacy-client],body[data-game-client] #client-desktop{display:none!important}
+#client-identity-build{display:block;overflow-wrap:anywhere}

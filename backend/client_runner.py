@@ -1,7 +1,7 @@
 """App-owned Wine/Box64 supervisor. Runs in its own rootfs, never in the server DB runtime."""
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import secrets
 import re
 import signal
@@ -190,11 +190,80 @@ def pe_machine(path):
         return struct.unpack('<H', raw)[0]
 
 
+def hailstone_assets(request, client, separate):
+    """Return the imported asset directory and the same location on the Wine drive."""
+    relative = request.get('asset_dir')
+    if relative == '':
+        if separate.is_symlink() or not separate.is_dir():
+            raise ValueError('Import the Hailstone game assets before launching')
+        return separate, 'E:\\'
+    if not isinstance(relative, str) or '\\' in relative or PureWindowsPath(relative).drive:
+        raise ValueError('Invalid Hailstone asset directory')
+    path = Path(relative)
+    if path.is_absolute() or '..' in path.parts or any(':' in part for part in path.parts):
+        raise ValueError('Invalid Hailstone asset directory')
+    target = client
+    for part in path.parts:
+        target = target / part
+        if target.is_symlink():
+            raise ValueError('The Hailstone assets must stay inside the imported client')
+    if not target.is_dir():
+        raise ValueError('Import the Hailstone game assets before launching')
+    return target, 'D:\\' + '\\'.join(path.parts)
+
+
+def validate_hailstone(request, client, separate):
+    if request.get('mode') != 'client' or request.get('renderer') != 'turnip':
+        raise ValueError('Project Hailstone requires a game launch on a Vulkan 1.3 Turnip device')
+    name = request.get('executable', '')
+    if name.lower() != 'hailstone.exe' or (client / name).is_symlink() or not (client / name).is_file():
+        raise ValueError('Import the Windows x64 Project Hailstone distribution')
+    record = client / 'trasc-client.json'
+    if record.is_symlink() or not record.is_file() or record.stat().st_size > 131072:
+        raise ValueError('Import the Hailstone client in this world first')
+    metadata = json.loads(record.read_text())
+    if (metadata.get('client_kind'), metadata.get('format'), metadata.get('architecture'),
+        metadata.get('executable'), metadata.get('prepared'), metadata.get('asset_dir')) != (
+            'hailstone', 'pe', 'x86_64', name, True, request.get('asset_dir')):
+        raise ValueError('Prepare this world’s Hailstone installation before launching')
+    import client_identity
+    program = client / name
+    with program.open('rb') as stream:
+        identity = client_identity.binary_info(stream, program.stat().st_size, 'hailstone', lambda: None)
+    if (identity['format'], identity['architecture']) != ('pe', 'x86_64'):
+        raise ValueError('Import the Windows x64 Project Hailstone distribution')
+    if identity['fingerprint'] != metadata.get('fingerprint'):
+        raise ValueError('Hailstone changed since import. Import the updated client and prepare it again')
+    assets, _ = hailstone_assets(request, client, separate)
+    generation = 'bundled'
+    if request['asset_dir'] == '':
+        receipt = assets / 'trasc-assets.json'
+        if receipt.is_symlink() or not receipt.is_file() or receipt.stat().st_size > 65536:
+            raise ValueError('Re-import the Hailstone game asset ZIP')
+        generation = json.loads(receipt.read_text()).get('id')
+    port = request.get('login_port')
+    expected = client_identity._local_host(port)
+    host = client_identity.client_file(assets, 'eqhost.txt')
+    if (not generation or metadata.get('prepared_assets') != generation or metadata.get('login_port') != port
+            or not host.is_file() or host.stat().st_size != len(expected) or host.read_bytes() != expected):
+        raise ValueError('Prepare the Hailstone game assets again for the current local login endpoint')
+
+
 def validate_request(request):
     if request.get('boat_mode', 'off') not in ('off', 'profile'): raise ValueError('Invalid boat option')
     if request.get('particle_mode', 'off') not in ('off', 'profile', 'repair'): raise ValueError('Invalid particle option')
-    spell_test = (takp_client.validate_request(request, CLIENT) if request.get('profile') == 'takp'
-                  else client_spells.verify_installed_test(CLIENT, request.get('spell_test', {})))
+    kind = request.get('client_kind', 'takp' if request.get('profile') == 'takp' else 'rof2')
+    if kind == 'tob':
+        raise ValueError('The Outer Brood needs a verified ToB login server, world protocol and DirectX 11 runtime')
+    if kind not in ('hailstone', 'rof2', 'takp'):
+        raise ValueError('Unknown client kind')
+    if kind == 'hailstone':
+        validate_hailstone(request, CLIENT, Path('/hailstone-assets'))
+        spell_test = {'state': 'off', 'client_type': kind}
+    elif kind == 'takp':
+        spell_test = takp_client.validate_request(request, CLIENT)
+    else:
+        spell_test = client_spells.verify_installed_test(CLIENT, request.get('spell_test', {}))
     if request.get('npc_rendering', 'compatibility') not in ('standard', 'compatibility', 'compatibility_042', 'direct_043'): raise ValueError('Invalid NPC rendering option')
     if not isinstance(request.get('mouse_warp', False), bool): raise ValueError('Invalid mouse recentering option')
     if not isinstance(request.get('reduce_load_pauses', False), bool): raise ValueError('Invalid model loading option')
@@ -214,7 +283,7 @@ def validate_request(request):
     if not isinstance(request.get('fullscreen', False), bool): raise ValueError('Invalid fullscreen option')
     if not isinstance(request.get('native_d3dx', False), bool): raise ValueError('Invalid model-library option')
     if not isinstance(request.get('diagnostic_logging', False), bool): raise ValueError('Invalid Wine diagnostic option')
-    if request['mode'] == 'client':
+    if request['mode'] == 'client' and kind != 'hailstone':
         name = request.get('executable', '')
         if not name or '/' in name or '\\' in name or name in ('.', '..'): raise ValueError('Invalid client executable name')
         exe = CLIENT / name
@@ -240,6 +309,9 @@ def dll_status(log):
 
 def client_arguments(request):
     arguments = ['D:\\' + request['executable']]
+    if request.get('client_kind') == 'hailstone':
+        _, windows_path = hailstone_assets(request, CLIENT, Path('/hailstone-assets'))
+        return arguments + ['--game-dir', windows_path]
     return arguments if request.get('profile') == 'takp' else arguments + ['patchme']
 
 
@@ -367,6 +439,7 @@ class Supervisor:
     def __init__(self, request):
         request = takp_client.effective_request(request)
         self.request = request
+        self.hailstone = request.get('client_kind') == 'hailstone'
         self.children = []
         self.wine_log = None
         self.log_thread = None
@@ -435,13 +508,14 @@ class Supervisor:
         if request.get('renderer') == 'turnip':
             version = request.get('turnip_driver', client_vulkan.DEFAULT_DRIVER)
             self.status['turnip_driver_requested'] = version
-            client_vulkan.configure_environment(self.env, Path(__file__).parent, SESSION, PREFIX, version)
-            self.env['DXVK_HUD'] = 'devinfo,fps,compiler' if request.get('dxvk_hud', True) else '0'
-            self.status['dxvk_hud'] = request.get('dxvk_hud', True)
-            self.env['DXVK_CONFIG'] = client_vulkan.npc_configuration(request.get('npc_rendering', 'compatibility'), request.get('name_sky_compatibility', False))
-            self.status['name_sky_compatibility'] = request.get('name_sky_compatibility', False)
-            self.status['dxvk_configuration'] = self.env['DXVK_CONFIG']
-            self.status['npc_rendering'] = request.get('npc_rendering', 'compatibility')
+            client_vulkan.configure_environment(self.env, Path(__file__).parent, SESSION, PREFIX, version, dxvk=not self.hailstone)
+            if not self.hailstone:
+                self.env['DXVK_HUD'] = 'devinfo,fps,compiler' if request.get('dxvk_hud', True) else '0'
+                self.status['dxvk_hud'] = request.get('dxvk_hud', True)
+                self.env['DXVK_CONFIG'] = client_vulkan.npc_configuration(request.get('npc_rendering', 'compatibility'), request.get('name_sky_compatibility', False))
+                self.status['name_sky_compatibility'] = request.get('name_sky_compatibility', False)
+                self.status['dxvk_configuration'] = self.env['DXVK_CONFIG']
+                self.status['npc_rendering'] = request.get('npc_rendering', 'compatibility')
             self.status['mesa_glthread_requested'] = False
         else:
             # Built-in WineD3D ignores a previously installed DXVK copy. This
@@ -608,7 +682,7 @@ class Supervisor:
             if process.returncode: raise RuntimeError('Turnip '+version+' device/presentation check failed. See client-vulkan.log; select Turnip 24.3.4 or VirGL to recover.')
             report = client_vulkan.parse_probe((LOGS/'client-vulkan.log').read_text(errors='replace'),
                 allow_software=os.environ.get('TRASC_TEST_ALLOW_SOFTWARE_VULKAN') == '1', expected_mesa=version)
-            self.update(renderer='DXVK / '+report['driver']+' ('+report['device']+')',
+            self.update(renderer=('Vulkan / ' if self.hailstone else 'DXVK / ')+report['driver']+' ('+report['device']+')',
                         graphics_acceleration='software_test' if report['software'] else 'host_gpu',
                         vulkan=report, vulkan_bundle=manifest, presentation='Vulkan → X11 copy → in-app display')
             return
@@ -628,7 +702,7 @@ class Supervisor:
     def start(self):
         # Recover before validation, including disabled/desktop launches. The
         # profile-private journal survives forced stops and session backups.
-        if (self.request.get('profile') != 'takp' and ((CLIENT / '.trasc-camera-adapter').exists() or (CLIENT / '.trasc-camera-adapter').is_symlink()
+        if (self.request.get('client_kind') not in ('hailstone','tob') and self.request.get('profile') != 'takp' and ((CLIENT / '.trasc-camera-adapter').exists() or (CLIENT / '.trasc-camera-adapter').is_symlink()
                 or (self.request.get('profile') == 'traditional' and self.request['mode'] == 'client'
                     and self.request.get('mouse_warp', False)))):
             import traditional_camera
@@ -692,8 +766,13 @@ class Supervisor:
             if actual != expected['sha256']: raise RuntimeError('WineD3D compatibility fix failed verification')
             self.update(wined3d_patch=expected['patch'], wined3d_sha256=actual)
         self.prepare_prefix()
-        self.configure_mouse()
-        self.configure_loading()
+        if self.hailstone:
+            winevulkan = Path('/opt/wine/lib/wine/x86_64-windows/winevulkan.dll')
+            if not winevulkan.is_file() or pe_machine(winevulkan) != 0x8664:
+                raise RuntimeError('The installed Wine runtime is missing its 64-bit Vulkan driver for Hailstone')
+        else:
+            self.configure_mouse()
+            self.configure_loading()
         if self.request.get('profile') == 'takp' and self.request['mode'] == 'client':
             import takp_input_diagnostics
             self.update(**takp_input_diagnostics.start(self, PREFIX, LOGS))
@@ -701,17 +780,28 @@ class Supervisor:
             self.update(**takp_focus.start(self, LOGS))
             import takp_window_diagnostics
             self.update(**takp_window_diagnostics.start(self, LOGS))
-        if self.request.get('renderer') == 'turnip':
+        if self.request.get('renderer') == 'turnip' and not self.hailstone:
             self.update(dxvk_d3d9_sha256=client_vulkan.install_d3d9(Path(__file__).parent, PREFIX, CLIENT))
         devices = PREFIX / 'dosdevices'; devices.mkdir(exist_ok=True)
         drive = devices / 'd:'
         if drive.is_symlink(): drive.unlink()
         if drive.exists(): raise RuntimeError('Wine D: drive is already occupied')
         drive.symlink_to(CLIENT)
+        if self.hailstone and self.request['asset_dir'] == '':
+            assets = Path('/hailstone-assets')
+            asset_drive = devices / 'e:'
+            if not asset_drive.is_symlink() and not asset_drive.exists():
+                asset_drive.symlink_to(assets)
+            elif not asset_drive.is_symlink() or asset_drive.readlink() != assets:
+                raise RuntimeError('Wine E: is occupied; Hailstone needs it for the separately imported game assets')
         args = ['/usr/local/bin/box64', '/opt/wine/bin/wine', 'explorer', '/desktop=TRASC,' + self.request['resolution']]
         env = dict(self.env)
         env['WINEDEBUG'] = wine_debug(self.request.get('diagnostic_logging', False), self.request.get('sound_diagnostics', False))
-        if self.request['mode'] == 'client':
+        if self.hailstone:
+            args += client_arguments(self.request)
+            self.update(client_type='hailstone', launch_arguments=args[-2:], native_dinput8_requested=False,
+                        native_d3dx_requested=False, compatibility='experimental')
+        elif self.request['mode'] == 'client':
             preserve_game_log()
             self.update(sound_diagnostics=self.request.get('sound_diagnostics', False),
                         sound_assets=client_audio.inspect_client(CLIENT, LOGS, packed=self.request.get('sound_diagnostics', False)))
@@ -748,6 +838,8 @@ class Supervisor:
             if xserver.poll() is not None: raise RuntimeError('Display exited; see client-display.log')
             observed, fatal = self.wine_log.snapshot()
             if fatal: raise RuntimeError(fatal)
+            if self.hailstone and launcher.poll() not in (None, 0):
+                raise RuntimeError('Project Hailstone exited with error '+str(launcher.returncode)+'. Check client-wine.log and the Hailstone log in the imported client.')
             focus_process = getattr(self, 'takp_focus_process', None)
             if focus_process is not None or getattr(self, 'takp_window_inspector_process', None) is not None:
                 import takp_window_diagnostics
@@ -755,8 +847,9 @@ class Supervisor:
             if time.monotonic() - self.last_thread_sample >= 10:
                 self.last_thread_sample = time.monotonic()
                 before = time.monotonic()
-                sample = process_threads(launcher.pid, launch_token=self.launch_token)
-                if self.request.get('cpu_affinity', 'available') == 'available' and self.request['mode'] == 'client':
+                sample = process_threads(launcher.pid, launch_token=self.launch_token,
+                                         game_name='hailstone.exe' if self.hailstone else 'eqgame.exe')
+                if not self.hailstone and self.request.get('cpu_affinity', 'available') == 'available' and self.request['mode'] == 'client':
                     sample['affinity_update'] = allow_game_cpus(sample, self.launch_token)
                     self.status['affinity_update'] = sample['affinity_update']
                 sample['collection_seconds'] = round(time.monotonic()-before, 4)

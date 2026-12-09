@@ -1,18 +1,18 @@
 'use strict';
 const traditionalRepository='https://github.com/Russianranger/Server';
 const traditionalRevision='4aceae18b94ffaafc08e2b17bc41cd72c77f795d';
-function traditional(){return activeProfile==='traditional';}
+function traditional(){return worldFamily()==='traditional';}
 const takpRepository='https://github.com/Russianranger/Servertakp';
 const takpRevision='03e934d0fdf460e2e6ce34c0a25a3e05d9f7e167';
-function takp(){return activeProfile==='takp';}
+function takp(){return worldFamily()==='takp';}
 const takpContentDefaults={
  quests:{repo:'https://github.com/Russianranger/queststakp',commit:'f43d4fcfa89fecd76b5ac3fb5096f8d658a6c65f'},
  maps:{repo:'https://github.com/Russianranger/Mapstakp',commit:'95cb9322b853e7ec2f67158b87442286315042eb'}
 };
 function takpContentInstalled(kind){const world=lastState?.takp;return !!(world?.components?.[kind]?.imported||world?.[kind+'_ready']);}
 function takpContentBlocked(ownAction=false){
- return !takp()||!lastNative?.alive||lastNative?.profile!=='takp'||lastState?.profile!=='takp'||!lastClientNative||
-  !!(lastClientNative.profile&&lastClientNative.profile!=='takp')||busy>(ownAction?1:0)||!!(sessionAction||lastNative.installing||lastNative.session_busy||lastState.running||lastClientNative.alive||lastClientNative.busy||lastState.jobs?.some(j=>['queued','running'].includes(j.status)));
+ return !takp()||!lastNative?.alive||lastNative?.profile!==activeProfile||lastState?.profile!==activeProfile||!lastClientNative||
+  !!(lastClientNative.profile&&lastClientNative.profile!==activeProfile)||busy>(ownAction?1:0)||!!(sessionAction||lastNative.installing||lastNative.session_busy||lastState.running||lastClientNative.alive||lastClientNative.busy||lastState.jobs?.some(j=>['queued','running'].includes(j.status)));
 }
 function renderTakpContentRefresh(){
  const kind=$('takp-content-kind').value,installed=takpContentInstalled(kind),blocked=takpContentBlocked();
@@ -61,6 +61,7 @@ action('takp-content-git',()=>refreshTakpContent());
 action('takp-content-zip',()=>refreshTakpContent(true));
 function renderProfile(n){
  const profile=n.profile||'custom';
+ syncWorldList(n);
  // All Profile Restore activates the saved selection before checking each world.
  // Keep the picker reply alive through those polls so it can clear staged inputs
  // and show the final receipt. Only render transfer progress in the meantime.
@@ -68,7 +69,7 @@ function renderProfile(n){
  if(activeProfile&&activeProfile!==profile&&activeUiActions.has('session-import-all'))return !!n.session_busy;
  if(activeProfile&&activeProfile!==profile){if(typeof resetEraRules==='function')resetEraRules();resetClientUi();if(typeof resetBots==='function')resetBots();reloadLauncher();return false;}
  if(!activeProfile){
-  activeProfile=profile;document.body.dataset.profile=profile;$('runtime-heading-label').textContent=takp()?'TAKP server runtime':traditional()?'Traditional EQEmu runtime':'TRASC Custom runtime';$('world-profile').value=profile;
+  activeProfile=profile;document.body.dataset.profile=worldFamily();document.body.dataset.worldId=profile;$('runtime-heading-label').textContent=takp()?'TAKP server runtime':traditional()?'Traditional EQEmu runtime':'TRASC Custom runtime';$('world-profile').value=profile;
   document.querySelector('.eyebrow').textContent=takp()?'TAKP · AL’KABOR ADVENTURE':traditional()?'TRADITIONAL EQEMU · CLASSIC ADVENTURE':'TRIPTYCH · ANDROID';
   if(takp()){
    $('client-cpu-profile').querySelector('option[value="accurate"]').textContent='Legacy math accuracy (recommended for TAKP)';
@@ -98,10 +99,13 @@ function renderProfile(n){
    $('setup-finish-help').textContent='Import the database, maps, quests and server assets, then deploy your staged build in Builds. Import a separate RoF2 client, prepare it and start the server.';
    renderDatabaseSelection();
   }
+  const world=worldRecord();if(world?.repo){$('source-url').value=world.repo;$('source-ref').value=world.ref||'';}
+  configureClientTemplate();
  }
  syncProfileControls();return true;
 }
 function syncProfileControls(){
+ renderClientIdentity();
  const blocked=!lastNative||!lastClientNative||!!(busy||sessionAction||lastNative.alive||lastNative.installing||lastNative.session_busy||lastClientNative.alive||lastClientNative.busy);
  $('world-profile').disabled=blocked;$('switch-profile').disabled=blocked||$('world-profile').value===activeProfile;
  $('profile-status').textContent=blocked?'Stop the client and server runtime, then finish transfers to switch.':'Each world keeps its own database, files, client and backups. Switching discards unsaved form edits.';

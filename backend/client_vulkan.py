@@ -188,17 +188,18 @@ def verify_bundle(folder):
     return manifest
 
 
-def configure_environment(env, folder, session, prefix, version=DEFAULT_DRIVER):
+def configure_environment(env, folder, session, prefix, version=DEFAULT_DRIVER, dxvk=True):
     # This flag selects CPU-copy X11 presentation, NOT a software GPU driver.
     # Xtigervnc does not provide the DRM buffers Turnip's usual DRI3 path needs.
     # Rendering remains native Vulkan, proved by the hardware-only preflight.
     dxvk_cache, mesa_cache = cache_paths(prefix, version)
     env.update(VK_ICD_FILENAMES=str(session/'turnip-icd.json'),
                VK_DRIVER_FILES=str(session/'turnip-icd.json'), MESA_VK_WSI_DEBUG='sw',
-               DXVK_LOG_LEVEL='info', DXVK_LOG_PATH='/logs', DXVK_HUD='devinfo,fps,compiler',
-               DXVK_STATE_CACHE_PATH=str(dxvk_cache),
                MESA_SHADER_CACHE_DIR=str(mesa_cache), mesa_glthread='false')
-    env['WINEDLLOVERRIDES'] += ';d3d9=n'
+    if dxvk:
+        env['WINEDLLOVERRIDES'] += ';d3d9=n'
+        env.update(DXVK_LOG_LEVEL='info', DXVK_LOG_PATH='/logs', DXVK_HUD='devinfo,fps,compiler',
+                   DXVK_STATE_CACHE_PATH=str(dxvk_cache))
     if os.environ.get('TRASC_TEST_ALLOW_SOFTWARE_VULKAN') == '1':
         icd = os.environ['TRASC_TEST_VULKAN_ICD']
         env.update(VK_ICD_FILENAMES=icd, VK_DRIVER_FILES=icd)

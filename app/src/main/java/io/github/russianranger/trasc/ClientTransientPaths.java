@@ -25,6 +25,9 @@ final class ClientTransientPaths {
         if("custom".equals(profile))directory="c";
         else if("traditional".equals(profile))directory="t";
         else if("takp".equals(profile))directory="k";
+        else if ("world1".equals(profile)) directory = "1";
+        else if ("world2".equals(profile)) directory = "2";
+        else if ("world3".equals(profile)) directory = "3";
         else throw new IllegalArgumentException("Unknown world profile");
         data=appFiles.getAbsoluteFile().getParentFile();
         if(data==null)throw new IllegalArgumentException("Missing app-private data directory");

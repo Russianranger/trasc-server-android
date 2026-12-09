@@ -1,8 +1,14 @@
 # TRASC Server for Android
 
-**[Download TRASC Android Beta 0.9.2 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.9.2-beta/trasc-server-android-beta-0.9.2.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.9.2-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
+**[Download TRASC Android Beta 0.10.0 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.10.0-beta/trasc-server-android-beta-0.10.0.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.10.0-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
 
-Install over the signed 0.9.1, 0.9.0, 0.8.2, 0.8.1, 0.8.0 or 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
+Install over the signed 0.9.2, 0.9.1, 0.9.0, 0.8.2, 0.8.1, 0.8.0 or 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
+
+**Add a named world** from the World profile switcher. Choose **Add world**, enter a name, select a server template and client, then create it. The switcher holds the three built-in worlds and up to three additional worlds. Each new world starts with its own setup, characters, database and client files. Two worlds can use the same template. Triptych-compatible and Traditional worlds can specify a compatible GitHub fork and revision under **Server source**. TAKP uses its pinned source.
+
+Select a world and choose **Export template** to share its setup choices. On another installation, **Add world → Import template file** fills in the form for review. Use a session backup to transfer the installed game data and characters. Setup or updates may need internet access. An installed local world can be played offline.
+
+**Alternate clients.** A named Triptych-compatible or Traditional world can select Project Hailstone or The Outer Brood. For Hailstone, import the Windows x64 client and your compatible RoF2 game assets, then prepare the local connection. The Windows launch path is experimental. Linux ARM64 packages can be identified. The Outer Brood supports importing and inspecting its x64 build, including the September 11, 2025 build. Play requires a compatible ToB server and client runtime.
 
 **[Second screen](docs/second-screen-090.md)** is optional. Open **Settings → Second screen** or the in-game gear menu to choose Classic StoneUI or Dark fantasy. Move and swap whole stacks from the bag grid, frame live quantity dialogs, switch between two hotbars and spell gems, or choose an animated class emblem for a Custom character. The in-game gear menu accepts an optional StoneUI artwork ZIP without changing the game skin. A separate, presentation-capable Android display is required.
 

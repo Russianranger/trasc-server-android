@@ -11,7 +11,7 @@ function resetSourceUpdateProfile(){
  $('source-update-ref').value=lastState?.settings?.ref||'main';
 }
 function renderSourceUpdatesControls(){
- resetSourceUpdateProfile();const blocked=sourceUpdateBlocked(),world=activeProfile==='takp'?lastState?.takp:activeProfile==='traditional'?lastState?.traditional:null;
+ resetSourceUpdateProfile();const blocked=sourceUpdateBlocked(),world=worldFamily()==='takp'?lastState?.takp:worldFamily()==='traditional'?lastState?.traditional:null;
  const source=sourceUpdateData?.source_available??!!lastState?.source;
  $('source-update-refresh').disabled=!!(busy||sessionAction||sourceUpdateLoading||!lastNative?.alive||lastNative.installing||lastNative.session_busy);
  $('source-update-check').disabled=blocked||!source;$('source-update-ref').disabled=blocked;
@@ -21,8 +21,8 @@ function renderSourceUpdatesControls(){
  $('source-update-fresh').hidden=!sourceUpdateData?.requires_fresh_build;
  $('source-update-fresh').disabled=blocked||!canBuild||!sourceUpdateData?.requires_fresh_build;
  $('source-update-deploy').disabled=blocked||!sourceUpdateData?.update_build_ready;
- $('matched-update-check').disabled=blocked||activeProfile!=='custom';
- $('matched-update-apply').disabled=blocked||activeProfile!=='custom'||!matchedUpdatePreview?.token||!!matchedUpdatePreview.conflicts?.length;
+ $('matched-update-check').disabled=blocked||worldFamily()!=='custom'||lastState?.matched_install_available===false;
+ $('matched-update-apply').disabled=blocked||worldFamily()!=='custom'||lastState?.matched_install_available===false||!matchedUpdatePreview?.token||!!matchedUpdatePreview.conflicts?.length;
 }
 function renderSourceUpdateReview(preview){
  sourceUpdatePreview=preview?.profile===activeProfile?preview:null;
@@ -45,7 +45,7 @@ async function loadSourceUpdates(){
   const current=data.current_revision||lastState?.source?.commit||'Not recorded',target=data.target_revision||lastState?.settings?.ref||'Recorded repository';
   $('source-update-revisions').textContent='Imported: '+current+' · Update target: '+target+(data.deployed_revision?' · Deployed: '+data.deployed_revision:'');
   $('source-update-cache').textContent=data.cache_message||'Compatible compiler output is reused; a missing or incompatible cache requires a fresh build.';
-  if(activeProfile==='custom'&&!sourceUpdateRefEdited)$('source-update-ref').value=lastState?.settings?.ref||'main';
+  if(worldFamily()==='custom'&&!sourceUpdateRefEdited)$('source-update-ref').value=lastState?.settings?.ref||'main';
   if(data.preview)renderSourceUpdateReview(data.preview);
  }finally{sourceUpdateLoading=false;renderSourceUpdatesControls();}
 }
@@ -53,7 +53,7 @@ $('source-update-ref').addEventListener('input',()=>{sourceUpdateRefEdited=true;
 action('source-update-refresh',loadSourceUpdates);
 action('source-update-check',async()=>{
  sourceUpdatePreview=null;$('source-update-review').hidden=true;
- const args=activeProfile==='custom'?{ref:$('source-update-ref').value.trim()}:{};
+ const args=worldFamily()==='custom'?{ref:$('source-update-ref').value.trim()}:{};
  renderSourceUpdateReview(await job('source_update_preview',args));await loadSourceUpdates();
 });
 action('source-update-apply',async()=>{
@@ -75,7 +75,7 @@ action('matched-update-check',async()=>{
  $('matched-update-apply').textContent=result.resume?'Resume matched update':'Install matched update';renderSourceUpdatesControls();
 });
 action('matched-update-apply',async()=>{
- if(activeProfile!=='custom'||!matchedUpdatePreview?.token)throw Error('Review the matched update first.');
+ if(worldFamily()!=='custom'||!matchedUpdatePreview?.token)throw Error('Review the matched update first.');
  const result=await job('matched_release_apply',{token:matchedUpdatePreview.token,confirmed:true});
  matchedUpdatePreview=null;$('matched-update-status').textContent=result.message;renderSourceUpdatesControls();await loadSourceUpdates();notice(result.message);
 });

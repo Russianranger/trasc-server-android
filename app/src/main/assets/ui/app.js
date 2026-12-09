@@ -27,7 +27,7 @@ async function job(operation,args={}){
 }
 const tabStories={
  'second-screen':['Second screen','Keep your map, inventory, class icon or hotkeys on a separate display during play.'],
- theme:['Launcher appearance','Choose the artwork and colors for all three worlds. Your in-game interface stays the same.'],
+ theme:['Launcher appearance','Choose the artwork and colors for all worlds. Your in-game interface stays the same.'],
  play:['Your next adventure.','Check your world, finish setup and return to the game.'],
  appearance:['Make it your world.','Choose player models and the look of your game interface.'],
  setup:['Set up your world','Choose your files, prepare the game and verify this profile.'],
@@ -42,7 +42,7 @@ const tabStories={
  files:['Pack for the journey.','Find and organize the files that make your world.'],
  logs:['Chronicles of your realm.','Review recent events and gather clues when something goes wrong.']
 };
-function renderOverview(){const [title,summary]=tabStories[currentTab]||tabStories.setup;$('headline').textContent=currentTab==='server'&&lastState?.running?'Your world is running.':title;$('summary').textContent=activeProfile==='takp'&&currentTab==='setup'?'Download your TAKP forks, prepare the local world and bring in your Windows TAKP client.':activeProfile==='takp'&&currentTab==='build'?'Compile and stage the pinned TAKP server with playerbots.':activeProfile==='traditional'&&currentTab==='build'?'Prepare a copy of the tested source, then compile and stage its binaries.':summary;}
+function renderOverview(){const [title,summary]=tabStories[currentTab]||tabStories.setup;$('headline').textContent=currentTab==='server'&&lastState?.running?'Your world is running.':title;$('summary').textContent=worldFamily()==='takp'&&currentTab==='setup'?'Download your TAKP forks, prepare the local world and bring in your Windows TAKP client.':worldFamily()==='takp'&&currentTab==='build'?'Compile and stage the pinned TAKP server with playerbots.':worldFamily()==='traditional'&&currentTab==='build'?'Prepare a copy of the tested source, then compile and stage its binaries.':summary;}
 function statusBadge(id,label,state){const el=$(id);if(!el)return;el.textContent=label;el.dataset.state=state;el.classList.toggle('online',state==='running');}
 function clientStopBlocked(s=lastClientNative){return !s?.alive||!!(s.busy||lastNative?.session_busy||['client-stop','session-import','session-export','session-import-all','session-export-all','files-session-export-all'].some(id=>activeUiActions.has(id))||(s.profile&&activeProfile&&s.profile!==activeProfile));}
 function renderClientActivity(s){
@@ -104,11 +104,11 @@ function renderSessionControls(){
 function render(s){lastState=s;renderSessionControls();renderOverview();if(typeof renderBoatTrial==='function')renderBoatTrial();if(typeof renderFerryService==='function')renderFerryService();$('free').textContent=bytes(s.free_bytes);
  $('nektulos-status').textContent=s.nektulos?.applied?'Legacy pair applied · original backup: backups/nektulos/'+s.nektulos.backup:s.nektulos?.legacy_ready?'Both legacy files are available.':'Import both legacy Nektulos files before applying the fix.';if(typeof renderClientStatus==='function')renderClientStatus(s.client);ready('source-ready',!!s.source);ready('maps-ready',s.maps_ready);ready('database-ready',s.database_imported);
  $('source-info').textContent=s.source?JSON.stringify(s.source,null,2):'Import a server repository in Setup.';
- const world=s.profile==='takp'?s.takp:s.profile==='traditional'?s.traditional:null;
+ const world=worldFamily(s.profile)==='takp'?s.takp:worldFamily(s.profile)==='traditional'?s.traditional:null;
  $('build-status').textContent=world?((world.deployment?.deployed_valid||world.build?.deployed_valid)&&!world.build?.staged_valid?'Nine verified binaries deployed.':world.build?.staged_message||(world.build?.staged_valid?'Nine verified binaries staged.':'No staged build yet.'))+' '+(world.deployment?.message||'Import world content to check deployment readiness.'):(s.build_ready?'A successful build is ready to deploy.':'No staged build yet.')+(s.binaries_ready?' Deployed binaries are available.':'')+(s.rollback_ready?' Previous binaries can be restored.':'');
  $('pending-rules').textContent=s.settings.rules_pending_restart?'Settings saved · restart required.':'';
  $('endpoint').textContent=$('login-address').textContent=s.settings.ip+':'+s.settings.login_port;
- if(!initialSettings){if(s.settings.maps_url?.trim())$('maps-url').value=s.settings.maps_url;$('server-ip').value=s.settings.ip;$('source-url').value=s.settings.repo;$('source-ref').value=s.settings.ref;$('workers').value=s.settings.workers;$('build-jobs').value=['traditional','takp'].includes(s.profile)&&![1,2].includes(Number(s.settings.jobs))?'1':s.settings.jobs;initialSettings=true;}
+ if(!initialSettings){if(s.settings.maps_url?.trim())$('maps-url').value=s.settings.maps_url;$('server-ip').value=s.settings.ip;$('source-url').value=s.settings.repo;$('source-ref').value=s.settings.ref;$('workers').value=s.settings.workers;$('build-jobs').value=['traditional','takp'].includes(worldFamily(s.profile))&&![1,2].includes(Number(s.settings.jobs))?'1':s.settings.jobs;initialSettings=true;}
  $('processes').replaceChildren();for(const [name,p]of Object.entries(s.processes)){const row=document.createElement('div');row.className='process';const title=document.createElement('strong');title.textContent=name;const state=document.createElement('span');state.textContent=p.running?'Running · '+p.pid:'Stopped · '+p.exit;if(!p.running)state.className='failed';row.append(title,state);$('processes').append(row);}if(!Object.keys(s.processes).length)$('processes').textContent='No server processes running.';
  const running=s.jobs.find(j=>j.status==='running'||j.status==='queued');if(running){$('activity').hidden=false;$('activity-title').textContent=operationLabel(running.operation);$('activity-detail').textContent=running.progress?.message||'In progress · open Logs for command output';$('cancel').hidden=false;}else if(!busy){$('activity').hidden=true;}
  if(typeof renderSdkDownload==='function')renderSdkDownload(s);
@@ -155,7 +155,7 @@ function databaseCandidateOrder(a,b){
  return a.id<b.id?-1:a.id>b.id?1:0;
 }
 function renderDatabaseSelection(){
- const c=selectedDatabaseCandidate(),blocked=!!(busy||databaseScanning||sessionAction),unsupported=c?.kind==='unsupported_bundle',catalogOnly=activeProfile==='takp',wrongProfile=c?.kind==='peq_bundle'&&activeProfile!=='traditional';
+ const c=selectedDatabaseCandidate(),blocked=!!(busy||databaseScanning||sessionAction),unsupported=c?.kind==='unsupported_bundle',catalogOnly=worldFamily()==='takp',wrongProfile=c?.kind==='peq_bundle'&&worldFamily()!=='traditional';
  $('db-card-title').textContent=catalogOnly?'Database files':'Select database';
  $('db-candidate-label').textContent=catalogOnly?'Database file to review':'Database to import';
  $('upload-db').textContent=catalogOnly?'Choose file to review':'Choose database file';
@@ -166,12 +166,12 @@ function renderDatabaseSelection(){
  $('db-parts').replaceChildren();$('db-parts').hidden=catalogOnly||c?.kind!=='peq_bundle';
  if(databaseScanning)$('db-detail').textContent='Checking database files…';
  else if(catalogOnly)$('db-detail').textContent=(c?c.id+' · '+databaseMetadata(c)+'. ':'')+'TAKP uses its matching pinned database. Use Initialize fresh TAKP database below for a new world; generic SQL imports are unavailable.';
- else if(unsupported)$('db-detail').textContent=activeProfile==='custom'?'Choose a full Triptych SQL or SQL.GZ database. This bundle cannot be used here.':c.reason||'This database bundle is incomplete or unsupported. Choose a complete PEQ ZIP.';
+ else if(unsupported)$('db-detail').textContent=worldFamily()==='custom'?'Choose a full Triptych SQL or SQL.GZ database. This bundle cannot be used here.':c.reason||'This database bundle is incomplete or unsupported. Choose a complete PEQ ZIP.';
  else if(c?.kind==='peq_bundle'){
   $('db-detail').textContent=wrongProfile?'This split PEQ database belongs to Traditional EQEmu. Stop the runtimes and switch worlds before importing.':'Selected '+databaseArchiveName(c)+' · '+databaseMetadata(c)+'. These five parts import together in the required order:';
   for(const part of c.parts||[]){const item=document.createElement('li');item.textContent=part;$('db-parts').append(item);}
  }else if(c)$('db-detail').textContent=c.id+' · '+databaseMetadata(c)+'. Individual SQL file selected; check that it is a full seed before importing.';
- else $('db-detail').textContent=databaseCandidates.length?'No matching database selected. Clear the search or show individual SQL files and source scripts.':activeProfile==='custom'?'Choose a full Triptych database in SQL or SQL.GZ format.':'Choose a complete PEQ ZIP, SQL or SQL.GZ file to import your database.';
+ else $('db-detail').textContent=databaseCandidates.length?'No matching database selected. Clear the search or show individual SQL files and source scripts.':worldFamily()==='custom'?'Choose a full Triptych database in SQL or SQL.GZ format.':'Choose a complete PEQ ZIP, SQL or SQL.GZ file to import your database.';
  if(typeof renderSeedBundle==='function')renderSeedBundle();
 }
 function renderDatabaseCandidates(preferred=null){
@@ -205,7 +205,7 @@ async function scanDB(preferredFile=null){
   }
   databaseScanning=false;renderDatabaseCandidates(preferred);
   const c=selectedDatabaseCandidate();
-  notice(activeProfile==='takp'?'TAKP database files refreshed. Initialize a new world with the pinned TAKP database below.':c?.kind==='peq_bundle'?(activeProfile==='traditional'?'Complete PEQ database selected: all five parts are ready to import.':'Split PEQ selected. Switch to Traditional EQEmu before importing.'):c?.kind==='unsupported_bundle'?c.reason||'This database bundle is incomplete or unsupported.':preferredFile?(c?'Database file selected. Review it below, then import.':'Choose a database seed from the uploaded file below.'):'Database files refreshed. '+($('db-sort').value==='size_desc'?'Largest files appear first.':$('db-sort').value==='modified_desc'?'Most recently modified files appear first.':'Complete seeds appear first.'),c?.kind==='unsupported_bundle');
+  notice(worldFamily()==='takp'?'TAKP database files refreshed. Initialize a new world with the pinned TAKP database below.':c?.kind==='peq_bundle'?(worldFamily()==='traditional'?'Complete PEQ database selected: all five parts are ready to import.':'Split PEQ selected. Switch to Traditional EQEmu before importing.'):c?.kind==='unsupported_bundle'?c.reason||'This database bundle is incomplete or unsupported.':preferredFile?(c?'Database file selected. Review it below, then import.':'Choose a database seed from the uploaded file below.'):'Database files refreshed. '+($('db-sort').value==='size_desc'?'Largest files appear first.':$('db-sort').value==='modified_desc'?'Most recently modified files appear first.':'Complete seeds appear first.'),c?.kind==='unsupported_bundle');
  }finally{if(generation===databaseScanGeneration){databaseScanning=false;renderDatabaseSelection();}}
 }
 try{const saved=localStorage.getItem('trasc.databaseSort');if(['recommended','size_desc','modified_desc'].includes(saved))$('db-sort').value=saved;}catch{}
@@ -231,7 +231,7 @@ action('maps-git',async()=>{if(confirmMapImport())await job('import_maps',{url:$
 action('maps-zip',async()=>{if(!confirmMapImport())return;const f=await api('pick',{kind:'maps'});await job('import_maps',{file:f.file});});
 action('scan-db',scanDB);
 action('upload-db',async()=>{const f=await api('pick',{kind:'database'});if(typeof clearSeedBundle==='function')clearSeedBundle();await scanDB(f.path||f.file);});
-action('import-db',async()=>{if(activeProfile==='takp')throw new Error('Use Initialize fresh TAKP database to deploy its matching pinned database.');const c=selectedDatabaseCandidate();if(!c)throw new Error('Choose a database file first.');if(c.kind==='unsupported_bundle')throw new Error(c.reason||'Choose a complete database bundle.');if(c.kind==='peq_bundle'&&activeProfile!=='traditional')throw new Error('Switch to Traditional EQEmu to import this split PEQ database.');await job('import_database',{selection:c.id,replace:$('replace-db').checked});});
+action('import-db',async()=>{if(worldFamily()==='takp')throw new Error('Use Initialize fresh TAKP database to deploy its matching pinned database.');const c=selectedDatabaseCandidate();if(!c)throw new Error('Choose a database file first.');if(c.kind==='unsupported_bundle')throw new Error(c.reason||'Choose a complete database bundle.');if(c.kind==='peq_bundle'&&worldFamily()!=='traditional')throw new Error('Switch to Traditional EQEmu to import this split PEQ database.');await job('import_database',{selection:c.id,replace:$('replace-db').checked});});
 async function serverAction(operation){
  sessionAction=operation;renderSessionControls();
  try{if(operation==='restart'){await job('stop');await job('start');}else await job(operation);}
@@ -243,7 +243,7 @@ action('save-network',()=>job('network',{ip:$('server-ip').value.trim()}));
 action('export-client',async()=>exportResult(await job('export_client')));
 for(const id of ['quick-backup','db-backup'])action(id,async()=>exportResult(await job('backup_database')));
 for(const id of ['quick-logs','export-logs'])action(id,async()=>exportResult(await api('export_logs')));
-action('refresh-source',()=>activeProfile==='takp'?job('takp_setup'):job('import_source',sourceArgs()));
+action('refresh-source',()=>worldFamily()==='takp'?job('takp_setup'):job('import_source',sourceArgs()));
 action('build-server',()=>job('build',{jobs:Number($('build-jobs').value)}));
 action('deploy-build',()=>job('deploy'));action('rollback-build',()=>job('rollback'));
 action('cancel',async()=>{await api(lastNative?.session_busy?'session_cancel':'cancel');notice('Cancellation requested. Cleanup can take a moment.');});
@@ -325,7 +325,7 @@ async function restoreBackup(all){
   else if(typeof window.restoreLauncherAppearance==='function')window.restoreLauncherAppearance(r.launcher_preferences);
  }
  // A replaced work tree no longer contains the old picker inputs. Leave omitted worlds alone.
- for(const profile of ['custom','traditional','takp']){
+ for(const profile of Object.keys(r.last_restore?.profiles||{})){
   const effect=r.last_restore?.profiles?.[profile]?.work;
   if(effect==='add'||effect==='replace')try{localStorage.removeItem('trasc.staged-setup.'+profile);}catch{}
  }

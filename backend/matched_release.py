@@ -56,6 +56,35 @@ def pin():
     return value
 
 
+TRIPTYCH_REPOSITORY = 'https://github.com/Russianranger/Triptych-Triumvirate'
+
+
+def eligible(engine):
+    """Only install the pinned binary, schema and client package on its matching template."""
+    if engine.profile != 'custom' or getattr(engine, 'client_kind', 'rof2') != 'rof2':
+        return False
+    repo = engine.config.get('repo', TRIPTYCH_REPOSITORY).rstrip('/').removesuffix('.git').casefold()
+    if repo != TRIPTYCH_REPOSITORY.casefold():
+        return False
+    if getattr(engine, 'instance', 'custom') == 'custom':
+        return True
+    marker = engine.work / 'sources/current/trasc-source.json'
+    try:
+        commit = pin()['source_commit']
+        if not marker.exists():
+            return not marker.parent.exists() and engine.config.get('ref') == commit
+        source = json.loads(marker.read_text())
+        return (source.get('type') == 'github' and source.get('repo', '').casefold() == repo
+                and source.get('commit') == commit)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def require_eligible(engine):
+    if not eligible(engine):
+        raise ValueError('The matched Triptych package requires its pinned Triptych source and RoF2 client. Build this world’s imported server source, then deploy the successful build.')
+
+
 def require_complete(engine):
     if engine.profile == 'custom' and (engine.work / PENDING).exists():
         raise ValueError('Finish the interrupted matched update in Updates before starting the server')
@@ -63,6 +92,7 @@ def require_complete(engine):
 
 def _ready(engine):
     dep.require_custom(engine)
+    require_eligible(engine)
     dep.require_stopped(engine)
     if not engine.config.get('database_imported'):
         raise ValueError('Import your Custom database before applying this update')

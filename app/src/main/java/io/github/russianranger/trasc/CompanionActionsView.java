@@ -96,7 +96,7 @@ final class CompanionActionsView extends LinearLayout {
     }
     private CompanionActionLayout preset(int width,int height){
         CompanionActionLayout p=new CompanionActionLayout(width,height,page);
-        if(page==SPELLS&&"takp".equals(game.profile))p.eightGems();
+        if(page==SPELLS&&"takp".equals(game.family))p.eightGems();
         return p;
     }
     private String preference(){

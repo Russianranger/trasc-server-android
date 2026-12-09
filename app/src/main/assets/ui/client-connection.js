@@ -23,11 +23,11 @@ function renderClientConnectionControls(){
  $('client-host-save').disabled=blocked||host?.can_save!==true||!$('client-host-address').value.trim();
  $('client-host-restore').disabled=blocked||host?.can_restore!==true;
  $('client-connection-reload').disabled=!!(busy||sessionAction||clientConnectionLoading||clientConnectionMutating||!clientConnectionContextReady());
- $('client-4gb-panel').hidden=activeProfile!=='custom';
- $('client-4gb-apply').disabled=blocked||activeProfile!=='custom'||patch?.can_apply!==true;
+ $('client-4gb-panel').hidden=worldFamily()!=='custom';
+ $('client-4gb-apply').disabled=blocked||worldFamily()!=='custom'||patch?.can_apply!==true;
  $('client-4gb-apply').textContent=patch?.patched?'Verify 4 GB patch':'Apply 4 GB patch';
- $('client-4gb-restore').disabled=blocked||activeProfile!=='custom'||patch?.can_restore!==true;
- $('client-4gb-download').disabled=blocked||activeProfile!=='custom'||download?.can_download!==true;
+ $('client-4gb-restore').disabled=blocked||worldFamily()!=='custom'||patch?.can_restore!==true;
+ $('client-4gb-download').disabled=blocked||worldFamily()!=='custom'||download?.can_download!==true;
  if(!clientConnectionHostEdited)$('client-host-address').value=host?.host||'127.0.0.1';
  $('client-host-ports').textContent=host?.port!=null?'Existing port'+(String(host.port).includes(',')?'s':'')+': '+host.port+' · retained when the IP changes.':'Existing port is retained when the IP changes.';
  const context=!activeProfile?'Checking this world…':!lastNative?.alive?'Open this world’s server runtime to inspect or change client files.':lastNative.session_busy||sessionAction?'Wait for the current file transfer to finish.':lastNative.installing?'Wait for runtime installation to finish.':!clientConnectionContextReady()?'Waiting for this world’s client status…':clientConnectionLoading?'Checking this world’s client files…':clientConnectionMutating?'Saving this world’s client files…':lastClientNative?.alive||lastClientNative?.busy?'Stop the client before changing or verifying its files.':busy||lastState?.jobs?.some(j=>['queued','running'].includes(j.status))?'Wait for the current operation to finish.':clientConnectionError;

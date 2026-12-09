@@ -8,7 +8,22 @@
   takp:['TAKP','Bring a Windows TAKP 2.1 or 2.2 client ZIP. The database is included.']
  };
  const panels={'profile-drawer':'world-toggle','manual-drawer':'controls-toggle'};
- const cards=[...document.querySelectorAll('#welcome [data-world]')];
+ const cardGroup=document.querySelector('#welcome .world-cards');
+ let paintedCatalog='';
+ function syncCards(){
+  if(paintedCatalog===worldListKey)return;
+  paintedCatalog=worldListKey;
+  for(const card of cardGroup.querySelectorAll('[data-family]'))card.remove();
+  for(const world of worldList.filter(w=>namedWorld(w.id))){
+   const card=cardGroup.querySelector('[data-world="'+world.family+'"]').cloneNode(true);
+   card.dataset.world=world.id;card.dataset.family=world.family;
+   card.querySelector('strong').textContent=world.name;
+   card.querySelector('.world-label').textContent=worldFamilies[world.family];
+   card.querySelector('.world-info').textContent=worldClients[world.client];
+   cardGroup.append(card);
+  }
+ }
+ const nameFor=id=>worlds[id]?.[0]||worldRecord(id)?.name;
  const key='trasc.pending-setup-route';
  let selected=null,switching=false,checkedRoute=false;
  function toggle(id,open){
@@ -50,33 +65,34 @@
  }
  const write=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
  function render(){
-  if(!worlds[activeProfile])return;
+  if(!worldRecord())return;
+  syncCards();
   routeAfterSwitch();
-  $('world-toggle').setAttribute('aria-label',worlds[activeProfile][0]+' · Choose world');
+  $('world-toggle').setAttribute('aria-label',nameFor(activeProfile)+' · Choose world');
   const on=lastNative?.alive||lastClientNative?.alive;
   $('controls-toggle').classList.toggle('services-on',!!on);
   $('controls-toggle').setAttribute('aria-label',on?'Manual controls, services running':'Manual controls');
   const fresh=!!(lastNative&&lastClientNative&&!hasFiles(activeProfile)&&!lastNative.installing&&!lastNative.session_busy);
   const show=fresh&&currentTab==='play';
-  write('world-short',show?'Worlds':worlds[activeProfile][0]);
+  write('world-short',show?'Worlds':nameFor(activeProfile));
   $('welcome').hidden=!show;
   document.body.classList.toggle('first-visit',show);
   if(!show)return;
-  if(!selected)selected=activeProfile;
-  const known=hasFiles(selected),name=worlds[selected][0];
-  for(const card of cards){
+  if(!worldRecord(selected))selected=activeProfile;
+  const known=hasFiles(selected),name=nameFor(selected);
+  for(const card of cardGroup.querySelectorAll('[data-world]')){
    card.setAttribute('aria-pressed',String(card.dataset.world===selected));
    card.disabled=switching;
   }
   write('welcome-world',known?name+' files found':'New '+name+' profile');
-  write('welcome-needs',known?'Open this world to check its installation and continue where you left off.':worlds[selected][1]);
+  write('welcome-needs',known?'Open this world to check its installation and continue where you left off.':(worlds[selected]?.[1]||clientHelp[worldRecord(selected)?.client]));
   write('welcome-start',switching?'Opening '+name+'…':(known?'Open ':'Set up ')+name);
   const blocked=switching||!!(busy||sessionAction||lastClientNative?.busy||(selected!==activeProfile&&$('world-profile').disabled));
   for(const id of ['welcome-start','welcome-existing','welcome-restore'])$(id).disabled=blocked;
   $('welcome-existing').hidden=known;
  }
  async function begin(mode,target=selected,restoreAt){
-  if(!Object.hasOwn(worlds,target)||!['new','existing','restore','play'].includes(mode))return;
+  if(!worldRecord(target)||!['new','existing','restore','play'].includes(mode))return;
   if(switching||busy||sessionAction||lastNative?.installing||lastNative?.session_busy||lastClientNative?.busy)return;
   if(target===activeProfile){if(mode==='play')tab('play');else window.openGuidedSetup(mode);return;}
   if($('world-profile').disabled){notice('Finish the current operation before switching worlds.',true);return;}
@@ -92,7 +108,10 @@
   }
  }
  window.openWorldSetup=(target,mode,restoreAt)=>begin(mode,target,restoreAt);
- for(const card of cards)card.addEventListener('click',()=>{selected=card.dataset.world;render();});
+ cardGroup.addEventListener('click',event=>{
+  const card=event.target.closest('[data-world]');if(!card)return;
+  selected=card.dataset.world;render();
+ });
  $('welcome-start').addEventListener('click',()=>begin(hasFiles(selected)?'play':'new'));
  $('welcome-existing').addEventListener('click',()=>begin('existing'));
  $('welcome-restore').addEventListener('click',()=>begin('restore'));

@@ -91,6 +91,7 @@ public final class FocusInstrumentation extends Instrumentation {
             await("!$('second-enabled').disabled && $('second-start').value==='inventory' && $('second-dark').getAttribute('aria-pressed')==='true'");
             js("$('second-enabled').click();$('second-stone').click();$('second-start').value='last';$('second-start').dispatchEvent(new Event('change'))");
             await("$('second-status').textContent.startsWith('Saved.') && !$('second-enabled').disabled && $('second-enabled').getAttribute('aria-checked')==='false'");
+            WorldTemplateTest.run(getTargetContext());
             CompanionDisplayTest.run(this,activity);
             CompanionMapViewTest.run(this,activity);
             CompanionEmblemTest.run(this,activity);

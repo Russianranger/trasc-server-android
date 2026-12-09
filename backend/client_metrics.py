@@ -6,7 +6,7 @@ import time
 from itertools import islice
 
 
-def process_threads(root_pid, proc=Path('/proc'), launch_token=None):
+def process_threads(root_pid, proc=Path('/proc'), launch_token=None, game_name='eqgame.exe'):
     """Never scan unrelated processes or log command lines / environments.
 
     Mesa 22.3 names its GL command worker <process>:gl0 (util/u_queue.c).
@@ -71,7 +71,7 @@ def process_threads(root_pid, proc=Path('/proc'), launch_token=None):
     if pending or len(threads) >= 256: incomplete = True
     return {'sampled_at': time.time(), 'clock_ticks_per_second': os.sysconf('SC_CLK_TCK'),
             'scope': 'launch_marker' if launch_token else 'launcher_descendants', 'incomplete': incomplete,
-            'game_running': any(t['pid'] == t['tid'] and t['name'].lower() == 'eqgame.exe' and t['state'] not in ('Z', 'X') for t in threads),
+            'game_running': any(t['pid'] == t['tid'] and t['name'].lower() == game_name.lower() and t['state'] not in ('Z', 'X') for t in threads),
             'processes': len(visited), 'threads': threads[:256], 'mesa_gl_workers': workers[:16]}
 
 

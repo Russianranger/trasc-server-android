@@ -11,7 +11,7 @@ function deploymentSize(value){if(value==null)return 'Not present';const size=Nu
 function deploymentDate(value){if(value==null||value==='')return 'Modified time unavailable';const date=typeof value==='number'?new Date(value*1000):new Date(value);return Number.isFinite(date.getTime())?date.toLocaleString():'Modified time unavailable';}
 function deploymentSummary(report){return report?.summary||report?.totals||{};}
 function deploymentCount(summary,key){return Number(summary?.[key]??(key==='errors'?summary?.error:0))||0;}
-function deploymentContext(){return activeProfile==='custom'&&lastNative?.profile==='custom'&&lastNative.alive&&!lastNative.installing&&!lastNative.session_busy&&lastState?.profile==='custom';}
+function deploymentContext(){return worldFamily()==='custom'&&lastNative?.profile===activeProfile&&lastNative.alive&&!lastNative.installing&&!lastNative.session_busy&&lastState?.profile===activeProfile;}
 function deploymentBusy(){return !!(busy||sessionAction||customDeploymentStatusLoading||Object.values(deploymentModels).some(m=>m.working||m.picking)||lastState?.jobs?.some(j=>['queued','running'].includes(j.status))||lastClientNative?.busy||lastNative?.lon_input?.busy);}
 function deploymentRecovery(data){return !!(lastState?.custom_deployment_recovery_error||data?.recovery_required||data?.recovery_pending||data?.recovery_error||data?.recovery?.required||data?.recovery?.pending||data?.recovery?.error);}
 function resetCustomDeploymentProfile(){
@@ -43,7 +43,7 @@ function renderDeploymentSource(){
  $('quest-last-sync').textContent=commit?'Last successful sync: '+commit+(time?' · '+deploymentDate(time):''):'No successful quest synchronization is recorded.';
 }
 function renderCustomDeploymentControls(){
- resetCustomDeploymentProfile();$('custom-deployment').hidden=activeProfile!=='custom';if(activeProfile!=='custom')return;
+ resetCustomDeploymentProfile();$('custom-deployment').hidden=worldFamily()!=='custom';if(worldFamily()!=='custom')return;
  const context=deploymentContext(),blocked=!context||deploymentBusy(),running=!!lastState?.running;
  for(const [key,m]of Object.entries(deploymentModels)){
   const recovery=deploymentRecovery(m.data),summary=deploymentSummary(m.preview),transfer=deploymentTransfer(key);
@@ -91,18 +91,18 @@ async function loadCustomDeployment(force=false){
  if(!models.length){customDeploymentStatusLoading=false;return;}
  for(const [,m]of models)m.loading=true;renderCustomDeploymentControls();
  try{await Promise.allSettled(models.map(async([key,m])=>{
-  try{const result=await api(deploymentKinds[key].operation+'_status',{},20000);if(generation!==customDeploymentGeneration||activeProfile!=='custom'||result?.profile&&result.profile!=='custom')return;m.data=result;m.error='';m.loadedAt=Date.now();}
+  try{const result=await api(deploymentKinds[key].operation+'_status',{},20000);if(generation!==customDeploymentGeneration||worldFamily()!=='custom'||result?.profile&&result.profile!==activeProfile)return;m.data=result;m.error='';m.loadedAt=Date.now();}
   catch(e){if(generation===customDeploymentGeneration){m.error=e.message;m.loadedAt=Date.now();}}
   finally{if(generation===customDeploymentGeneration)m.loading=false;}
  }));}finally{customDeploymentStatusLoading=false;renderCustomDeploymentControls();}
 }
 function checkCustomDeploymentStatus(){
- renderCustomDeploymentControls();if(activeProfile==='custom'&&currentTab==='setup'&&deploymentContext()&&!deploymentBusy())loadCustomDeployment().catch(e=>notice(e.message,true));
+ renderCustomDeploymentControls();if(worldFamily()==='custom'&&currentTab==='setup'&&deploymentContext()&&!deploymentBusy())loadCustomDeployment().catch(e=>notice(e.message,true));
 }
 async function deploymentRun(key,operation,fn){
  const m=deploymentModels[key];requireDeploymentReady(key);
  const generation=customDeploymentGeneration,previousJobs=new Set((lastState?.jobs||[]).map(j=>j.id));m.working=true;m.error='';busy++;activeUiActions.add('custom-deployment-'+key);renderSessionControls();renderCustomDeploymentControls();
- try{const result=await fn();if(generation!==customDeploymentGeneration||activeProfile!=='custom')return null;return result;}
+ try{const result=await fn();if(generation!==customDeploymentGeneration||worldFamily()!=='custom')return null;return result;}
  catch(e){if(generation===customDeploymentGeneration){m.error=e.message;if(['apply','scan','pick'].includes(operation)){const failed=[...(lastState?.jobs||[])].reverse().find(j=>!previousJobs.has(j.id)&&j.operation===deploymentKinds[key].operation+'_'+operation&&j.status==='error');renderDeploymentFailure(key,e,failed?.failure);}notice(e.message,true);}return null;}
  finally{m.working=false;m.picking=false;m.cancelling=false;busy--;activeUiActions.delete('custom-deployment-'+key);renderSessionControls();renderCustomDeploymentControls();poll().catch(()=>{});}
 }
@@ -155,7 +155,7 @@ function deploymentMetadata(file,side){
  return {size:typeof obj==='object'?obj.size??obj.bytes??file[short+'_size']:file[short+'_size'],mtime:typeof obj==='object'?obj.mtime??obj.modified??file[short+'_mtime']:file[short+'_mtime']};
 }
 async function loadDeploymentFiles(key,offset=null){
- const m=deploymentModels[key];if(!m.preview?.token||activeProfile!=='custom'||!deploymentContext()||m.working||m.picking)return;
+ const m=deploymentModels[key];if(!m.preview?.token||worldFamily()!=='custom'||!deploymentContext()||m.working||m.picking)return;
  const token=m.preview.token,generation=customDeploymentGeneration,fileGeneration=++m.fileGeneration;
  if(offset!=null)m.offset=Math.max(0,offset);m.filesLoading=true;$(key+'-files-status').textContent='Loading preview files…';renderCustomDeploymentControls();
  try{
