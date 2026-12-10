@@ -54,14 +54,17 @@ function worldEditorOpen(open){
 }
 function templateFor(world){
  const data={version:1,name:world.name,family:world.family,client:world.client};
+ if(world.requirements){
+  data.version=2;data.requirements=templateEditor.checked(world.requirements,world.family);
+ }
  if(world.repo)data.repo=world.repo;
  if(world.ref)data.ref=world.ref;
  return data;
 }
 function checkWorldTemplate(value){
- if(!value||value.version!==1||typeof value.name!=='string'||!Object.hasOwn(worldFamilies,value.family)||
+ if(!value||![1,2].includes(value.version)||(value.version===1&&value.requirements!==undefined)||typeof value.name!=='string'||!Object.hasOwn(worldFamilies,value.family)||
     !Object.hasOwn(worldClients,value.client)||(value.family==='takp')!==(value.client==='takp'))
-  throw Error('Choose a version 1 TRASC world template with a world name, server template and matching client.');
+  throw Error('Choose a version 1 or 2 TRASC world template with a world name, server template and matching client.');
  if(!value.name.trim()||[...value.name.trim()].length>40)throw Error('Choose a world name of 1 to 40 characters.');
  const repoName=typeof value.repo==='string'?value.repo.split('/').at(-1).replace(/[.]git$/i,''):'';
  if((value.repo!=null&&typeof value.repo!=='string')||(value.ref!=null&&typeof value.ref!=='string')||
@@ -71,6 +74,7 @@ function checkWorldTemplate(value){
       value.ref.includes('..')||value.ref.includes('//')||/[./]$/.test(value.ref)||
       value.ref.split('/').some(part=>part.startsWith('.')||part.endsWith('.lock'))))||(value.family==='takp'&&(value.repo||value.ref)))
   throw Error('Choose an HTTPS GitHub repository and an optional revision, or leave both blank for the template default.');
+ if(value.version===2)templateEditor.checked(value.requirements,value.family);
  return templateFor(value);
 }
 async function worldEditAction(fn){
@@ -90,6 +94,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const w=checkWorldTemplate(result.template);
   $('world-family').value=w.family;worldClientOptions(w.client);$('world-name').value=w.name;
   $('world-repo').value=w.repo||'';$('world-ref').value=w.ref||'';$('world-source').open=!!w.repo;
+  templateEditor.write(w.requirements);
   worldMessage('Template loaded. Review the name, server and client before creating the world.');
  }));
  $('world-export').addEventListener('click',()=>worldEditAction(async()=>{
@@ -103,16 +108,18 @@ document.addEventListener('DOMContentLoaded',()=>{
   worldEditAction(async()=>{
    if(worldCount()>=3)throw Error('All three additional world slots are in use.');
    const family=$('world-family').value;
-   const recipe=checkWorldTemplate({version:1,name:$('world-name').value.trim(),family,client:$('world-client').value,
+   const req=templateEditor.read();
+   const extra=req.files.length||req.client_builds.length?{version:2,requirements:req}:{version:1};
+   const recipe=checkWorldTemplate({...extra,name:$('world-name').value.trim(),family,client:$('world-client').value,
     repo:family==='takp'?'':$('world-repo').value.trim(),ref:family==='takp'?'':$('world-ref').value.trim()});
    const {version,...fields}=recipe;
-   const result=await api('profile_create',fields);
+   const result=await api('profile_create',version===2?recipe:fields);
    if(!namedWorld(result.id))throw Error('Refresh the world list to check the newly created world.');
    // A running game can delay switching. Preserve the new world and select it for later.
    const created={...fields,id:result.id};
    syncWorldList({world_profiles:[...worldList.filter(w=>w.id!==result.id),created],profile:activeProfile});
    $('world-profile').value=result.id;syncProfileControls();
-   worldEditorOpen(false);$('world-editor').reset();
+   worldEditorOpen(false);$('world-editor').reset();templateEditor.write(null);
    worldMessage('Created '+created.name+'.'+($('world-profile').disabled?' Stop the client and server runtime to switch to it.':''));
    window.renderLauncherHome?.();
    if(!$('world-profile').disabled)await window.openWorldSetup(result.id,'new');

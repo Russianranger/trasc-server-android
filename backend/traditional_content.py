@@ -173,9 +173,9 @@ def prepare_content(engine, root, kind, prepared, metadata):
             shutil.copy2(source, destination)
 
 
-def install(engine, args):
+def install(engine, args, *, template_quests=False):
     from engine import atomic_json, extract_archive, safe_path
-    if engine.profile != 'traditional':
+    if engine.profile != 'traditional' and not (template_quests and engine.profile == 'custom' and args.get('kind') == 'quests'):
         raise ValueError('Traditional content imports belong to the Traditional EQEmu profile')
     if engine.server_running():
         raise ValueError('Stop the server before replacing content')
@@ -189,7 +189,7 @@ def install(engine, args):
     if stage.exists() or stage.is_symlink():
         raise ValueError('Content import staging directory already exists')
     prepared = stage / 'prepared'
-    metadata = {'kind': kind, 'profile': 'traditional', 'transaction': transaction, 'imported': time.time()}
+    metadata = {'kind': kind, 'profile': engine.profile, 'transaction': transaction, 'imported': time.time()}
     try:
         if args.get('url'):
             archive = engine.work / 'incoming' / (kind + '-download.zip')
@@ -234,7 +234,7 @@ def install(engine, args):
             recover(engine)
             raise
         journal.unlink()
-        return {'message': kind.replace('_', ' ').title() + ' imported into Traditional EQEmu.',
+        return {'message': kind.replace('_', ' ').title() + ' imported.',
                 'component': metadata, 'backup': str(backup.relative_to(engine.work)) if backup.exists() else None}
     finally:
         if stage.exists():

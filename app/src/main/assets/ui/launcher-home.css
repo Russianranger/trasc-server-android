@@ -137,3 +137,19 @@ body[data-profile] #welcome .welcome-options button{display:inline-flex;align-it
 .world-card[data-family=takp]{--world-art:url('fantasy-forest.webp')}
 body[data-game-client] [data-legacy-client],body[data-game-client] #client-desktop{display:none!important}
 #client-identity-build{display:block;overflow-wrap:anywhere}
+#template-editor,#template-checklist{margin:12px 0;min-width:0}
+#template-editor>summary,#template-checklist>summary{color:var(--gold);cursor:pointer;padding:12px 0}
+#template-editor-count,#template-checklist-count{margin-inline-start:.6em;color:var(--muted);font:500 14px/1.4 system-ui,sans-serif}
+#template-editor h4,#template-checklist h4{margin:12px 0 5px}
+#template-editor :is(input,select){box-sizing:border-box;width:100%;min-width:0}
+#template-editor .template-entry,#template-required-files>.template-file,#template-supported-clients{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+#template-editor .template-entry>summary{min-height:44px;cursor:pointer;padding:10px 0}
+#template-checklist{padding:0 16px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#template-checklist .template-checklist-body{padding-bottom:14px}
+.template-file-head{display:flex;align-items:baseline;gap:8px 16px;justify-content:space-between;flex-wrap:wrap}
+#template-checklist p{margin:6px 0}
+#template-checklist .template-meta{overflow-wrap:anywhere;white-space:normal;font-size:14px}
+#template-checklist .template-confirm{border-inline-start:3px solid var(--gold);padding-inline-start:12px;margin:10px 0}
+#template-checklist [hidden],#template-checklist[hidden],#template-editor [hidden]{display:none!important}
+#template-checklist .template-applied{color:var(--green)}
+#template-checklist button{min-height:44px}

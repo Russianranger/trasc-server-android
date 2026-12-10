@@ -101,8 +101,12 @@ def incoming_bootstrap(engine):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=['prepare', 'offline'])
-    parser.add_argument('family', choices=SOURCES)
+    parser.add_argument('family', choices=[*SOURCES, 'template-traditional'])
     args = parser.parse_args()
+    if args.family == 'template-traditional':
+        from qualify_template_world import qualify
+        qualify(args.mode)
+        sys.exit(0)
     if args.family == 'takp':
         marker = Path('/etc/trasc-runtime.json')
         original = json.loads(marker.read_text())

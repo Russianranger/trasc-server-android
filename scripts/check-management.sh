@@ -34,6 +34,7 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     app/src/main/java/io/github/russianranger/trasc/AllProfileSwap.java \
     tests/java/io/github/russianranger/trasc/AllSessionHostTest.java \
     tests/java/io/github/russianranger/trasc/TarExtractorHostTest.java \
+    app/src/main/java/io/github/russianranger/trasc/WorldRequirements.java \
     app/src/main/java/io/github/russianranger/trasc/WorldProfiles.java \
     app/src/main/java/io/github/russianranger/trasc/ServerRuntimeArchive.java \
     tests/java/io/github/russianranger/trasc/ServerRuntimeArchiveHostTest.java \

@@ -131,12 +131,23 @@ public final class AllSessionHostTest {
         Path original=tmp.resolve("named-source"),destination=tmp.resolve("named-destination");
         Files.createDirectories(original);Files.createDirectories(destination);
         WorldProfiles source=new WorldProfiles(original.toFile());
-        String id=source.create("Frost Keep","traditional","hailstone","https://github.com/example/server","stable");
+        List<Map<String,String>> declarations = new ArrayList<>();
+        for (int i=0; i<24; i++) {
+            Map<String,String> entry = new HashMap<>();
+            entry.put("id","lib"+i);entry.put("kind","dependency");entry.put("label","Dependency "+i);
+            entry.put("filename","library.zip");entry.put("sha256","a".repeat(64));entry.put("target","libs/library"+i);
+            entry.put("url","https://example.org/" + "x".repeat(900) + i + ".zip");
+            declarations.add(entry);
+        }
+        WorldRequirements requirements = new WorldRequirements("traditional",declarations,Collections.emptyList());
+        String id=source.create("Frost Keep","traditional","hailstone","https://github.com/example/server","stable",requirements);
         String second=source.create("Ash Keep","custom","tob","","");
         File home=source.home(id);
         write(home.toPath(),"rootfs/etc/trasc-runtime.json","marker");
         write(home.toPath(),"work/settings.json","settings");
         write(home.toPath(),"work/database/characters","frost characters");
+        write(home.toPath(),"work/template-inputs/a/map.zip","maps");
+        write(home.toPath(),"work/incoming/.template-database/a/peq.zip","database seed");
         File prefs=tmp.resolve("named-prefs").toFile();
         Files.writeString(prefs.toPath(),"client_controls=[]");
         File archive=tmp.resolve("named-all.zip").toFile();
@@ -149,6 +160,9 @@ public final class AllSessionHostTest {
         check(SessionArchive.archiveDefinitions(manifest).equals(source.definitions()),"Server source and client selection travel with the named profiles");
         File stage=tmp.resolve("named-all-stage").toFile();
         SessionArchive.restore(archive,stage,s->{});
+        Path stagedHome=stage.toPath().resolve("worlds/"+id+"/work");
+        check(Files.readString(stagedHome.resolve("template-inputs/a/map.zip")).equals("maps"),"Verified template files survive restore");
+        check(Files.readString(stagedHome.resolve("incoming/.template-database/a/peq.zip")).equals("database seed"),"Database seed remains selectable after restore");
         List<String> parts=SessionArchive.includedComponents(manifest);
         check(parts.equals(Arrays.asList(id+"/rootfs",id+"/work")),"Only populated worlds supply tree replacements");
         try {

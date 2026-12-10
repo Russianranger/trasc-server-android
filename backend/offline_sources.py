@@ -11,6 +11,7 @@ import zipfile
 
 import source_updates as updates
 import takp_build
+import template_dependencies
 import traditional_build as traditional
 
 MANIFEST = 'trasc-prepared-source.json'
@@ -148,6 +149,7 @@ def _current(engine):
 
 def prepare_candidate(engine, root, online, *, update=False, metadata=None):
     """Operate on staging only. Existing data-only imports may still be opened."""
+    template_dependencies.prepare_candidate(engine, root, update=update)
     current = _current(engine)
     if engine.profile == 'custom':
         missing = custom_missing(root, metadata)
@@ -199,10 +201,10 @@ def read_bundle(engine, extracted, root, entries):
     path = extracted / MANIFEST
     if not path.exists():
         return None
-    if root != extracted / 'source' or path.is_symlink() or path.stat().st_size > 4096:
+    if root != extracted / 'source' or path.is_symlink() or path.stat().st_size > 65536:
         raise ValueError('Invalid prepared source ZIP layout')
     data = json.loads(path.read_text())
-    if (not isinstance(data, dict) or type(data.get('format')) is not int or data['format'] != 1
+    if (not isinstance(data, dict) or type(data.get('format')) is not int or data['format'] not in (1, 2)
             or data.get('family') != engine.profile):
         raise ValueError('Choose a prepared source ZIP for the selected server template')
     if data.get('tree_sha256') != updates.identity(entries):
@@ -211,10 +213,15 @@ def read_bundle(engine, extracted, root, entries):
         _verified(engine, root / 'submodules/websocketpp')
     elif engine.profile == 'custom' and custom_missing(root):
         raise ValueError('Prepared source ZIP is missing bundled build dependencies')
-    return {'format': 1, 'family': engine.profile, 'tree_sha256': data['tree_sha256'], **_origin(data)}
+    if data['format'] == 2:
+        template_dependencies.read_bundle(engine, data, extracted, root, entries)
+    return {'format': data['format'], 'family': engine.profile, 'tree_sha256': data['tree_sha256'], **_origin(data)}
 
 
 def export_source(engine, args):
+    import template_inputs
+    template_dependencies.require(engine)
+    items = template_dependencies.dependencies(engine)
     root = engine.source_root()
     marker = updates._read(root / 'trasc-source.json')
     entries = updates.inventory(root, engine.check_cancel)
@@ -240,13 +247,30 @@ def export_source(engine, args):
     fingerprint = updates.identity(entries)
     source = marker.get('prepared_source') or marker
     manifest = {'format': 1, 'family': engine.profile, 'tree_sha256': fingerprint, **_origin(source)}
+    if items:
+        manifest.update(format=2, dependencies=template_dependencies.contract(items))
     if engine.profile == 'takp':
         manifest.update(repo=takp_build.REPOSITORY, commit=takp_build.REVISION)
-    dest = engine.work / 'exports' / ('prepared-source-' + engine.profile + '-' + fingerprint[:16] + '.zip')
+    # The same source tree can be distributed with different original ZIP bytes.
+    export_identity = updates.identity(manifest) if items else fingerprint
+    dest = engine.work / 'exports' / ('prepared-source-' + engine.profile + '-' + export_identity[:16] + '.zip')
     temp = dest.with_suffix('.' + secrets.token_hex(6) + '.part')
     try:
         with zipfile.ZipFile(temp, 'x', compression=zipfile.ZIP_DEFLATED, compresslevel=3) as bundle:
             bundle.writestr(MANIFEST, json.dumps(manifest))
+            for digest, item in {item['sha256']:item for item in items}.items():
+                archive = template_inputs.cached(engine, item)
+                if archive is None:
+                    raise ValueError('The dependency archive changed during export: ' + item['label'])
+                info = zipfile.ZipInfo('template-dependencies/' + digest + '.zip')
+                received = hashlib.sha256()
+                with archive.open('rb') as stream, bundle.open(info, 'w', force_zip64=True) as output:
+                    while block := stream.read(1024 * 1024):
+                        engine.check_cancel()
+                        received.update(block)
+                        output.write(block)
+                if received.hexdigest() != digest:
+                    raise ValueError('The dependency archive changed during export: ' + item['label'])
             if (root / 'zone').is_dir():
                 bundle.writestr('source/zone/', b'')
             for name, path in sorted(origins.items()):

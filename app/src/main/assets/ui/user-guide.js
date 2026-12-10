@@ -10,6 +10,15 @@
    success:'Play shows the verified world or points to a specific unfinished check.',
    trouble:'If setup was interrupted, open Use existing files and Review & resume. Review the remaining work before confirming it.'
   },
+  'world-template':{
+   title:'Prepare a world from a template',group:'World setup',keywords:'requirements template named world checksum SHA-256 client build database maps quests dependency ZIP maintainer',
+   steps:['Open Worlds → Add world → Import template file. Review the server source, client and Template requirements. Pick a name and create your world.',
+    'In Manage → Setup, open Template requirements. After opening the server runtime, choose a local file or download the maintainer’s copy. TRASC checks its SHA-256. Review & apply installs the verified file in this world. A replacement requires a separate confirmation.',
+    'For a build dependency, first import the server source. Apply the dependency, then check Offline build in Manage → Updates & builds. For client builds, import your own game files and use Check files to compare the executable.',
+    'To share your own setup, add file or client build entries under Template requirements in the creation form. Read file checksum fills in a digest from your device. Export the template from the world switcher.'],
+   success:'Applied marks a file installed in this world. A client build match means its executable matches one listed by the maintainer. Play also requires a supported client runtime and server.',
+   trouble:'For a checksum mismatch, choose the exact release named by the maintainer. Open File details to see the expected filename, SHA-256, download URL and any dependency destination.'
+  },
   'runtime-archive':{
    title:'Save or import a server runtime',group:'World setup',keywords:'runtime archive download offline tar.gz checksum sha256 template compiler services',
    steps:['In Manage → Setup, open the server runtime tools for the selected world. Open Offline runtime archive.',

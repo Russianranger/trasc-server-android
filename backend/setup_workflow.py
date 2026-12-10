@@ -793,6 +793,9 @@ def preview(engine, args):
             steps = [step for step in steps if step['operation'] != 'import_client_zip']
         if engine.config.get('database_imported'):
             steps = [step for step in steps if step['operation'] not in ('import_database', 'takp_initialize_database')]
+    import template_inputs
+    for step in steps:
+        template_inputs.guard_setup(engine, step['operation'], step['args'])
     if not steps or steps[-1]['operation'] != 'setup_scan':
         steps.append({'operation':'setup_scan','args':{'allow_database_start':True},'label':'Verify the current installation and retain each result'})
     space = {}
@@ -897,6 +900,8 @@ def run(engine, args):
                 engine.current_job['progress']={'message':step['label']}
             if step['operation'] == 'import_client_zip' and (engine.work / 'client/current').exists():
                 raise ValueError('A client is already installed. Verify the profile or review replacement separately.')
+            import template_inputs
+            template_inputs.guard_setup(engine,step['operation'],step['args'])
             invalidate(engine, step['operation'], step['args'])
             if step['operation']=='setup_matched_install':
                 import matched_release

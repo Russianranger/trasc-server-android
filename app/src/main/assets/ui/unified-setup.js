@@ -265,10 +265,10 @@
    if(!s.source&&(worldFamily()==='traditional'||s.matched_install_available===false))add('import_source',sourceArgs());
    if(worldFamily()==='traditional'){
     const components=s.traditional?.components||{};
-    if(!components.quests?.imported)add('import_content',{kind:'quests',url:$('content-kind').value==='quests'&&$('content-url').value.trim()||questContentRepository,ref:$('content-kind').value==='quests'?$('content-ref').value.trim():'',replace:false});
-    if(!components.assets?.imported)add('import_content',{kind:'assets',url:$('assets-url').value.trim()||serverAssetsRepository,ref:$('assets-ref').value.trim(),replace:false});
+    if(!components.quests?.imported&&!templateSetup.declares('quests'))add('import_content',{kind:'quests',url:$('content-kind').value==='quests'&&$('content-url').value.trim()||questContentRepository,ref:$('content-kind').value==='quests'?$('content-ref').value.trim():'',replace:false});
+    if(!components.assets?.imported&&!templateSetup.declares('assets'))add('import_content',{kind:'assets',url:$('assets-url').value.trim()||serverAssetsRepository,ref:$('assets-ref').value.trim(),replace:false});
    }
-   if(!s.maps_ready)add('import_maps',{url:$('maps-url').value.trim(),ref:$('maps-ref').value.trim()});
+   if(!s.maps_ready&&!templateSetup.declares('maps'))add('import_maps',{url:$('maps-url').value.trim(),ref:$('maps-ref').value.trim()});
   }
   if(!s.binaries_ready){if(worldFamily()==='custom'&&s.matched_install_available!==false)add('setup_matched_install');else{if(!s.build_ready)add('build',{jobs:Number($('build-jobs').value)});add('deploy');}}
   if(worldRecord()?.client!=='tob'&&(!s.client?.prepared||!s.binaries_ready))add('prepare_client',{resolution:$('client-resolution').value,fullscreen:$('client-fullscreen').checked});
@@ -278,9 +278,10 @@
   const resume=status().resumable&&!changingInputs;
   if(filesOnly===true&&resume)throw Error('Resume the saved plan before preparing a separate file refresh.');
   if(mode==='new'&&!resume&&!lastNative?.installed){
-   if(!staged.client?.file||worldFamily()!=='takp'&&!staged.database?.file)throw Error('Choose your client and required database before installing game services.');
+   if(!staged.client?.file||worldFamily()!=='takp'&&!templateSetup.declares('database')&&!staged.database?.file)throw Error('Choose your client and required database before installing game services.');
   }
   await openRuntime(mode==='new');
+  if(mode==='new'&&!resume)await templateSetup.requireFiles();
   if(mode==='new'&&!resume&&worldFamily()!=='takp'&&!state().database_imported&&staged.database?.file){
    const chosen=selectedDatabaseCandidate(),path=chosen?.id?.split('!')[0];
    if(path!=='incoming/'+staged.database.file&&path!==staged.database.file)await scanDB(staged.database.file);
@@ -335,7 +336,7 @@
   const modes=node('div',undefined,'guide-modes');modes.setAttribute('role','group');modes.setAttribute('aria-label','Setup path');
   for(const [key,label]of [['new','New setup'],['existing','Use existing files'],['restore','Restore a backup']])modes.append(button('setup-mode-'+key,label,()=>{rememberMode(key);if(key==='new')$('setup-group-imports').open=true;}));
   if(window.makeGuideLink)root.append(window.makeGuideLink('first-setup','Which setup path should I use?'));
-  root.append(modes,named('p','setup-path-help'));
+  root.append(modes,named('p','setup-path-help'),$('template-checklist'));
   const profileList=node('details');profileList.append(node('summary','Saved checks for all worlds'),named('div','setup-profile-summary'));
   root.append(named('div','setup-restore-panels'));
   const progress=named('p','setup-progress');progress.setAttribute('role','status');
@@ -410,11 +411,11 @@
   const detected={client:!!s?.client?.imported,database:!!s?.database_imported};
   const seed=c?invalidInput(c)||c.id:'';
   say('guide-client-name',v.client);say('guide-client-hint',v.zip);
-  say('guide-database-name',v.db);say('guide-database-hint',v.seed);
+  say('guide-database-name',v.db);say('guide-database-hint',templateSetup.declares('database')?'Apply the database listed in Template requirements.':v.seed);
   for(const key of ['client','database']){
    const f=staged[key],picked=key==='database'&&seed||f?.name||'';
    const b=$('guide-'+key+'-pick');
-   b.hidden=detected[key]||key==='database'&&takp;
+   b.hidden=detected[key]||key==='database'&&(takp||templateSetup.declares('database'));
    b.disabled=locked()||!!lastClientNative?.alive||!!state()?.running;
    b.classList.toggle('secondary',!!picked);
    say(b.id,picked?'Change':key==='database'?'Choose file':'Choose ZIP');
@@ -431,7 +432,7 @@
   say('guide-account-help',takp?'Use an existing local account or create one here when the database is ready.':'Existing accounts are kept. This world can create a local account at first login when enabled.');
   say('setup-first-login',worldFamily()==='traditional'?'Confirm compatibility at first login by entering a zone. This in-game check is separate from installation.':'Sign in and enter a zone to confirm gameplay. Companion summoning can be checked in the game.');
   $('guide-inputs').hidden=mode!=='new';
-  return !!((detected.client||staged.client?.file)&&(takp||detected.database||(!invalidInput(c)&&(staged.database?.file||c))));
+  return !!((detected.client||staged.client?.file)&&(takp||templateSetup.declares('database')||detected.database||(!invalidInput(c)&&(staged.database?.file||c))));
  }
  function currentGroup(e){
   const p=e.plan,op=p?.state==='running'?p.steps?.[p.completed]?.operation:null;
@@ -462,6 +463,7 @@
   const activeGroup=currentGroup(e);
   if(activeGroup&&$('setup-follow').checked&&!followed.has(activeGroup)){followed.add(activeGroup);const panel=$('setup-group-'+activeGroup);if(panel&&!panel.open){panel.dataset.autoOpened='true';panel.open=true;}}
   const filesReady=renderFiles(s),fresh=mode==='new',restore=mode==='restore';
+  templateSetup.render(mode);
   const missingRuntime=mode==='existing'&&lastNative&&!lastNative.installed&&!lastNative.installing;
   const partial=!!(lastNative?.setup_profiles?.[activeProfile]?.configured||lastClientNative?.installed||rows.length||staged.client||staged.database);
   $('setup-opcodes').hidden=!lastNative?.installed&&!rows.some(r=>r.id==='opcodes'||oldOpcodeWarning(r));

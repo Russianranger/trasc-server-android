@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRASC Server</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="themes.css"><link rel="stylesheet" href="logs.css"><link rel="stylesheet" href="controller-menu.css"><link rel="stylesheet" href="custom-deployment.css"><link rel="stylesheet" href="spellbook-compatibility.css"><link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="offline-build.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="preferences.css"><link rel="stylesheet" href="unified-setup.css"><link rel="stylesheet" href="launcher-home.css"><link rel="stylesheet" href="unified-guide.css"><link rel="stylesheet" href="user-guide.css"><link rel="stylesheet" href="restore-review.css"><script src="themes.js" defer></script><script src="world-profiles.js" defer></script><script src="app.js" defer></script><script src="file-cleanup.js" defer></script><script src="logs.js" defer></script><script src="profiles.js" defer></script><script src="rules.js" defer></script><script src="era-rules.js" defer></script><script src="client.js" defer></script><script src="source-updates.js" defer></script><script src="offline-build.js" defer></script><script src="skeletons.js" defer></script><script src="workspace.js" defer></script><script src="spire.js" defer></script><script src="bots.js" defer></script><script src="boats.js" defer></script><script src="ferry.js" defer></script><script src="game-settings.js" defer></script><script src="client-connection.js" defer></script><script src="spellbook-compatibility.js" defer></script><script src="custom-deployment.js" defer></script><script src="navigation.js" defer></script><script src="readiness.js" defer></script><script src="preferences.js" defer></script><script src="second-screen.js" defer></script><script src="opcode-review.js" defer></script><script src="user-guide.js" defer></script><script src="unified-setup.js" defer></script><script src="restore-review.js" defer></script><script src="launcher-home.js" defer></script><script src="controller-menu.js" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TRASC Server</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="themes.css"><link rel="stylesheet" href="logs.css"><link rel="stylesheet" href="controller-menu.css"><link rel="stylesheet" href="custom-deployment.css"><link rel="stylesheet" href="spellbook-compatibility.css"><link rel="stylesheet" href="navigation.css"><link rel="stylesheet" href="offline-build.css"><link rel="stylesheet" href="readiness.css"><link rel="stylesheet" href="preferences.css"><link rel="stylesheet" href="unified-setup.css"><link rel="stylesheet" href="launcher-home.css"><link rel="stylesheet" href="unified-guide.css"><link rel="stylesheet" href="user-guide.css"><link rel="stylesheet" href="restore-review.css"><script src="themes.js" defer></script><script src="template-editor.js" defer></script><script src="world-profiles.js" defer></script><script src="app.js" defer></script><script src="file-cleanup.js" defer></script><script src="logs.js" defer></script><script src="profiles.js" defer></script><script src="rules.js" defer></script><script src="era-rules.js" defer></script><script src="client.js" defer></script><script src="source-updates.js" defer></script><script src="offline-build.js" defer></script><script src="skeletons.js" defer></script><script src="workspace.js" defer></script><script src="spire.js" defer></script><script src="bots.js" defer></script><script src="boats.js" defer></script><script src="ferry.js" defer></script><script src="game-settings.js" defer></script><script src="client-connection.js" defer></script><script src="spellbook-compatibility.js" defer></script><script src="custom-deployment.js" defer></script><script src="navigation.js" defer></script><script src="readiness.js" defer></script><script src="preferences.js" defer></script><script src="second-screen.js" defer></script><script src="opcode-review.js" defer></script><script src="user-guide.js" defer></script><script src="template-setup.js" defer></script><script src="unified-setup.js" defer></script><script src="restore-review.js" defer></script><script src="launcher-home.js" defer></script><script src="controller-menu.js" defer></script></head>
 <body data-scene="play" data-profile="custom" data-area="play">
 <header class="launcher-header">
  <button type="button" id="launcher-home" aria-label="TRASC Play">
@@ -41,6 +41,19 @@
    <div class="world-fields">
     <label>GitHub repository<input id="world-repo" type="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repository"></label>
     <label>Branch, tag or commit<input id="world-ref" type="text" maxlength="200" autocomplete="off" spellcheck="false"></label>
+   </div>
+  </details>
+  <details id="template-editor">
+   <summary>Template requirements <span id="template-editor-count"></span></summary>
+   <div class="template-editor-body">
+    <h4>Required files</h4>
+    <div id="template-editor-files"></div>
+    <button type="button" id="template-add-file" class="secondary">Add required file</button>
+    <h4>Supported client builds</h4>
+    <small>Enter one executable SHA-256 for each supported build. A match with any listed build qualifies.</small>
+    <div id="template-editor-builds"></div>
+    <button type="button" id="template-add-build" class="secondary">Add client build</button>
+    <button type="button" class="guide-link" data-guide-topic="world-template">How do templates work?</button>
    </div>
   </details>
   <div class="buttons"><button type="submit" id="world-create">Create world</button><button type="button" id="world-cancel" class="secondary">Cancel</button></div>
@@ -142,6 +155,15 @@
 <section id="appearance" class="tab"><div class="section-title"><h2>Models &amp; interface</h2></div><p>Choose the look of your game. Each world keeps its own client settings and skins.</p></section>
 
 <section id="setup" class="tab">
+<details id="template-checklist" hidden>
+ <summary><strong>Template requirements</strong><span id="template-checklist-count"></span></summary>
+ <div class="template-checklist-body">
+  <p id="template-checklist-status" role="status"></p>
+  <div class="buttons" id="template-checklist-tools"><button type="button" id="template-refresh" class="secondary">Check files</button><button type="button" id="template-runtime" class="secondary">Open runtime controls</button><button type="button" id="template-source" class="secondary">Open source import</button><button type="button" class="guide-link" data-guide-topic="world-template">Template help</button></div>
+  <div id="template-required-files"></div>
+  <div id="template-supported-clients" hidden></div>
+ </div>
+</details>
 <div id="setup-guide"></div>
 <details id="setup-tools" class="navigation-tools"><summary>All setup and import tools</summary><div class="navigation-tools-body">
 <div class="section-title"><h2>Bring your server home</h2><span>FIRST RUN</span></div>
@@ -253,7 +275,7 @@
 <article class="card offline-build-card" id="offline-build-panel" aria-labelledby="offline-build-heading">
 <div class="section-title"><h3 id="offline-build-heading">Offline build</h3><span class="hint" id="offline-build-world"></span></div>
 <div id="offline-build-summary" role="status"><strong id="offline-build-status">Checking selected world…</strong><p class="hint" id="offline-build-detail" hidden></p></div>
-<div class="buttons"><button id="offline-build-check" class="secondary" disabled>Check readiness</button>
+<div class="buttons"><button id="offline-template-open" class="secondary" type="button" hidden>Open template requirements</button><button id="offline-build-check" class="secondary" disabled>Check readiness</button>
 <button id="offline-verify-build" hidden>Verify with clean build</button><button id="offline-source-pick" hidden>Import websocketpp</button><button id="offline-source-prepare" class="secondary" hidden>Prepare dependencies online</button>
 <button id="offline-source-export" class="secondary" hidden>Export prepared source</button><button id="offline-source-open" class="secondary" hidden>Import source ZIP</button>
 <button id="offline-runtime-open" class="secondary" hidden>Open runtime setup</button>

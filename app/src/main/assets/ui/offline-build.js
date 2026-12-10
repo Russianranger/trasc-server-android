@@ -1,6 +1,6 @@
 'use strict';
 (() => {
- const sourceJobs=new Set(['import_source','source_update_apply','offline_source_prepare','offline_source_dependency','takp_setup','build','build_update','offline_verify_build','setup_matched_install','matched_release_apply']);
+ const sourceJobs=new Set(['template_input_apply','import_source','source_update_apply','offline_source_prepare','offline_source_dependency','takp_setup','build','build_update','offline_verify_build','setup_matched_install','matched_release_apply']);
  let key=null,checked=false,report=null,error='',request=0,checking=false;
  Object.assign(operationLabels,{
   offline_source_prepare:'Preparing offline dependencies',offline_source_dependency:'Checking imported websocketpp',
@@ -93,6 +93,7 @@
   $('offline-build-check').disabled=!current||receiving()||checking||working();
   for(const [id,shown]of [
    ['offline-verify-build',state==='unverified'&&report?.can_build],
+   ['offline-template-open',actions.includes('template_requirements')],
    ['offline-source-pick',actions.includes('import_websocketpp')],
    ['offline-source-prepare',actions.includes('prepare_online')],
    ['offline-source-export',report?.ready],
@@ -112,6 +113,7 @@
  document.addEventListener('toggle',event=>{
   if(event.target.open&&event.target.contains($('offline-build-panel')))window.renderOfflineBuild();
  },true);
+ $('offline-template-open').addEventListener('click',()=>templateSetup.open());
  $('offline-build-check').addEventListener('click',check);
  action('offline-verify-build',()=>job('offline_verify_build',{jobs:Number($('build-jobs').value)}));
  action('offline-source-prepare',()=>job('offline_source_prepare'));

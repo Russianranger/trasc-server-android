@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "name": "Traditional PEQ",
+  "family": "traditional",
+  "client": "rof2",
+  "repo": "https://github.com/Russianranger/Server",
+  "ref": "4aceae18b94ffaafc08e2b17bc41cd72c77f795d",
+  "requirements": {
+    "files": [
+      {
+        "id": "peq-seed",
+        "kind": "database",
+        "label": "PEQ database seed",
+        "filename": "peq-1759046415.zip",
+        "url": "https://db.eqemu.dev/api/v1/dump/archive/peq-1759046415.zip",
+        "sha256": "ac8649f23d2c3aea2cade138dfe10d46d1b21ad1a80d08ca95f5434fab7f218d"
+      },
+      {
+        "id": "peq-quests",
+        "kind": "quests",
+        "label": "ProjectEQ quests",
+        "filename": "projecteqquests.zip",
+        "url": "https://codeload.github.com/ProjectEQ/projecteqquests/zip/2124cc0f069f05f5b90916162fb2ffa430a531bf",
+        "sha256": "a964618fecea89053265c8f21fabbb7404a0261d43662f4171f09ba0cca1c7f7"
+      }
+    ],
+    "client_builds": [
+      {
+        "label": "Windows RoF2 eqgame.exe",
+        "sha256": "4a456734af62b465660610794780e48ac3b0161f7b96e13aee86267c45ea49a3"
+      }
+    ]
+  }
+}

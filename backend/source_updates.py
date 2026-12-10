@@ -74,7 +74,7 @@ def _digest(path, check=lambda: None):
             digest.update(block)
 
 
-def inventory(root, check=lambda: None):
+def inventory(root, check=lambda: None, *, managed_source=True):
     root = Path(root)
     if root.is_symlink() or not root.is_dir():
         raise ValueError('Import a complete server source tree first')
@@ -87,7 +87,7 @@ def inventory(root, check=lambda: None):
         for entry in children:
             check()
             name = prefix + entry.name
-            if entry.name == '.git' or name == 'trasc-source.json':
+            if managed_source and (entry.name == '.git' or name == 'trasc-source.json'):
                 continue
             _name(name)
             info = entry.stat(follow_symlinks=False)
@@ -188,6 +188,19 @@ def remember_patch_outputs(engine, before):
     _atomic(path, info)
 
 
+def archive_root(extracted):
+    # A Triptych archive may put Release-NMS-Server directly at the ZIP root.
+    # Its inner CMake project belongs to that same world.
+    nested = extracted / 'Release-NMS-Server'
+    children = [p for p in extracted.iterdir() if p.is_dir() and not (p == nested and (p / 'CMakeLists.txt').is_file())]
+    roots = [root for root in [extracted, *children]
+             if (root / 'Release-NMS-Server/CMakeLists.txt').is_file()
+             or ((root / 'CMakeLists.txt').is_file() and (root / 'zone').is_dir())]
+    if len(roots) != 1:
+        raise ValueError('Archive must contain one complete Triptych/EQEmu server source tree')
+    return roots[0]
+
+
 def _candidate(engine, folder, args, baseline=False):
     from engine import extract_archive, safe_path
     import takp_build
@@ -213,12 +226,7 @@ def _candidate(engine, folder, args, baseline=False):
         traditional_content.validate_archive_members(archive)
     extracted = folder / 'extracted'
     extract_archive(archive, extracted)
-    roots = [root for root in [extracted, *[p for p in extracted.iterdir() if p.is_dir()]]
-             if (root / 'Release-NMS-Server/CMakeLists.txt').is_file()
-             or ((root / 'CMakeLists.txt').is_file() and (root / 'zone').is_dir())]
-    if len(roots) != 1:
-        raise ValueError('Archive must contain one complete server source tree')
-    root = roots[0]
+    root = archive_root(extracted)
     entries = inventory(root, engine.check_cancel)
     prepared = offline_sources.read_bundle(engine, extracted, root, entries)
     if prepared:

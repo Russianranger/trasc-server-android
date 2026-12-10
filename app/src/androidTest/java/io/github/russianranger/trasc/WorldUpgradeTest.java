@@ -15,7 +15,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
-/** Runs against 0.10.0, then against the upgraded package in the same Android sandbox. */
+/** Runs against 0.11.0, then against the upgraded package in the same Android sandbox. */
 final class WorldUpgradeTest {
     private WorldUpgradeTest() {}
     private static final String NAME = "Frost Keep";
@@ -23,7 +23,7 @@ final class WorldUpgradeTest {
     private static final String[][] CONTENT = {
         {"database/peq/character_data.ibd", "character_data storage sentinel: 57, Kela, 42"},
         {"backups/characters.sql", "INSERT INTO character_data (id,name,level) VALUES (57,'Kela',42);"},
-        {"server/bin/zone", "zone executable storage sentinel: v0.10.0 inventory moves"},
+        {"server/bin/zone", "zone executable storage sentinel: v0.11.0 inventory moves"},
         {"client/controller.json", "{\"upgrade_test\":\"right-trigger\"}"}
     };
 
@@ -60,7 +60,7 @@ final class WorldUpgradeTest {
         RuntimeManager runtime = RuntimeManager.get(context);
         boolean seed = "seed".equals(phase);
         require(seed || "verify".equals(phase), "Supply upgrade test phase");
-        require(seed == "0.10.0-beta".equals(version), "Unexpected installed version " + version);
+        require((seed ? "0.11.0-beta" : "0.12.0-beta").equals(version), "Unexpected installed version " + version);
         Path customFile = runtime.profiles.home("custom").toPath().resolve("work/backups/original-world.sql");
         byte[] customBytes = "Triptych upgrade baseline\n".getBytes(StandardCharsets.UTF_8);
         if(seed) {

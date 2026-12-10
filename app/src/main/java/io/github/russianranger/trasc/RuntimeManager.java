@@ -107,7 +107,7 @@ public final class RuntimeManager {
         File proot=new File(nativeDir,"libproot.so"), loader=new File(nativeDir,"libproot-loader.so");
         if (!proot.canExecute() || !loader.exists()) throw new IOException("This APK is missing its ARM64 runtime launcher");
         File backend=new File(home,"backend"); backend.mkdirs();
-        for(String name:new String[]{"engine.py","offline_sources.py","offline_build.py","offline_exec.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
+        for(String name:new String[]{"engine.py","template_inputs.py","template_dependencies.py","offline_sources.py","offline_build.py","offline_exec.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
         for(String name:new String[]{"takp-client/eqw-LICENSE.txt","takp-client/d3d8to9-LICENSE.txt","takp-skeleton-patcher/LICENSE"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
@@ -128,6 +128,18 @@ public final class RuntimeManager {
             "PYTHONUNBUFFERED=1","/usr/bin/python3","/opt/trasc/engine.py","--token-file","/work/run/api-token","--profile",profiles.family(boundProfile)));
         if (WorldProfiles.isAdditional(boundProfile)) {
             Collections.addAll(command, "--instance", boundProfile, "--client-kind", profiles.clientKind(boundProfile));
+            WorldRequirements requirements = profiles.requirements(boundProfile);
+            if (requirements != null) {
+                // The registry is authoritative after a restore. Replace the runtime copy before each start.
+                File run = new File(work,"run");
+                java.nio.file.Path temp = Files.createTempFile(run.toPath(),"template-requirements-",".json");
+                try {
+                    Files.write(temp,WorldTemplate.requirementsJson(requirements).toString().getBytes(StandardCharsets.UTF_8));
+                    Files.move(temp,new File(run,"template-requirements.json").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } finally { Files.deleteIfExists(temp); }
+                Collections.addAll(command, "--template-requirements", "/work/run/template-requirements.json");
+            }
             String repo = profiles.repo(boundProfile), ref = profiles.ref(boundProfile);
             if (!repo.isEmpty()) Collections.addAll(command, "--source-repo", repo);
             if (!ref.isEmpty()) Collections.addAll(command, "--source-ref", ref);
@@ -273,10 +285,7 @@ public final class RuntimeManager {
     }
     private org.json.JSONArray worldCatalog() throws Exception {
         org.json.JSONArray catalog = new org.json.JSONArray();
-        for (String id : profiles.ids())
-            catalog.put(new JSONObject().put("id",id).put("name",profiles.displayName(id))
-                .put("family",profiles.family(id)).put("client",profiles.clientKind(id))
-                .put("repo",profiles.repo(id)).put("ref",profiles.ref(id)));
+        for (String id : profiles.ids()) catalog.put(WorldTemplate.worldRecord(profiles,id));
         return catalog;
     }
     private JSONObject setupSnapshots() throws Exception {

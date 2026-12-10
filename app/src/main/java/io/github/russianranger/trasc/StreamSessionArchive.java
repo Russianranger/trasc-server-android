@@ -170,13 +170,15 @@ final class StreamSessionArchive {
                 while((type=in.readUnsignedByte())!=0){
                     progress.check();Record r=header(in,type);Path target=validate(stage,r);actual.add(r);
                     if(actual.count>count||actual.bytes>bytes||actual.metadata>metadata)throw new IOException("Streaming payload exceeds its manifest");
-                    if(!Files.isDirectory(target.getParent(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Streaming parent directory is missing or not a real directory: "+r.name);
                     if(r.name.startsWith("worlds/")){
                         int separator=r.name.indexOf('/',7),i=ids.indexOf(r.name.substring(7,separator));if(i<0)throw new IOException("Backup contains an undeclared world");
                         String component=r.name.substring(separator+1);presence[i][0]=true;
+                        // Only the template database cache travels. Its enclosing incoming directory is synthetic.
+                        if(component.equals("template-database") && r.type=='D') Files.createDirectories(target.getParent());
                         boolean runtime=component.equals("runtime")||component.startsWith("runtime/");if(!runtime)presence[i][1]=true;
                         if(component.equals("runtime")&&r.type=='D')presence[i][2]=true;if(component.equals("configuration/settings.json")&&r.type=='F')presence[i][3]=true;
                     }
+                    if(!Files.isDirectory(target.getParent(),LinkOption.NOFOLLOW_LINKS))throw new IOException("Streaming parent directory is missing or not a real directory: "+r.name);
                     SessionArchive.checkSpace(staging,8192);
                     if(type=='D'){Files.createDirectory(target);journal(deferred,r);}
                     else if(type=='L'){Files.createFile(target);journal(deferred,r);}

@@ -70,6 +70,8 @@ import bots
 import modern_bot_bridge
 import source_updates
 import offline_sources
+import template_inputs
+import template_dependencies
 from log_retention import rotate
 
 VERSION = '0.11.0-beta'
@@ -211,7 +213,7 @@ def validate_rule(name, value):
 
 
 class Engine(ManagedContent):
-    def __init__(self, work, profile='custom', instance=None, client_kind=None, source_repo=None, source_ref=None):
+    def __init__(self, work, profile='custom', instance=None, client_kind=None, source_repo=None, source_ref=None, template_requirements=None):
         if profile not in ('custom', 'traditional', 'takp'):
             raise ValueError('Unknown world profile')
         self.profile = profile
@@ -237,6 +239,7 @@ class Engine(ManagedContent):
                 raise ValueError('The TAKP template requires its qualified source and database revision')
             default_repo, default_ref = profile_source(source_repo, source_ref or '')
         self.work = Path(work).resolve()
+        self.template_requirements = template_inputs.read(self, template_requirements)
         self.config_path = self.work / 'settings.json'
         existing = json.loads(self.config_path.read_text()) if self.config_path.exists() else None
         if existing is not None and (existing.get('profile', 'custom') != profile
@@ -256,7 +259,8 @@ class Engine(ManagedContent):
         self.config['profile'] = profile
         if named:
             self.config.update(instance=self.instance, client_kind=self.client_kind)
-        if profile == 'traditional': traditional_content.recover(self)
+        if profile == 'traditional' or (profile == 'custom' and any(f['kind'] == 'quests' for f in self.template_requirements['files'])):
+            traditional_content.recover(self)
         if profile == 'takp': takp_runtime.recover(self)
         if self.client_kind == 'rof2': client_ui.recover(self)
         self.config.setdefault('root_password', secrets.token_hex(20))
@@ -480,11 +484,7 @@ class Engine(ManagedContent):
             if self.profile == 'takp': traditional_content.validate_archive_members(archive)
             extract_archive(archive, stage)
             self.check_cancel()
-            candidates = []
-            for p in [stage] + [p for p in stage.iterdir() if p.is_dir()]:
-                if (p / 'Release-NMS-Server' / 'CMakeLists.txt').exists() or ((p / 'CMakeLists.txt').exists() and (p / 'zone').is_dir()): candidates.append(p)
-            if len(candidates) != 1: raise ValueError('Archive must contain one Triptych/EQEmu server source tree')
-            candidate = candidates[0]
+            candidate = source_updates.archive_root(stage)
             if self.profile == 'traditional' and (candidate / 'Release-NMS-Server').exists():
                 raise ValueError('Choose a traditional EQEmu source tree for this profile')
             if self.profile == 'takp':
@@ -563,7 +563,7 @@ class Engine(ManagedContent):
                 stream = stack.enter_context(gzip.GzipFile(fileobj=stream))
             yield stream
 
-    def database_catalog(self):
+    def database_catalog(self, only=None):
         """Untruncated catalog; bundle validation must not depend on UI limits.
 
         ``modified`` is Unix seconds: filesystem mtime for SQL/SQL.GZ files,
@@ -576,7 +576,7 @@ class Engine(ManagedContent):
         for root in (self.work / 'sources/current', self.work / 'incoming'):
             if not root.exists(): continue
             origin = 'uploaded' if root.name == 'incoming' else 'source'
-            for p in root.rglob('*'):
+            for p in (root.rglob('*') if only is None else ([only] if only.is_relative_to(root) else [])):
                 if not p.is_file() or p.is_symlink(): continue
                 relative = str(p.relative_to(self.work))
                 if p.name.lower().endswith(('.sql', '.sql.gz')):
@@ -805,6 +805,7 @@ class Engine(ManagedContent):
         try:
             with log_path.open('a') as output:
                 output.write(time.strftime('%Y-%m-%d %H:%M:%S ') + 'Building ' + self.profile + ' server\n')
+            template_dependencies.require(self)
             self._offline_cold_source = False
             result = self._build(args)
             if self._offline_cold_source:
@@ -920,6 +921,7 @@ class Engine(ManagedContent):
                 'staged': True, 'bot_creation_bridge_unavailable': bot_creation_bridge_unavailable}
 
     def deploy(self, args):
+        template_dependencies.require(self)
         if self.profile == 'takp': return takp_runtime.deploy(self, args)
         if self.profile == 'traditional': return traditional_runtime.deploy(self, args)
         if self.server_running(): raise ValueError('Stop the server before deploying binaries')
@@ -1455,6 +1457,8 @@ class Engine(ManagedContent):
         if args.get('__profile', self.profile) != self.profile:
             raise ValueError('World profile changed. Refresh before continuing.')
         client_identity.guard_operation(self, op)
+        if op.startswith('template_input'):
+            return template_inputs.dispatch(self, op, args)
         if op == 'offline_verify_build':
             import offline_build
             return offline_build.clean_build(self, args)
@@ -1600,7 +1604,7 @@ def serve(work, port, token, profile='custom', **template):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','offline_build_status','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','template_inputs_status','offline_build_status','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:
@@ -1628,6 +1632,7 @@ if __name__=='__main__':
     parser.add_argument('--client-kind', choices=('rof2', 'takp', 'hailstone', 'tob'))
     parser.add_argument('--source-repo')
     parser.add_argument('--source-ref')
+    parser.add_argument('--template-requirements')
     a=parser.parse_args()
     serve(a.work, a.port, Path(a.token_file).read_text().strip(), a.profile,
-          instance=a.instance, client_kind=a.client_kind, source_repo=a.source_repo, source_ref=a.source_ref)
+          instance=a.instance, client_kind=a.client_kind, source_repo=a.source_repo, source_ref=a.source_ref, template_requirements=a.template_requirements)

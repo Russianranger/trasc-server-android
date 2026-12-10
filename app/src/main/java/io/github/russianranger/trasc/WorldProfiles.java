@@ -19,6 +19,7 @@ final class WorldProfiles {
 
     final File base;
     private Properties definitions = new Properties();
+    private final Map<String,WorldRequirements> requirementsCache = new HashMap<>();
     private volatile String current="custom";
     private int operations;
     private boolean switching;
@@ -41,7 +42,7 @@ final class WorldProfiles {
         return valid(p.getProperty("active"));
     }
     private static Properties readProperties(File file) throws IOException {
-        if (Files.isSymbolicLink(file.toPath()) || !file.isFile() || file.length() > 16384)
+        if (Files.isSymbolicLink(file.toPath()) || !file.isFile() || file.length() > WorldRequirements.MAX_REGISTRY_BYTES)
             throw new IOException("Invalid world profile file");
         Properties properties = new Properties();
         try (InputStream in = new FileInputStream(file)) {
@@ -67,6 +68,7 @@ final class WorldProfiles {
             if (OPTIONAL_IDS.contains(selected) && !loaded.containsKey(selected + ".name"))
                 throw new IOException("Selected world has no profile definition");
             definitions = loaded;
+            requirementsCache.clear();
             current = selected;
             error = null;
         }
@@ -95,6 +97,10 @@ final class WorldProfiles {
     }
     synchronized String repo(String id) { return definitions.getProperty(id + ".repo", ""); }
     synchronized String ref(String id) { return definitions.getProperty(id + ".ref", ""); }
+    synchronized WorldRequirements requirements(String id) throws IOException {
+        if (!requirementsCache.containsKey(id)) requirementsCache.put(id,WorldRequirements.read(definitions,id,family(id)));
+        return requirementsCache.get(id);
+    }
     synchronized Properties definitions() {
         Properties copy = new Properties();
         copy.putAll(definitions);
@@ -120,9 +126,9 @@ final class WorldProfiles {
     }
 
     static void validateDefinitions(Properties values) throws IOException {
-        if (values.size() > OPTIONAL_IDS.size() * 6) throw new IOException("Too many profile properties");
+        if (values.size() > OPTIONAL_IDS.size() * (7 + WorldRequirements.MAX_FILES * 8 + WorldRequirements.MAX_BUILDS * 2)) throw new IOException("Too many profile properties");
         for (Object key : values.keySet()) {
-            if (!(key instanceof String) || !((String) key).matches("world[1-3][.](name|uuid|family|client|repo|ref)")
+            if (!(key instanceof String) || !((String) key).matches("world[1-3][.](name|uuid|family|client|repo|ref|requirements[.].+)")
                     || !(values.get(key) instanceof String))
                 throw new IOException("Unknown world profile property");
         }
@@ -138,6 +144,7 @@ final class WorldProfiles {
             String uuid = values.getProperty(prefix + "uuid", "");
             if (!uuid.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}") || !uuids.add(uuid))
                 throw new IOException("Invalid world identity");
+            WorldRequirements.read(values, id, values.getProperty(prefix + "family"));
             validateRecipe(values.getProperty(prefix + "family"), values.getProperty(prefix + "client"),
                     values.getProperty(prefix + "repo", ""), values.getProperty(prefix + "ref", ""));
         }
@@ -160,6 +167,11 @@ final class WorldProfiles {
     }
 
     synchronized String create(String name, String family, String client, String repo, String ref) throws IOException {
+        return create(name,family,client,repo,ref,null);
+    }
+
+    synchronized String create(String name, String family, String client, String repo, String ref,
+                               WorldRequirements requirements) throws IOException {
         if (error != null) throw new IOException(error);
         if (switching || maintenance) throw new IOException("Wait for the active world operation");
         synchronized (REGISTRY_LOCK) {
@@ -187,6 +199,7 @@ final class WorldProfiles {
                 next.setProperty(prefix + "uuid", UUID.randomUUID().toString());
                 if (repo != null && !repo.trim().isEmpty()) next.setProperty(prefix + "repo",repo.trim());
                 if (ref != null && !ref.trim().isEmpty()) next.setProperty(prefix + "ref",ref.trim());
+                if (requirements != null) requirements.write(next,id);
                 validateDefinitions(next);
                 Files.createDirectories(base.toPath());
                 Path temp = Files.createTempFile(base.toPath(), "new-worlds-", ".properties");
@@ -199,6 +212,7 @@ final class WorldProfiles {
                             StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 } finally { Files.deleteIfExists(temp); }
                 definitions = next;
+                requirementsCache.clear();
                 return id;
             }
             if (hasUnregisteredData) throw new IOException("Remaining profile slots contain unregistered world files");

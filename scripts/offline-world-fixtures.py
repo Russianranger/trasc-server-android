@@ -20,8 +20,12 @@ def fetch(url, target, digest=None):
 family = sys.argv[1]
 out = Path('offline-ci/fixtures')
 out.mkdir(parents=True, exist_ok=True)
+if family == 'template-traditional':
+    # The launcher fetches the example's PEQ and quest archives itself. Keep
+    # this path independent of the legacy downloader to qualify those URLs.
+    shutil.copyfile('docs/templates/traditional-peq.json', out/'template.json')
 lock = json.loads(Path('app/src/main/assets/server-runtime-lock.json').read_text())['archives']
-runtime = lock['traditional' if family == 'takp' else family]
+runtime = lock['traditional' if family in ('takp', 'template-traditional') else family]
 fetch(runtime['url'], out.parent/'runtime.tar.gz', runtime['sha256'])
 if family == 'takp':
     fetch('https://codeload.github.com/Russianranger/queststakp/zip/f43d4fcfa89fecd76b5ac3fb5096f8d658a6c65f', out/'quests.zip')

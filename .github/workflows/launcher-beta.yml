@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/offline-guide-0110]
+    branches: [feature/world-templates-0120]
 permissions:
   contents: read
 concurrency:
@@ -92,18 +92,18 @@ jobs:
       - name: Preserve the qualified native and matched-release payloads
         run: |
           mkdir -p runtime-work/baseline dist
-          curl --fail --location --retry 3 -o runtime-work/baseline/071.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.7.1-beta/trasc-server-android-beta-0.7.1.apk
-          python3 scripts/reuse-launcher-native.py extract --apk runtime-work/baseline/071.apk --receipt dist/native-reuse.json --expected-sha 6a1ce1f1ed78035eea7da398a21441be970da98434d29c25fa05b32de4d232ff --baseline-version 0.7.1-beta --include-camera
+          curl --fail --location --retry 3 -o runtime-work/baseline/0110.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.11.0-beta/trasc-server-android-beta-0.11.0.apk
+          python3 scripts/reuse-launcher-native.py extract --apk runtime-work/baseline/0110.apk --receipt dist/native-reuse.json --expected-sha 9c20d2b13d0466e9792833e255968040445887e4cee502c0deafeab0b82746b1 --baseline-version 0.11.0-beta --include-camera
           echo 'cc1c2af77b75f25e2644988d7c4ea11f3159ece6fc4cf43a14ea7bd6259574de  backend/matched-release.json' | sha256sum -c -
       - name: Build unsigned candidate for permanent offline signing
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.11.0-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.12.0-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='103' versionName='0.11.0-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='104' versionName='0.12.0-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -148,13 +148,13 @@ jobs:
         timeout-minutes: 6
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
-      - name: Build the signed debug upgrade baseline from TRASC 0.10.0
+      - name: Build the signed debug upgrade baseline from TRASC 0.11.0
         timeout-minutes: 6
         run: |
-          baseline=18279c0dfae0f21e39ca22daec2ed837d8d84355
+          baseline=a4773e842eede3f86cb25e1c1723e54fe07f95d6
           git fetch --depth=1 origin "$baseline"
-          git worktree add --detach "$RUNNER_TEMP/upgrade-0100" "$baseline"
-          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0100" assembleDebug
+          git worktree add --detach "$RUNNER_TEMP/upgrade-0110" "$baseline"
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0110" assembleDebug
       - name: Upgrade the previous profile and check Android WebView focus
         timeout-minutes: 9
         run: |

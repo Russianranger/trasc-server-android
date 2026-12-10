@@ -1,14 +1,16 @@
 # TRASC Server for Android
 
-**[Download TRASC Android Beta 0.11.0 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.11.0-beta/trasc-server-android-beta-0.11.0.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.11.0-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
+**[Download TRASC Android Beta 0.12.0 for ARM64](https://github.com/Russianranger/trasc-server-android/releases/download/v0.12.0-beta/trasc-server-android-beta-0.12.0.apk)** · [Release notes](https://github.com/Russianranger/trasc-server-android/releases/tag/v0.12.0-beta) · [Setup and upgrade guide](docs/guided-setup-080.md)
 
-Install over the signed 0.10.0, 0.9.2, 0.9.1, 0.9.0, 0.8.2, 0.8.1, 0.8.0 or 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
+Install over the signed 0.11.0, 0.10.0, 0.9.2, 0.9.1, 0.9.0, 0.8.2, 0.8.1, 0.8.0 or 0.7.3 beta to keep your profiles. Open **Play** to continue with the selected world. For a new installation, choose Triptych, Traditional or TAKP, then set up a world, check existing files or restore a backup. The launcher checks the files you select and shows a plan before importing your world.
 
 **Prepare an offline rebuild.** In **Setup → Offline runtime archive**, download and save the pinned runtime to your device or SD card. Import your server source and open **Manage → Updates & builds → Check readiness**. For Traditional, supply missing websocketpp headers with **Import websocketpp** or **Prepare dependencies online**. **Export prepared source** saves the source revision and its verified dependencies. Import that ZIP and the matching runtime archive on another device. Database, quests and maps are separate inputs for starting a new world. A complete session backup carries installed world data and characters.
 
 **User guide** opens from the launcher header and from short links beside the relevant task or error. The guide is included in the APK. Close it or press Android Back to return to the same task. The new runtime archive and source tools can be used without rebuilding a working server.
 
 **Add a named world** from the World profile switcher. Choose **Add world**, enter a name, select a server template and client, then create it. The switcher holds the three built-in worlds and up to three additional worlds. Each new world starts with its own setup, characters, database and client files. Two worlds can use the same template. Triptych-compatible and Traditional worlds can specify a compatible GitHub fork and revision under **Server source**. TAKP uses its pinned source.
+
+**Template requirements.** A maintainer can declare checksummed dependencies, database, quests, maps, server assets and accepted client builds for a named world. Import a template in **Add world**, review its requirements, then fetch or import each file in **Setup → Template requirements**. [Player and maintainer guide](docs/world-templates.md) · [Download the Traditional PEQ example](https://github.com/Russianranger/trasc-server-android/releases/download/v0.12.0-beta/traditional-peq.json)
 
 Select a world and choose **Export template** to share its setup choices. On another installation, **Add world → Import template file** fills in the form for review. Use a session backup to transfer the installed game data and characters. Setup or updates may need internet access. An installed local world can be played offline.
 

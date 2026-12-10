@@ -2,7 +2,7 @@
 # Run only on the disposable x86_64 emulator allocated by launcher-beta.yml.
 set -euo pipefail
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
-baseline="${RUNNER_TEMP:?}/upgrade-0100/app/build/outputs/apk/debug/app-debug.apk"
+baseline="${RUNNER_TEMP:?}/upgrade-0110/app/build/outputs/apk/debug/app-debug.apk"
 candidate=app/build/outputs/apk/debug/app-debug.apk
 instrument=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 package=io.github.russianranger.trasc.release
@@ -21,7 +21,7 @@ mkdir -p "$fixture/server/bin"
 deployed=files/profiles/world1/work/server/bin
 adb exec-out run-as "$package" cat "$deployed/zone" > "$fixture/server/bin/zone"
 # Generate the prior release's actual receipt for these disposable zone bytes.
-PYTHONPATH="$RUNNER_TEMP/upgrade-0100/backend" python3 - "$fixture" <<'OLDRECEIPT'
+PYTHONPATH="$RUNNER_TEMP/upgrade-0110/backend" python3 - "$fixture" <<'OLDRECEIPT'
 import hashlib, json, sys
 from pathlib import Path
 import inventory_bridge
@@ -45,7 +45,7 @@ import sys
 from types import SimpleNamespace
 import inventory_bridge
 assert inventory_bridge.deployed(SimpleNamespace(profile='custom', work=Path(sys.argv[1])))
-print('PASS upgraded launcher recognizes the 0.10.0 inventory-move receipt and zone hash')
+print('PASS upgraded launcher recognizes the 0.11.0 inventory-move receipt and zone hash')
 NEWRECEIPT
 # The following first-visit focus tests require an empty emulator sandbox.
 adb shell pm clear "$package" | grep -F Success

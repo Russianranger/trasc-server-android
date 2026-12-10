@@ -11,6 +11,7 @@ import tempfile
 import offline_sources
 import source_updates
 import takp_build
+import template_dependencies
 import traditional_build
 
 # The compiler consumes these server directories. Database dumps, maps and
@@ -129,6 +130,12 @@ def status(engine):
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         return dict(state, status='runtime_missing', message=str(error), actions=['install_runtime', 'check'])
     try:
+        missing_inputs = template_dependencies.missing(engine)
+        if missing_inputs:
+            labels = [item['label'] for item in missing_inputs]
+            return dict(state, status='dependency_missing', missing=labels,
+                        message='Open Setup → Template requirements and apply ' + labels[0] + '.',
+                        actions=['template_requirements', 'check'])
         if engine.profile == 'takp':
             takp_build.qualify_source(source, engine.check_cancel)
             known = True

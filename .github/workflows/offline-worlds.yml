@@ -1,7 +1,7 @@
 name: Cold build, deploy and start offline worlds
 on:
   push:
-    branches: [feature/offline-guide-0110]
+    branches: [feature/offline-guide-0110, feature/world-templates-0120]
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,7 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: [custom, traditional, takp]
+        family: [custom, traditional, takp, template-traditional]
+    env:
+      # Only the template scenario keeps acquired inputs when going offline.
+      # The other matrix entries start their offline step with a fresh /work.
+      NAMED_WORLD_MOUNT: ${{ matrix.family == 'template-traditional' && '/work' || '/unused-named-world' }}
     steps:
       - uses: actions/checkout@v4
       - name: Download the exact archived runtime and world inputs
@@ -27,7 +31,8 @@ jobs:
         env:
           FAMILY: ${{ matrix.family }}
         run: |
-          docker run --rm -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
+          mkdir -p offline-ci/named-world
+          docker run --rm -v "$PWD/offline-ci/named-world:$NAMED_WORLD_MOUNT" -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
             -v "$PWD/offline-ci/fixtures:/fixtures" offline-runtime:qualified \
             python3 -u /tests/qualify_offline_world.py prepare "$FAMILY"
       - name: Import into a fresh named world, compile, deploy and start with only loopback
@@ -35,7 +40,7 @@ jobs:
           FAMILY: ${{ matrix.family }}
         run: |
           mkdir -p offline-ci/evidence
-          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
+          docker run --rm --network none -v "$PWD/offline-ci/named-world:$NAMED_WORLD_MOUNT" -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" \
             -v "$PWD/offline-ci/fixtures:/fixtures:ro" -v "$PWD/offline-ci/evidence:/evidence" \
             offline-runtime:qualified python3 -u /tests/qualify_offline_world.py offline "$FAMILY"
       - uses: actions/upload-artifact@v4

@@ -363,9 +363,7 @@ public final class MainActivity extends Activity {
                         case "native_state": result=runtime.nativeState();break;
                         case "profile_create": {
                             String world=WorldTemplate.create(runtime.profiles,args);
-                            result=new JSONObject().put("id",world).put("name",runtime.profiles.displayName(world))
-                                    .put("family",runtime.profiles.family(world)).put("client",runtime.profiles.clientKind(world))
-                                    .put("repo",runtime.profiles.repo(world)).put("ref",runtime.profiles.ref(world));
+                            result=WorldTemplate.worldRecord(runtime.profiles,world);
                             break;
                         }
                         case "profile_template_open":
@@ -452,6 +450,7 @@ public final class MainActivity extends Activity {
                         case "set_takp_skeletons":
                         case "source_update_preview": case "source_update_apply":
                         case "build_update": case "deploy_update": case "offline_verify_build":
+                        case "template_input_import": case "template_input_download": case "template_input_apply":
                         case "offline_source_prepare": case "offline_source_dependency": case "offline_source_export":
                         case "client_dll_sdk": case "client_dll_download":
                         case "opcode_apply": case "opcode_restore":
@@ -525,6 +524,15 @@ public final class MainActivity extends Activity {
         }catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
     }
     private static final class JSONObjectSafeCancelled {final JSONObject value=new JSONObject();JSONObjectSafeCancelled(){try{value.put("cancelled",true).put("message","File selection cancelled");}catch(Exception ignored){}}}
+    private String documentName(Uri uri,String fallback) {
+        try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(cursor!=null && cursor.moveToFirst() && !cursor.isNull(0)){
+                String name=cursor.getString(0);
+                if(name!=null && !name.isEmpty()) return name;
+            }
+        }
+        return fallback;
+    }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
         if(request!=IMPORT&&request!=EXPORT)return;
@@ -535,12 +543,17 @@ public final class MainActivity extends Activity {
         if(code!=RESULT_OK||data==null||data.getData()==null){if(transferLease!=null)transferLease.close();reply(id,new JSONObjectSafeCancelled().value,null);return;}
         if(transferLease==null){reply(id,null,new IOException("Reopen the file picker in the selected profile"));return;}
         Uri uri=data.getData();
-        if("template-open".equals(kind)||"template-save".equals(kind)){
+        if("template-open".equals(kind)||"template-save".equals(kind)||"template-fingerprint".equals(kind)){
             boolean accepted=submit(()->{
                 try {
                     if("template-save".equals(kind)){
                         try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){WorldTemplate.write(out,launcher);}
                         reply(id,new JSONObject().put("saved",true),null);
+                    } else if("template-fingerprint".equals(kind)) {
+                        String filename=documentName(uri,"");
+                        try(InputStream in=getContentResolver().openInputStream(uri)){
+                            reply(id,new JSONObject().put("filename",filename).put("sha256",WorldTemplate.fingerprint(in)),null);
+                        }
                     } else {
                         try(InputStream in=getContentResolver().openInputStream(uri)){
                             reply(id,new JSONObject().put("template",WorldTemplate.read(in)),null);
@@ -596,10 +609,7 @@ public final class MainActivity extends Activity {
                     }
                     reply(id,new JSONObject().put("message","File exported"),null);return;
                 }
-                String name="import.zip";
-                try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
-                    if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
-                }
+                String name=documentName(uri,"import.zip");
                 name=name.replaceAll("[^a-zA-Z0-9._-]","_");if(name.length()>160)name=name.substring(name.length()-160);
                 String unique=System.currentTimeMillis()+"-"+name;
                 temp=("session".equals(kind)||allImport)?new File(getCacheDir(),runtime.profiles.current()+"/"+unique):new File(runtime.work,"incoming/"+unique);
