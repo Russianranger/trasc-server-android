@@ -45,11 +45,11 @@ def _parts(url):
              and all(32 < ord(c) < 127 for c in url) and '\\' not in url, 'Invalid template download URL')
     p = urlsplit(url)
     host = p.hostname or ''
-    _require(p.scheme == 'https' and p.username is None and p.password is None and not p.fragment
+    _require(url.startswith('https://') and p.scheme == 'https' and p.username is None and p.password is None and '#' not in url
              and p.port in (None, 443) and '.' in host and len(host) <= 253
              and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part) for part in host.split('.'))
              and not host.endswith(('.local', '.localhost', '.internal', '.home.arpa')) and host != 'home.arpa'
-             and not re.fullmatch(r'[0-9.]+', host), 'Template downloads require a public HTTPS hostname')
+             and host.split('.')[-1][0].isalpha(), 'Template downloads require a public HTTPS hostname')
     return p
 
 
@@ -271,11 +271,41 @@ def _replace_required(engine, kind):
     return folder.exists() and (kind != 'maps' or any(folder.iterdir()))
 
 
+def _client_evidence(engine):
+    root = engine.work/'client/current'
+    receipt = custom_deployment.confined(engine, root/'trasc-client.json')
+    if not receipt.is_file():
+        return client_identity.inspect(engine)
+    record = client_identity._receipt(engine, receipt)
+    name = record.get('executable', 'eqgame.exe')
+    if not isinstance(name,str) or name.casefold() not in ('eqgame.exe','hailstone.exe','hailstone'):
+        raise ValueError('The client import receipt has an invalid executable. Import the selected client again.')
+    executable = custom_deployment.confined(engine, root/name)
+    if not executable.is_file():
+        return client_identity.inspect(engine)
+    evidence = (_identity(receipt.stat()), _identity(executable.stat()))
+    last = getattr(engine, '_template_client_evidence', None)
+    if last and last[0] == evidence:
+        return last[1]
+    result = client_identity.inspect(engine)
+    engine.check_cancel()
+    if result.get('fingerprint'):
+        _require(evidence == (_identity(receipt.stat()), _identity(executable.stat())),
+                 'The client changed while checking its fingerprint. Check the template again.')
+        engine._template_client_evidence = (evidence, result)
+    return result
+
+
 def client_status(engine, builds):
     result = {'builds':builds, 'fingerprint':'', 'state':'unspecified', 'message':'Any build supported by the selected client adapter.'}
     if not builds:
         return result
-    identity = client_identity.inspect(engine)
+    try:
+        identity = _client_evidence(engine)
+        engine.check_cancel()
+    except (OSError, ValueError, TypeError) as error:
+        engine.check_cancel()
+        return dict(result, state='unknown', message=str(error))
     digest = identity.get('fingerprint', '')
     if not digest:
         state = 'missing' if identity['verification'] == 'missing' else 'unknown'
@@ -301,6 +331,7 @@ def _row(engine, item):
         if not source and _cache(engine,item).exists():
             row['message'] = 'Cached file failed its SHA-256 check. Import or download another copy.'
     except (OSError, ValueError) as error:
+        engine.check_cancel()
         row['message'] = str(error)
     return row
 
@@ -370,7 +401,10 @@ def _apply(engine, item, args):
     except Exception as error:
         setup_workflow.operation_finished(engine,op,action,error=error)
         raise
-    setup_workflow.operation_finished(engine,op,action)
+    try:
+        setup_workflow.operation_finished(engine,op,action)
+    except (ValueError,OSError) as error:
+        engine.log('Template input applied; setup verification needs attention: ' + str(error))
 
 
 def dispatch(engine, op, args):
@@ -389,7 +423,21 @@ def dispatch(engine, op, args):
         _require(isinstance(name,str) and name and Path(name).name == name and name not in ('.','..') and '\\' not in name,
                  'Choose a file from this world’s incoming directory')
         path = custom_deployment.confined(engine, engine.work/'incoming'/name)
-        store(engine,file,path)
+        if re.fullmatch(r'[.]trasc-template-[A-Za-z0-9-]+[.]part', name):
+            # SAF already streamed this privately owned staging file onto the
+            # world filesystem. Verify and promote it without a second copy.
+            try:
+                _require(custom_deployment.digest(path, engine.check_cancel) == file['sha256'],
+                         'SHA-256 mismatch for ' + file['filename'] + '. Choose the declared revision.')
+                destination = _cache(engine, file)
+                custom_deployment._mkdir(engine, destination.parent)
+                engine.check_cancel()
+                os.replace(path, destination)
+                custom_deployment._fsync(destination.parent)
+            finally:
+                path.unlink(missing_ok=True)
+        else:
+            store(engine,file,path)
     elif op == 'template_input_apply':
         _apply(engine,file,args)
     else:

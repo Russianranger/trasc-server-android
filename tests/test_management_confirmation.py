@@ -188,7 +188,7 @@ def executed_confirmations():
         resources.write_text('package android; public final class R {public static final class string {public static final int cancel=17039360;}}')
         harness.write_text(HARNESS.replace('__PRODUCTION_CALLBACK__', callback))
         subprocess.run(['java', '-m', 'jdk.compiler/com.sun.tools.javac.Main', '-d', str(directory),
-                        str(PACKAGE / 'WorldProfiles.java'), str(view), str(resources), str(harness)],
+                        str(PACKAGE / 'WorldRequirements.java'), str(PACKAGE / 'WorldProfiles.java'), str(view), str(resources), str(harness)],
                        check=True, capture_output=True, text=True, timeout=60)
         outputs = {}
         for scenario in scenarios:

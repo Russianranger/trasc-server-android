@@ -186,7 +186,7 @@ def executed_native_snapshots():
         json_file.write_text(JSON_SOURCE)
         harness_file.write_text(HARNESS.replace('__PRODUCTION_METHODS__', methods))
         subprocess.run(['java', '-m', 'jdk.compiler/com.sun.tools.javac.Main', '-d', str(directory),
-                        str(PACKAGE / 'WorldProfiles.java'), str(json_file), str(harness_file)],
+                        str(PACKAGE / 'WorldRequirements.java'), str(PACKAGE / 'WorldProfiles.java'), str(json_file), str(harness_file)],
                        check=True, capture_output=True, text=True, timeout=60)
         result = subprocess.run(['java', '-cp', str(directory), 'io.github.russianranger.trasc.ClientNativeStatusHostTest',
                                  str(directory / 'worlds')], check=True, capture_output=True, text=True, timeout=30)

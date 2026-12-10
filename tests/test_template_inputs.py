@@ -1,5 +1,6 @@
 import contextlib
 import hashlib
+import gzip
 import io
 import json
 from pathlib import Path
@@ -97,16 +98,78 @@ class TestTemplateInputs(unittest.TestCase):
             e.dispatch('template_input_apply',dict(id='database',confirm=True,replace=True,selection=ids[0]))
             self.assertEqual(apply.call_args.args[0]['selection'],ids[0])
 
-    def test_custom_quests_install_through_transaction_and_guard_stock_guilded_plan(self):
+    def test_pinned_peq_bundle_and_compressed_database_keep_the_original_format(self):
+        import peq_database
+        parts = {name:b'SELECT 1;' for name in peq_database.PARTS}
+        parts['create_all_tables.sql'] = ''.join('SOURCE ' + name + ';\n' for name in peq_database.PARTS)
+        fixtures = [(zipped(parts),'peq.zip','peq_bundle'),(gzip.compress(b'SELECT 42;'),'archive.sql.gz','sql')]
+        for data, filename, kind in fixtures:
+            f = item('database',data,filename)
+            e = self.engine([f])
+            choices = self.import_file(e,f,data)['database_choices']
+            self.assertEqual(len(choices),1)
+            selected = choices[0]['id']
+            candidate = next(c for c in e.database_catalog() if c['id'] == selected)
+            self.assertEqual(candidate['kind'],kind)
+            if kind == 'sql':
+                with e.database_stream(selected) as inp:
+                    self.assertEqual(inp.read(),b'SELECT 42;')
+            else:
+                self.assertEqual(len(candidate['selections']),5)
+
+    def test_native_pick_is_verified_promoted_in_place_and_cleared_on_failure(self):
+        data = b'input'
+        f = item('database',data,'world.sql')
+        e = self.engine([f])
+        incoming = e.work/'incoming/.trasc-template-123456.part'
+        for valid in (True,False):
+            incoming.write_bytes(data if valid else b'wrong')
+            inode = incoming.stat().st_ino
+            args = {'id':f['id'],'file':incoming.name}
+            if valid:
+                e.dispatch('template_input_import',args)
+                self.assertEqual(template_inputs.cached(e,f).stat().st_ino,inode)
+            else:
+                with self.assertRaisesRegex(ValueError,'SHA-256 mismatch'):
+                    e.dispatch('template_input_import',args)
+                self.assertEqual(template_inputs.cached(e,f).read_bytes(),data)
+            self.assertFalse(incoming.exists())
+
+    def test_custom_quests_install_through_transaction_and_guard_stock_guided_plan(self):
         data = zipped({'quests/qeynos/quest.pl':'sub EVENT_SAY {}'})
         f = item('quests',data)
         e = self.engine([f],family='custom')
+        import matched_release
+        e.config['ref'] = matched_release.pin()['source_commit']
+        self.assertFalse(matched_release.eligible(e))
         self.import_file(e,f,data)
         row = e.dispatch('template_input_apply',dict(id='quests',confirm=True))['inputs'][0]
         self.assertEqual(row['state'],'applied')
         self.assertTrue((e.work/'server/quests/qeynos/quest.pl').is_file())
         with self.assertRaisesRegex(ValueError,'Template requirements'):
             template_inputs.guard_setup(e,'setup_matched_install',{})
+
+    def test_client_fingerprint_rechecks_changed_binary_without_blocking_world_files(self):
+        from test_client_identity import windows
+        from client_identity import inspect
+        binary = windows(b'Example client',machine=0x14c)
+        data = zipped({'maps/base/qeynos.map':'map'})
+        f = item('maps',data)
+        e = self.engine([f],[{'label':'RoF2', 'sha256':hashlib.sha256(binary).hexdigest()}])
+        (e.work/'incoming/client.zip').write_bytes(zipped({'Example/EqGame.exe':binary}))
+        e.dispatch('import_client_zip',{'file':'client.zip'})
+        with patch('client_identity.inspect', wraps=inspect) as check:
+            for _ in range(2):
+                self.assertEqual(e.dispatch('template_inputs_status',{})['client']['state'],'matched')
+            check.assert_called_once()
+            (e.work/'client/current/EqGame.exe').write_bytes(binary+b'changed')
+            self.assertEqual(e.dispatch('template_inputs_status',{})['client']['state'],'mismatch')
+            self.assertEqual(check.call_count,2)
+        (e.work/'client/current/trasc-client.json').write_text('malformed')
+        results = e.dispatch('template_inputs_status',{})
+        self.assertEqual(results['client']['state'],'unknown')
+        self.assertEqual(results['inputs'][0]['state'],'missing')
+        self.assertEqual(self.import_file(e,f,data)['state'],'available')
 
     def test_downloader_cache_reuse_and_redirect_dns_scope(self):
         data = zipped({'maps/base/test.map':'x'})

@@ -71,7 +71,7 @@ const templateEditor = (() => {
  }
  function counts(){
   const files=$('template-editor-files').children.length,builds=$('template-editor-builds').children.length;
-  $('template-editor-count').textContent=files||builds?files+' files · '+builds+' client builds':'';
+  $('template-editor-count').textContent=files||builds?files+' '+(files===1?'file':'files')+' · '+builds+' client '+(builds===1?'build':'builds'):'';
  }
  function add(type,entry={},open=true) {
   const file=type==='file',parent=$(file?'template-editor-files':'template-editor-builds');

@@ -63,6 +63,11 @@ def eligible(engine):
     """Only install the pinned binary, schema and client package on its matching template."""
     if engine.profile != 'custom' or getattr(engine, 'client_kind', 'rof2') != 'rof2':
         return False
+    import template_inputs
+    # The package includes its own binaries, seed and quests. A named
+    # world's declared substitutes must go through its source build.
+    if any(f['kind'] in ('database', 'dependency', 'quests') for f in template_inputs.declarations(engine)['files']):
+        return False
     repo = engine.config.get('repo', TRIPTYCH_REPOSITORY).rstrip('/').removesuffix('.git').casefold()
     if repo != TRIPTYCH_REPOSITORY.casefold():
         return False

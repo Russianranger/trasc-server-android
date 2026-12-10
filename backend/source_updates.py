@@ -256,6 +256,9 @@ def _baseline(engine, current, actual, folder):
         if (info.get('format') != FORMAT or info.get('profile') != engine.profile
                 or info.get('source') != marker or info.get('tree_sha256') != identity(expected)):
             raise ValueError('Source provenance changed; keep local files and reimport the original source to establish a baseline')
+        if expected.keys() != actual.keys():
+            import template_dependencies
+            return template_dependencies.recover_new_inputs(engine, current, actual, expected)
         return expected
     if marker.get('type') != 'github' or not re.fullmatch('[0-9a-f]{40}', str(marker.get('commit', ''))):
         raise ValueError('This older offline import has no verified update baseline. Keep it backed up and reimport the original source ZIP first')

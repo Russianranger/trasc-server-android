@@ -169,7 +169,7 @@ def executed_reviews():
         paths=[]
         for name,text in files.items():
             path=directory/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(text);paths.append(str(path))
-        subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-d',str(directory),str(PACKAGE/'WorldProfiles.java'),*paths],check=True,capture_output=True,text=True,timeout=60)
+        subprocess.run(['java','-m','jdk.compiler/com.sun.tools.javac.Main','-d',str(directory),str(PACKAGE/'WorldRequirements.java'),str(PACKAGE/'WorldProfiles.java'),*paths],check=True,capture_output=True,text=True,timeout=60)
         outcomes={}
         for scenario in scenarios:
             world=directory/'worlds'/scenario;world.mkdir(parents=True)

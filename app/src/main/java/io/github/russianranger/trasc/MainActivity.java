@@ -612,7 +612,13 @@ public final class MainActivity extends Activity {
                 String name=documentName(uri,"import.zip");
                 name=name.replaceAll("[^a-zA-Z0-9._-]","_");if(name.length()>160)name=name.substring(name.length()-160);
                 String unique=System.currentTimeMillis()+"-"+name;
-                temp=("session".equals(kind)||allImport)?new File(getCacheDir(),runtime.profiles.current()+"/"+unique):new File(runtime.work,"incoming/"+unique);
+                if ("template-input".equals(kind)) {
+                    // The verified-input job owns and releases this private staging copy, including on mismatch.
+                    temp=File.createTempFile(".trasc-template-", ".part", new File(runtime.work,"incoming"));
+                    unique=temp.getName();
+                } else {
+                    temp=("session".equals(kind)||allImport)?new File(getCacheDir(),runtime.profiles.current()+"/"+unique):new File(runtime.work,"incoming/"+unique);
+                }
                 runtime.status="Copying "+name+"…";
                 if(allImport) {
                     // Seekable document providers can be verified directly. This avoids an extra

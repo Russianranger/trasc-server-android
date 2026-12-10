@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -88,6 +89,19 @@ class TemplateDependencyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'exact dependency'):
             recipient.import_source({'file':incoming.name})
         self.assertEqual(original, source_updates.inventory(recipient.source_root()))
+        # The prepared source inventory is advisory. Even recomputing it cannot
+        # override the template's independently pinned dependency bytes.
+        local_header = 'Release-NMS-Server/libs/fork/include/library.h'
+        fake = b'#define API 2'
+        changed_entries = dict(original)
+        changed_entries[local_header] = dict(bytes=len(fake), sha256=hashlib.sha256(fake).hexdigest(), executable=False)
+        manifest = json.loads(files[offline_sources.MANIFEST])
+        manifest['tree_sha256'] = source_updates.identity(changed_entries)
+        self.zip(incoming, dict(files, **{'source/'+local_header:fake,
+                                          offline_sources.MANIFEST:json.dumps(manifest)}))
+        with self.assertRaisesRegex(ValueError, 'different files'):
+            recipient.import_source({'file':incoming.name})
+        self.assertEqual(original, source_updates.inventory(recipient.source_root()))
         recipient.template_requirements = template_inputs.EMPTY
         shutil.copyfile(saved, incoming)
         with self.assertRaisesRegex(ValueError, 'matching'):
@@ -95,7 +109,11 @@ class TemplateDependencyTest(unittest.TestCase):
         self.assertEqual(original, source_updates.inventory(recipient.source_root()))
 
     def test_source_update_keeps_installed_dependency(self):
+        ledger = self.engine.work/'sources/managed-source.json'
+        pre_install = ledger.read_bytes()
         self.apply()
+        # Process loss after the atomic directory move and before receipt save.
+        ledger.write_bytes(pre_install)
         self.source_files['Release-NMS-Server/zone/zone.cpp'] = 'new revision'
         self.zip(self.source,self.source_files)
         preview = self.engine.source_update_preview({'file':self.source.name})

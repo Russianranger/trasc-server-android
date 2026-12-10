@@ -24,9 +24,9 @@ For each file, give the player a recognizable label and filename. Supply an HTTP
 | Server assets | A bundle accepted by the Traditional server asset importer | Traditional |
 | Supported client build | A label and SHA-256 for the client executable. Any listed digest can match | All three, for the selected client |
 
-A world can declare multiple dependencies. Each content type has one active input, so package related files together. If a fork expects a library under `submodules/example` and its ZIP begins with `example-1.2/include/`, set the target to `submodules/example` and the wrapper to `example-1.2`. The compiler can then read `submodules/example/include/` offline. Choose targets that the fork already uses.
+A world can declare multiple dependencies. Each content type has one active input, so package related files together. If a fork expects a library under `submodules/example` and its ZIP begins with `example-1.2/include/`, set the target to `submodules/example` and the wrapper to `example-1.2`. The compiler can then read `submodules/example/include/` offline. Choose targets that the fork already uses. A dependency ZIP can contain up to 20,000 entries and 256 MiB of expanded data. Applying a dependency preserves any conflicting files already present in the source and reports their destination for review.
 
-The build check measures the imported client against the maintainer’s list. A match identifies that executable. The existing launch capabilities still apply to Project Hailstone and The Outer Brood. A fork that needs a different compiler, database layout or client protocol may also need a launcher adapter.
+The client check compares the imported executable against the maintainer’s list. A match identifies that executable. The existing launch capabilities still apply to Project Hailstone and The Outer Brood. A fork that needs a different compiler, database layout or client protocol may also need a launcher adapter.
 
 ## JSON and offline transfer
 

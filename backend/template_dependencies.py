@@ -183,6 +183,20 @@ def apply(engine, item, path):
     return {'message': 'Verified and installed ' + item['label'] + ' into ' + item['target'] + '.'}
 
 
+def recover_new_inputs(engine, root, actual, expected):
+    """Recover the narrow interval between installing a library and saving its receipt."""
+    import template_inputs
+    for item in dependencies(engine):
+        prefix = _target(root, item).relative_to(root).as_posix() + '/'
+        if any(name.startswith(prefix) for name in expected):
+            continue  # A previous managed input must still go through normal conflict checks.
+        files = {name[len(prefix):]:entry for name, entry in actual.items() if name.startswith(prefix)}
+        archive = template_inputs.cached(engine, item)
+        if files and archive and files == _expected(engine, archive, item):
+            expected.update({prefix + name:entry for name, entry in files.items()})
+    return expected
+
+
 def prepare_candidate(engine, root, *, update):
     """Hydrate imported/reviewed source with this world's already acquired inputs."""
     import template_inputs
