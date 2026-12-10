@@ -41,14 +41,14 @@ def inspect(apk, version, code):
 
 
 repository = 'Russianranger/trasc-server-android'
-tag = 'v0.11.0-beta'
+tag = 'v0.12.0-beta'
 source = os.environ['GITHUB_SHA']
 require(os.environ['GITHUB_REPOSITORY'] == repository
         and os.environ['GITHUB_REF'] == 'refs/heads/main'
         and os.environ['GITHUB_EVENT_NAME'] == 'push', 'Expected a main push')
 tools = Path(os.environ['ANDROID_HOME']) / 'build-tools/35.0.0'
 identity = json.loads(Path('docs/release-signing.json').read_text())
-proof = Path('docs/offline-signature-0110.json')
+proof = Path('docs/offline-signature-0120.json')
 recipe = json.loads(proof.read_text())
 build = recipe['build_commit']
 run_id = int(recipe['build_run'])
@@ -56,64 +56,76 @@ run = api(f'actions/runs/{run_id}')
 require(run['head_sha'] == build and run['conclusion'] == 'success'
         and run['path'] == '.github/workflows/launcher-beta.yml'
         and run['head_repository']['full_name'] == repository
-        and run['event'] == 'push' and run['head_branch'] == 'feature/offline-guide-0110',
+        and run['event'] == 'push' and run['head_branch'] == 'feature/world-templates-0120',
         'The APK must come from the reviewed launcher branch and passing workflow')
 jobs = api(f'actions/runs/{run_id}/jobs')['jobs']
 require({job['name'] for job in jobs if job['conclusion'] == 'success'}
         == {'apk', 'regression', 'android-focus', 'zone-custom', 'zone-traditional', 'proot-offline', 'hailstone-smoke', *(f'browser ({i})' for i in range(4))}, 'Incomplete test run')
-offline_id = 48389411193
+offline_id = 48473393276
 offline = api(f'actions/runs/{offline_id}')
-require(offline['conclusion'] == 'success' and offline['path'] == '.github/workflows/offline-worlds.yml'
-        and offline['head_repository']['full_name'] == repository and offline['head_branch'] == 'feature/offline-guide-0110',
+require(offline['conclusion'] == 'success'
+        and offline['path'] == '.github/workflows/offline-worlds.yml'
+        and offline['head_repository']['full_name'] == repository and offline['head_branch'] == 'feature/world-templates-0120',
         'Offline end-to-end qualification is required')
 cold_jobs = api(f'actions/runs/{offline_id}/jobs')['jobs']
 require({j['name'] for j in cold_jobs if j['conclusion'] == 'success'} ==
-        {f'world ({f})' for f in ('custom','traditional','takp')}, 'Incomplete offline build qualification')
+        {f'world ({f})' for f in ('custom','traditional','takp','template-traditional')}, 'Incomplete offline build qualification')
+# The ARM64 jobs consume these tracked inputs. Browser or Android-only fixes
+# may reuse a successful qualification of identical inputs from an ancestor.
+cold_inputs = (
+    '.github/workflows/offline-worlds.yml', 'backend', 'runtime',
+    'app/src/main/assets/server-runtime-lock.json', 'docs/templates/traditional-peq.json',
+    'scripts/offline-world-fixtures.py', 'tests/qualify_offline_world.py',
+    'tests/qualify_template_world.py', 'tests/integration_traditional_runtime.py',
+)
 call('git', 'merge-base', '--is-ancestor', offline['head_sha'], build)
-call('git', 'diff', '--exit-code', offline['head_sha'], build, '--', 'backend', 'runtime',
-     'app/src/main/assets/server-runtime-lock.json', '.github/workflows/offline-worlds.yml',
-     'scripts/offline-world-fixtures.py', 'tests/qualify_offline_world.py', 'tests/integration_traditional_runtime.py')
+call('git', 'diff', '--exit-code', offline['head_sha'], build, '--', *cold_inputs)
 call('git', 'merge-base', '--is-ancestor', build, source)
 changes = set(call('git', 'diff', '--name-only', build, source).splitlines())
 require(changes <= {str(proof), 'scripts/publish-launcher-beta.py', '.github/workflows/publish-launcher-beta.yml',
-                    'docs/release-0110-beta-notes.md'}, 'Sources changed after qualification')
+                    'docs/release-0120-beta-notes.md'}, 'Sources changed after qualification')
 require(api('git/ref/heads/main')['object']['sha'] == source, 'Main advanced')
 dist = Path('dist')
 call('gh', 'run', 'download', str(run_id), '--name', 'launcher-beta-unsigned', '--dir', dist)
 require((dist / 'launcher-commit.txt').read_text().strip() == build, 'Wrong build receipt')
-apk = dist / 'trasc-server-android-beta-0.11.0.apk'
-unsigned = dist / 'trasc-server-android-beta-0.11.0-unsigned.apk'
+apk = dist / 'trasc-server-android-beta-0.12.0.apk'
+unsigned = dist / 'trasc-server-android-beta-0.12.0-unsigned.apk'
 print(call(sys.executable, 'scripts/apk-offline-signature.py', 'apply', '--unsigned', unsigned,
            '--signed', apk, '--recipe', proof))
-signature = inspect(apk, '0.11.0-beta', 103)
+signature = inspect(apk, '0.12.0-beta', 104)
 require(sha(apk) == recipe['signed_sha256'], 'Signed bytes changed')
 receipt = dist / 'native-reuse.json'
 for candidate in [apk, dist / 'previous.apk']:
     if candidate != apk:
-        previous = api('releases/tags/v0.10.0-beta')
+        previous = api('releases/tags/v0.11.0-beta')
         matches = [asset for asset in previous['assets'] if asset['name'].lower().endswith('.apk')]
         require(len(matches) == 1, 'Expected one previously published beta APK')
         call('curl', '-fsSL', '--retry', '3', matches[0]['browser_download_url'], '-o', candidate)
-        inspect(candidate, '0.10.0-beta', 102)
+        inspect(candidate, '0.11.0-beta', 103)
     print(call(sys.executable, 'scripts/reuse-launcher-native.py', 'verify',
                '--apk', candidate, '--receipt', receipt))
 
 (dist / 'apk-signing.txt').write_text(signature + '\n')
-(dist / 'SHA256SUMS').write_text(sha(apk) + '  ' + apk.name + '\n')
+template = Path('docs/templates/traditional-peq.json')
+(dist / 'SHA256SUMS').write_text(''.join(f'{sha(asset)}  {asset.name}\n' for asset in (apk, template)))
 (dist / 'release-build.json').write_text(json.dumps(dict(
-    file=apk.name, version='0.11.0-beta', version_code=103, application_id=identity['application_id'],
-    commit=build, publication_commit=source, run_id=run_id, sha256=sha(apk),
+    file=apk.name, version='0.12.0-beta', version_code=104, application_id=identity['application_id'],
+    commit=build, publication_commit=source, run_id=run_id, offline_worlds_run_id=offline_id,
+    offline_worlds_commit=offline['head_sha'], sha256=sha(apk),
+    example_template=dict(file=template.name, sha256=sha(template)),
     signing_certificate_sha256=identity['certificate_sha256']), indent=2) + '\n')
-assets = [apk, dist / 'SHA256SUMS', dist / 'release-build.json', dist / 'apk-signing.txt', receipt]
-preview = dist / 'offline-preview'
-images = {'offline-build.png': (3, '396cd517329763e7395bce8757f2013709f065775ee02f757fda9e27ef85da55'), 'offline-guide.png': (0, '3e6b3204d23f9d09ff45da86122e5442151d7eb1eb939842d587592c5a70d3b8')}
+require(json.loads(template.read_text()).get('version') == 2, 'Missing version 2 example template')
+assets = [apk, dist / 'SHA256SUMS', dist / 'release-build.json', dist / 'apk-signing.txt', receipt, template]
+preview = dist / 'template-preview'
+images = {'template-review.png': (2, 'b9f382c9923c32420598ad2def2efb8235a31c37ce5550e700168f3d3c55c2cf'), 'template-requirements.png': (2, '416a85711e19d02c9fc0c3520fe8ee671166e1e5f9763cc68d1505b6e56bcb8c')}
 for image, (shard, digest) in images.items():
     directory = preview / str(shard)
-    call('gh', 'run', 'download', str(run_id), '--name', f'launcher-beta-browser-reports-{shard}', '--dir', directory)
-    require(sha(directory / image) == digest, 'Offline guide or build preview differs from qualification')
+    if not directory.is_dir():
+        call('gh', 'run', 'download', str(run_id), '--name', f'launcher-beta-browser-reports-{shard}', '--dir', directory)
+    require(sha(directory / image) == digest, 'Template preview differs from qualification')
     assets.append(directory / image)
 expected = {p.name: (p.stat().st_size, 'sha256:' + sha(p)) for p in assets}
-notes = 'docs/release-0110-beta-notes.md'
+notes = 'docs/release-0120-beta-notes.md'
 # Never replace a published version. An interrupted draft may only be resumed for this exact commit.
 releases = json.loads(call('gh', 'api', '--paginate', '--slurp', 'repos/' + repository + '/releases?per_page=100'))
 existing = [r for page in releases for r in page if r['tag_name'] == tag]
@@ -123,7 +135,7 @@ if existing:
     rid = existing[0]['id']
 else:
     payload = dict(tag_name=tag, target_commitish=source, draft=True, prerelease=True,
-                   name='TRASC Android Beta 0.11.0 — Offline server builds and in-app guide', body=Path(notes).read_text())
+                   name='TRASC Android Beta 0.12.0 — Portable world templates', body=Path(notes).read_text())
     request = dist / 'draft.json'
     request.write_text(json.dumps(payload))
     rid = json.loads(call('gh', 'api', '--method', 'POST', 'repos/' + repository + '/releases',
@@ -149,9 +161,10 @@ require(api('git/ref/heads/main')['object']['sha'] == source, 'Main advanced dur
 call('gh', 'release', 'edit', tag, '--draft=false', '--prerelease', '--latest=false', '--notes-file', notes)
 published = verify_release(False)
 require(api('git/ref/tags/' + tag)['object']['sha'] == source, 'Unexpected tag target')
-url = next(asset['browser_download_url'] for asset in published['assets'] if asset['name'] == apk.name)
-with tempfile.TemporaryDirectory() as tmp:
-    copy = Path(tmp) / apk.name
-    call('curl', '-fsSL', '--retry', '4', '--retry-all-errors', url, '-o', copy)
-    require(sha(copy) == sha(apk), 'Public APK checksum mismatch')
-print('Verified public download', url, sha(apk), flush=True)
+for artifact in (apk, template):
+    url = next(asset['browser_download_url'] for asset in published['assets'] if asset['name'] == artifact.name)
+    with tempfile.TemporaryDirectory() as tmp:
+        copy = Path(tmp) / artifact.name
+        call('curl', '-fsSL', '--retry', '4', '--retry-all-errors', url, '-o', copy)
+        require(sha(copy) == sha(artifact), 'Public download checksum mismatch: ' + artifact.name)
+    print('Verified public download', url, sha(artifact), flush=True)

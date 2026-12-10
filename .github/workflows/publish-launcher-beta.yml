@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'docs/offline-signature-0110.json'
+      - 'docs/offline-signature-0120.json'
       - 'scripts/publish-launcher-beta.py'
       - '.github/workflows/publish-launcher-beta.yml'
 permissions:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.repository == 'Russianranger/trasc-server-android' && contains(github.event.head_commit.message, '[release-0110]')
+    if: github.repository == 'Russianranger/trasc-server-android' && contains(github.event.head_commit.message, '[release-0120]')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
