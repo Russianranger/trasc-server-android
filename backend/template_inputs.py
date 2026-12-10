@@ -445,11 +445,22 @@ def dispatch(engine, op, args):
     return status(engine)
 
 
+def require_declared_content(engine, kind):
+    item = next((f for f in declarations(engine)['files'] if f['kind'] == kind), None)
+    if item is None:
+        return False
+    if not _installed(engine, item) or (engine.profile == 'takp' and not takp_runtime._component(engine, kind)['imported']):
+        raise ValueError('Apply ' + item['label'] + ' in Template requirements before setting up this world.')
+    return True
+
+
 def guard_setup(engine, operation, args):
     kinds = {f['kind'] for f in declarations(engine)['files']}
     if not kinds:
         return
     component = {'import_database':'database', 'import_maps':'maps', 'import_content':args.get('kind')}.get(operation)
-    if (component in kinds or (operation == 'takp_setup' and kinds & {'quests','maps'}) or
+    if operation == 'takp_setup':
+        takp_runtime.setup_defaults(engine)
+    if (component in kinds or
             (operation in ('setup_matched_install','matched_release_apply') and kinds & {'database','quests','dependency'})):
         raise ValueError('Use Template requirements to apply the files declared for this world before reviewing setup.')

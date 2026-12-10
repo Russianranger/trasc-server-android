@@ -140,7 +140,9 @@ const templateSetup = (() => {
   if(box.open&&currentTab==='setup'&&live()&&!attempted&&!pending&&!busy&&!activity())check();
  }
  function open(){
-  tab('setup');box.open=true;box.scrollIntoView({block:'start'});box.querySelector('summary').focus({preventScroll:true});render();
+  if(setupMode==='restore')window.openGuidedSetup('new');
+  else tab('setup');
+  box.open=true;box.scrollIntoView({block:'start'});box.querySelector('summary').focus({preventScroll:true});render();
  }
  async function requireFiles(){
   if(!recipe()?.files?.length)return;

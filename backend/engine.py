@@ -977,6 +977,7 @@ class Engine(ManagedContent):
         runtime = self.work / 'server'
         src = root / 'Release-NMS-Server' if (root / 'Release-NMS-Server').is_dir() else root
         # Existing editable quests and maps are never silently overwritten on a build.
+        template_inputs.require_declared_content(self, 'quests')
         if not (runtime / 'quests').exists():
             quests = root / 'Release-NMS-Quests'
             if not quests.exists(): raise ValueError('Source import is missing Release-NMS-Quests')

@@ -1,5 +1,6 @@
 """Prepare a portable source ZIP, then cold-build it in a separate networkless ARM64 container."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -11,6 +12,7 @@ from engine import Engine
 import gameplay_rules
 import matched_release
 import takp_build
+import takp_runtime
 import traditional_build
 from integration_traditional_runtime import make_assets
 
@@ -61,9 +63,48 @@ def setup_world(engine):
         engine.import_database({'selection': 'incoming/release-peq.zip!release-peq.sql'})
 
 
+def qualify_takp_template_setup():
+    """Run guided setup in a second named world with source and flat maps already present."""
+    root = Path('/takp-template-check')
+    projection = root / 'run/template-requirements.json'
+    projection.parent.mkdir(parents=True)
+    with (FIXTURES/'maps.zip').open('rb') as f:
+        digest = hashlib.file_digest(f, 'sha256').hexdigest()
+    maps = dict(id='zone-maps', kind='maps', label='Offline TAKP maps', filename='maps.zip', sha256=digest)
+    projection.write_text(json.dumps({'files': [maps]}))
+    named = Engine(root, 'takp', instance='world2', template_requirements=str(projection))
+    try:
+        import_zip(named, FIXTURES/'server.zip', 'import_source')
+        import_zip(named, FIXTURES/'quests.zip', 'import_content', kind='quests')
+        try:
+            named.dispatch('takp_setup', {})
+        except ValueError as error:
+            assert maps['label'] in str(error), str(error)
+        else:
+            raise AssertionError('Setup continued without the declared TAKP maps')
+        import_zip(named, FIXTURES/'maps.zip', 'template_input_import', id=maps['id'])
+        named.dispatch('template_input_apply', {'id': maps['id'], 'confirm': True})
+        marker = named.work/'maps'/takp_runtime.MARKER
+        before = marker.read_bytes()
+        zone = named.work/'maps/qeynos.map'
+        zone_hash = hashlib.sha256(zone.read_bytes()).hexdigest()
+        assert not (named.work/'server/assets'/takp_runtime.MARKER).exists()
+        plan = named.dispatch('setup_plan', {'guided': True, 'tasks': [{'operation': 'takp_setup', 'args': {}}]})
+        assert 'takp_setup' in [s['operation'] for s in plan['steps']], plan
+        named.dispatch('setup_run', {'token': plan['token'], 'confirmed': True})
+        assert marker.read_bytes() == before and hashlib.sha256(zone.read_bytes()).hexdigest() == zone_hash
+        assert all((named.work/'server/assets'/asset).is_file() for asset in takp_runtime.ASSETS)
+        assert named.dispatch('template_inputs_status', {})['inputs'][0]['state'] == 'applied'
+        return dict(instance=named.instance, maps_sha256=digest, preserved_zone_sha256=zone_hash,
+                    source_assets=True, guided_setup=True)
+    finally:
+        named.shutdown()
+
+
 def cold_run(engine):
     assert set(Path('/sys/class/net').iterdir()) == {Path('/sys/class/net/lo')}, 'External interface in offline run'
     assert not list((engine.work/'builds').iterdir()), 'Expected empty build cache'
+    template_setup = qualify_takp_template_setup() if engine.profile == 'takp' else None
     engine.config['workers'] = 1
     engine.save()
     import_zip(engine, FIXTURES/'server.zip', 'import_source')
@@ -84,6 +125,8 @@ def cold_run(engine):
     record = dict(family=engine.profile, instance=engine.instance, endpoint=started['endpoint'],
                   revision=SOURCES[engine.profile][1], runtime=json.loads(Path('/etc/trasc-runtime.json').read_text()),
                   clean_build=True, network='loopback only', deployed=True, started=True)
+    if template_setup:
+        record['template_setup'] = template_setup
     Path('/evidence/result.json').write_text(json.dumps(record, indent=2)+'\n')
     print(json.dumps(record), flush=True)
 

@@ -254,7 +254,9 @@
    add('import_client_zip',{file:staged.client.file});
   }
   if(worldFamily()==='takp'){
-   if(!s.source)add('takp_setup');
+   const hasTemplateContent=templateSetup.declares('maps')||templateSetup.declares('quests');
+   const needsContent=hasTemplateContent&&['quests','maps','assets'].some(kind=>!s.takp?.components?.[kind]?.imported);
+   if(!s.source||needsContent)add('takp_setup');
    if(!s.database_imported)add('takp_initialize_database');
   }else{
    if(!s.database_imported){

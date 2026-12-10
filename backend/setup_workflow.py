@@ -702,7 +702,7 @@ def _task_label(operation, values):
         'build': 'Compile the server on this device',
         'deploy': 'Deploy the staged server',
         'prepare_client': 'Prepare the client and refresh game data',
-        'takp_setup': 'Download TAKP source, maps, quests and server assets',
+        'takp_setup': 'Prepare TAKP source, missing content and server assets',
         'takp_initialize_database': 'Initialize the included TAKP database'
     }[operation]
 
@@ -748,8 +748,12 @@ def preview(engine, args):
                    'takp_initialize_database': bool(engine.config.get('database_imported')),
                    'import_client_zip': bool(engine._local_client(required=False)) or (engine.work/'client/current').exists(),
                    'build': (engine.work/'server/bin/world').exists(),
-                   'deploy': (engine.work/'server/bin/world').exists(),
-                   'takp_setup': (engine.work/'sources/current').exists()}
+                   'deploy': (engine.work/'server/bin/world').exists()}
+        if operation == 'takp_setup':
+            import takp_runtime
+            defaults = takp_runtime.setup_defaults(engine)
+            present['takp_setup'] = (not defaults and (engine.work/'sources/current/trasc-source.json').is_file()
+                                     and takp_runtime._component(engine,'assets')['imported'])
         if present.get(operation):
             continue
         if operation == 'build' and (engine.work/'server/bin.staged/build-info.json').is_file():

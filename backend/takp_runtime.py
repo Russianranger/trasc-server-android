@@ -197,10 +197,26 @@ def sync_content(engine):
         build._path(engine, 'server/' + folder).mkdir(exist_ok=True)
 
 
+def setup_defaults(engine):
+    """Select missing defaults. Verified template components always keep their own files."""
+    import template_inputs
+    defaults = []
+    for kind, repository, revision in (('quests', QUESTS_REPOSITORY, QUESTS_REVISION),
+                                      ('maps', MAPS_REPOSITORY, MAPS_REVISION)):
+        if template_inputs.require_declared_content(engine, kind) or _component(engine, kind)['imported']:
+            continue
+        target = build._path(engine, 'maps' if kind == 'maps' else 'server/quests')
+        if target.is_dir() and any(target.iterdir()):
+            raise ValueError('Review existing TAKP ' + kind + ' and explicitly import its replacement before setup.')
+        defaults.append((kind, repository, revision))
+    return defaults
+
+
 def setup(engine, args):
     _require(engine)
     if engine.server_running():
         raise ValueError('Stop the TAKP server before setting up its content')
+    defaults = setup_defaults(engine)
     source = engine.work / 'sources/current/trasc-source.json'
     if not source.exists():
         engine.import_source({'url': build.REPOSITORY, 'ref': build.REVISION})
@@ -221,10 +237,8 @@ def setup(engine, args):
             engine.source_update_apply({'token': preview['token']})
             build.qualify_source(engine.source_root(), engine.check_cancel)
     sync_content(engine)
-    for kind, repository, revision in (('quests', QUESTS_REPOSITORY, QUESTS_REVISION),
-                                        ('maps', MAPS_REPOSITORY, MAPS_REVISION)):
-        if not _component(engine, kind)['imported']:
-            import_content(engine, {'kind': kind, 'url': repository, 'ref': revision})
+    for kind, repository, revision in defaults:
+        import_content(engine, {'kind': kind, 'url': repository, 'ref': revision})
     return {'message': 'TAKP server, quests, maps and opcode assets are ready. Compile and initialize its independent database.',
             'takp': status(engine)}
 

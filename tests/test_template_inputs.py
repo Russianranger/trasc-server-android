@@ -148,6 +148,73 @@ class TestTemplateInputs(unittest.TestCase):
         self.assertTrue((e.work/'server/quests/qeynos/quest.pl').is_file())
         with self.assertRaisesRegex(ValueError,'Template requirements'):
             template_inputs.guard_setup(e,'setup_matched_install',{})
+        # Normal deploy invokes sync_content; it must retain the declared tree,
+        # including user edits, and fail if a missing tree could be replaced by stock.
+        src = e.work/'sources/current'
+        (src/'Release-NMS-Server').mkdir(parents=True)
+        (src/'Release-NMS-Server/CMakeLists.txt').write_text('test')
+        (src/'Release-NMS-Quests').mkdir()
+        (src/'Release-NMS-Quests/stock.lua').write_text('stock')
+        with patch('opcode_support.install_missing'):
+            e.sync_content({})
+            self.assertFalse((e.work/'server/quests/stock.lua').exists())
+            (e.work/'server/quests').rename(e.work/'backups/declared-quests')
+            with self.assertRaisesRegex(ValueError, 'Apply Quests'):
+                e.sync_content({})
+            self.assertFalse((e.work/'server/quests').exists())
+
+    def test_guided_takp_keeps_template_maps_and_only_fetches_missing_default(self):
+        import takp_runtime
+        data = zipped({'customzone.map':'pinned map'})
+        f = item('maps',data)
+        e = self.engine([f],family='takp')
+        task = {'guided':True,'tasks':[{'operation':'takp_setup','args':{}}]}
+        with patch.object(e,'import_source') as untouched:
+            for op,args in [('setup_plan',task),('takp_setup',{})]:
+                with self.assertRaisesRegex(ValueError,'Apply Maps'):
+                    e.dispatch(op,args)
+            untouched.assert_not_called()
+        self.import_file(e,f,data)
+        e.dispatch('template_input_apply',{'id':'maps','confirm':True})
+        marker = e.work/'maps'/takp_runtime.MARKER
+        before = marker.read_bytes()
+        plan = e.dispatch('setup_plan',task)
+        self.assertIn('takp_setup',[s['operation'] for s in plan['steps']])
+        def source(args):
+            r = e.work/'sources/current'
+            (r/'zone').mkdir(parents=True)
+            (r/'CMakeLists.txt').write_text('fixture')
+            (r/'trasc-source.json').write_text(json.dumps({'commit':takp_runtime.build.REVISION}))
+            for rel in takp_runtime.ASSETS.values():
+                file = r/rel
+                file.parent.mkdir(parents=True,exist_ok=True)
+                file.write_text('opcode')
+        def fetch(repo,ref,out):
+            self.assertEqual(repo,takp_runtime.QUESTS_REPOSITORY)
+            out.write_bytes(zipped({'quests/global/q.lua':'x','quests/lua_modules/lib.lua':'y'}))
+            return {'repo':repo,'ref':ref,'commit':ref}
+        with patch.object(e,'import_source',side_effect=source) as imported,patch.object(e,'github_download',side_effect=fetch) as downloaded:
+            e.dispatch('setup_run',{'token':plan['token'],'confirmed':True})
+            imported.assert_called_once()
+            downloaded.assert_called_once()
+        self.assertEqual(marker.read_bytes(),before)
+        self.assertEqual((e.work/'maps/customzone.map').read_text(),'pinned map')
+        self.assertTrue(takp_runtime._component(e,'assets')['imported'])
+        self.assertTrue(takp_runtime._component(e,'quests')['imported'])
+        self.assertNotIn('takp_setup',[s['operation'] for s in e.dispatch('setup_plan',task)['steps']])
+        # Existing source must still allow a missing undeclared default to be acquired.
+        import shutil
+        shutil.rmtree(e.work/'server/quests')
+        plan = e.dispatch('setup_plan',task)
+        self.assertIn('takp_setup',[s['operation'] for s in plan['steps']])
+        (e.work/'server/quests').mkdir()
+        (e.work/'server/quests/local.lua').write_text('existing')
+        with self.assertRaisesRegex(ValueError,'Review existing'):
+            e.dispatch('takp_setup',{})
+        marker.write_text(json.dumps({'profile':'takp','kind':'maps','archive_sha256':'0'*64}))
+        with self.assertRaises(ValueError):
+            e.dispatch('setup_run',{'token':plan['token'],'confirmed':True})
+        self.assertTrue((e.work/'server/quests/local.lua').is_file())
 
     def test_client_fingerprint_rechecks_changed_binary_without_blocking_world_files(self):
         from test_client_identity import windows

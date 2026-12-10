@@ -19,16 +19,31 @@ const root=path.resolve('app/src/main/assets/ui');
      {id:'terrain',kind:'maps',label:'Classic zone maps',filename:'coast-maps.zip',sha256:'b'.repeat(64),url:'https://example.org/coast-maps.zip'}],
     client_builds:[{label:'RoF2 September release',sha256:'c'.repeat(64)}]}};
    const worlds=JSON.parse(localStorage.worlds||'[]'), profile=localStorage.chosen||'custom';
+   const current=worlds.find(w=>w.id===profile),guided=JSON.parse(localStorage.guidedFixture||'null');
+   if(guided){
+    f.runtime=true;
+    for(const item of current.requirements.files)f.fileState[item.id]='applied';
+    f.setup={profile,rows:[],events:[]};
+    if(guided.resume)f.setup.plan={profile,state:'paused',completed:1,steps:[{operation:'takp_setup',label:'Prepare world'},
+     {operation:'deploy',label:'Deploy server'}]};
+   }
    const state=()=>({profile,settings:{ip:'127.0.0.1',login_port:5999,jobs:1,workers:1},source:{commit:'a'.repeat(40)},
-    processes:{},jobs:f.jobs.slice(),traditional:{build:{runtime_ready:true,build_allowed:true},deployment:{},components:{}},client:{},free_bytes:40e9});
+    processes:{},jobs:f.jobs.slice(),traditional:{build:{runtime_ready:true,build_allowed:true},deployment:{},components:{}},client:{},free_bytes:40e9,
+    ...(guided&&{database_imported:true,client:{imported:true},setup:f.setup,
+      takp:{build:{},deployment:{},components:Object.fromEntries(['maps','quests','assets'].map(kind=>[kind,{imported:kind!==guided.missing}]))}})});
    window.Trasc={call(id,op,raw){
     const args=JSON.parse(raw);f.calls.push({op,args});
     function reply(result){queueMicrotask(()=>nativeReply(id,{ok:true,result}));}
     const entries=worlds.find(w=>w.id===profile)?.requirements||recipe.requirements;
-    if(op==='native_state')return reply({profile,world_profiles:worlds,profile_family:profile==='world1'?'traditional':'custom',
+    if(op==='native_state')return reply({profile,world_profiles:worlds,profile_family:current?.family||'custom',
       alive:f.runtime,installed:f.runtime,status:'Ready',setup_profiles:{},free_bytes:40e9});
     if(op==='client_native_state')return reply({profile,installed:true,alive:false,directx_installed:true,launch_options:{}});
     if(op==='state')return reply(state());
+    if(op==='setup_scan'||op==='setup_plan'){
+     const result=op==='setup_scan'?f.setup:(f.setup.plan={profile,state:'reviewed',token:'review-token',completed:0,
+      steps:(args.tasks||[{operation:'deploy'}]).map(t=>({operation:t.operation,label:t.operation}))});
+     const j={id:String(f.jobs.length+1),operation:op,status:'done',result};f.jobs.push(j);return reply(j);
+    }
     if(op==='controller_state')return reply({layers:[{name:'Main',bindings:{}}],sources:[],actions:[]});
     if(op==='profile_template_open')return reply({template:recipe});
     if(op==='profile_create'){const {__profile,...fields}=args;worlds.push({...fields,id:'world1'});localStorage.worlds=JSON.stringify(worlds);return reply({id:'world1'});}
@@ -108,6 +123,30 @@ const root=path.resolve('app/src/main/assets/ui');
   assert.deepEqual(call.args,{id:'peq',confirm:true,selection:'seed2',replace:true,__profile:'world1'});
   await page.setViewportSize({width:393,height:852});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'template panel fits the handset');
+  async function reviewed({declared='maps',missing='',resume=false,client='takp'}={}){
+   await page.evaluate(({declared,missing,resume,client})=>{
+    const takp=client==='takp',f=fixture.recipe;
+    const world={...f,id:'world1',family:takp?'takp':'traditional',client,requirements:{
+     files:[{...f.requirements.files[takp?1:0],kind:takp?declared:'database'}],client_builds:[]}};
+    localStorage.worlds=JSON.stringify([world]);localStorage.chosen='world1';
+    localStorage.guidedFixture=JSON.stringify({missing,resume});
+   },{declared,missing,resume,client});
+   await page.reload();await idle();await page.evaluate(()=>openGuidedSetup('new'));
+   await page.click('#setup-next');await page.waitForFunction(()=>!busy&&fixture.calls.some(c=>c.op==='setup_plan'));
+   return page.evaluate(()=>fixture.calls.find(c=>c.op==='setup_plan').args);
+  }
+  for(const [declared,missing] of [['quests','maps'],['maps','quests'],['maps','assets']]){
+   const args=await reviewed({declared,missing});
+   assert.equal(args.tasks.filter(t=>t.operation==='takp_setup').length,1,'Prepare the missing '+missing+' with an existing pinned source.');
+   assert(!args.tasks.some(t=>t.operation==='import_content'||t.operation==='import_maps'),'Use the TAKP adapter for default content.');
+  }
+  assert(!(await reviewed()).tasks.some(t=>t.operation==='takp_setup'),'Preserve existing verified components.');
+  assert.deepEqual(await reviewed({resume:true}),{resume:true,guided:true,__profile:'world1'},'Resume only the saved tasks.');
+  for(const client of ['hailstone','tob']){
+   const args=await reviewed({client});
+   assert(!args.tasks.some(t=>t.operation==='import_database'),'Preserve the applied template database.');
+   assert.equal(args.tasks.some(t=>t.operation==='prepare_client'),client==='hailstone','Preserve the selected client adapter.');
+  }
   assert.deepEqual(errors,[]);
   console.log('PASS template authoring and preview, SHA picker, world export, offline setup, explicit replacement and client checks');
  }finally{await browser.close();}
