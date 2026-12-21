@@ -61,6 +61,18 @@ def preflight(engine, args=None):
                 and installed.get('source_identity_verified') is True
                 and installed.get('source_commit') is not None
                 and installed['source_commit'] == requirements.get('deployed_source_commit'))
+            if installed.get('hash_verified') and result['dll_state'] != 'current':
+                import world_target, world_checkpoint
+                current = world_checkpoint.active(engine)
+                if (current and current.get('dll') == 'compatible package'
+                        and current.get('dll_sha256') == world_target.MATCHED_DLL
+                        and current.get('source_commit') == requirements.get('deployed_source_commit') == world_target.COMMIT
+                        and installed.get('source_commit') == world_target.BASE):
+                    world_checkpoint.validate_binding(engine, current)
+                    world_checkpoint.verify_files(engine, current, 'client/')
+                    result['dll_evidence'] = 'verified_deployed_source_receipt'
+                    result['dll_state'] = 'compatible package'
+                    return result
             if result['dll_state'] == 'current':
                 result['dll_evidence'] = 'selected_source_current'
             elif paired_with_deployed:

@@ -235,7 +235,7 @@ final class SessionArchive {
         RestorePlan(Properties manifest,WorldProfiles profiles)throws IOException {
             reviewed.putAll(manifest);
             all=allProfiles(manifest);
-            if((!all&&!"trasc-session-1".equals(manifest.getProperty("format")))||
+            if((!all&&!"trasc-session-1".equals(manifest.getProperty("format"))&&!StreamSessionArchive.SINGLE_FORMAT.equals(manifest.getProperty("format")))||
                !"arm64".equals(manifest.getProperty("architecture"))||!"clean_shutdown".equals(manifest.getProperty("database_state")))
                 throw new IOException("This ZIP is not a supported TRASC backup from a stopped server.");
             try{bytes=Long.parseLong(manifest.getProperty("uncompressed_bytes"));}
@@ -371,6 +371,16 @@ final class SessionArchive {
         create(rootfs,work,archive,version,profile,new Properties(),progress);
     }
     static void create(File rootfs,File work,File archive,String version,String profile,Properties definitions,Progress progress)throws IOException {
+        create(rootfs,work,archive,version,profile,definitions,progress,null);
+    }
+    /** Single Profile Backups use the streaming format (trasc-session-3), like All Profile Backups.
+     * With external set, the ZIP goes straight to that destination and no local copy is written. */
+    static void create(File rootfs,File work,File archive,String version,String profile,Properties definitions,Progress progress,OutputStream external)throws IOException {
+        StreamSessionArchive.createSingle(rootfs,work,archive,version,profile,definitions,progress,external);
+    }
+    /** Format 1 writer (trasc-session-1), kept only for compatibility fixtures, like createAllLegacy.
+     * Its per-file ZIP index stops at MAX_FILES entries; restores of existing format-1 ZIPs stay supported. */
+    static void createLegacy(File rootfs,File work,File archive,String version,String profile,Properties definitions,Progress progress)throws IOException {
         WorldProfiles.valid(profile);
         if(!Files.isRegularFile(rootfs.toPath().resolve("etc/trasc-runtime.json"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Install the runtime before creating a Single Profile Backup");
         Properties manifest=new Properties();manifest.setProperty("format","trasc-session-1");manifest.setProperty("profile",profile);
@@ -477,7 +487,9 @@ final class SessionArchive {
         return c==-1&&line.length()==0?null:line.toString();
     }
     static Properties restore(File archive,File staging,Progress progress)throws IOException {
-        if(StreamSessionArchive.FORMAT.equals(readManifest(archive).getProperty("format")))return StreamSessionArchive.restore(archive,staging,progress);
+        String format=readManifest(archive).getProperty("format");
+        if(StreamSessionArchive.FORMAT.equals(format))return StreamSessionArchive.restore(archive,staging,progress);
+        if(StreamSessionArchive.SINGLE_FORMAT.equals(format))return StreamSessionArchive.restoreSingle(archive,staging,progress);
         Path stage=staging.toPath();Files.createDirectories(stage);MemoryBudget memory=new MemoryBudget();memory.check();
         try(ZipFile zip=openArchive(archive)) {
             ZipEntry manifestEntry=zip.getEntry(MANIFEST),indexEntry=zip.getEntry(INDEX);

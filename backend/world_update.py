@@ -1,0 +1,332 @@
+"""One worker job owns preflight, activation, verification and recovery."""
+import time
+import bots
+import client_addons
+import client_spells
+import content_baseline
+import ferry_service
+import gameplay_rules
+import modern_bot_bridge
+import inventory_bridge
+import setup_workflow
+import source_updates as su
+import update_checklist
+import world_checkpoint as cp
+import world_sql
+import world_target as target
+
+
+def status(engine):
+    if not target.supported(engine):
+        return None
+    try:
+        previous = cp.read(engine.work, cp.PREVIOUS, {})
+        report = cp.read(engine.work, cp.REPORT, {})
+        if not report.get('sql'):
+            prior = cp.read(engine.work, cp.LAST, {})
+            if prior:
+                report = dict(prior, **report, evidence_time=prior.get('time'))
+        return {'target': target.COMMIT, 'previous': previous.get('id'), 'created': previous.get('created'),
+                'pending': cp.confined(engine.work, cp.PENDING).exists(), 'report': report}
+    except (ValueError, OSError) as error:
+        return {'pending': True, 'message': str(error)}
+
+
+def progress(engine, phase, message):
+    engine.log('Update World · ' + message)
+    if engine.current_job is not None:
+        engine.current_job['progress'] = dict(phase=phase, message=message)
+    cp.write(engine.work, cp.REPORT, dict(status='working', phase=phase, message=message,
+                                          target=target.COMMIT, time=time.time()))
+    engine.check_cancel()
+
+
+def guard_start(engine):
+    if cp.confined(engine.work, cp.PENDING).exists():
+        raise ValueError('Restart the runtime to finish recovery before playing')
+    active = cp.active(engine)
+    if active:
+        cp.validate_binding(engine, active)
+        if not inventory_bridge.deployed(engine):
+            raise ValueError('Active server has lost its inventory Move adapter')
+        cp.verify_files(engine, active, 'server/bin/')
+        cp.verify_files(engine, active, 'client/')
+
+
+def check_database(engine, record):
+    world_sql.audit_bots(engine)
+    world_sql.verify_record(engine, record)
+
+
+def _reload(engine):
+    engine.config = cp.read(engine.work, 'settings.json')
+    engine.ensure_mysql_options()
+    engine._client_dll_input_cache = {}
+    engine._client_compatibility_zone_cache = None
+
+
+def _transaction(engine, task, action):
+    work = engine.work
+    progress(engine, 'backup', 'Saving and checking the complete previous world')
+    try:
+        point = cp.create(engine)
+        engine.check_cancel()
+    except Exception as error:
+        cp.write(work, cp.REPORT, dict(status='stopped', time=time.time(), message=str(error)[:500]))
+        raise
+    cp.begin(work, point, action)
+    try:
+        report = task(point)
+        engine.check_cancel()
+        cp.write(work, cp.PREVIOUS, point)
+        report.update(time=time.time(), checkpoint=point['id'])
+        if action == 'update':
+            cp.write(work, cp.LAST, report)
+        cp.write(work, cp.REPORT, report)
+        cp.finish(work)
+        return report
+    except Exception as error:
+        # Cancellation must not interrupt restoration. A power loss leaves
+        # pending.json for boot recovery before settings or MariaDB are read.
+        engine.log('Restoring checkpoint after ' + str(error))
+        try:
+            cp.quiesce(engine)
+            cp.replace(work, point)
+            _reload(engine)
+        except Exception as recovery_error:
+            cp.write(work, cp.REPORT, dict(status='pending', time=time.time(), checkpoint=point['id'],
+                     message='Recovery pending. Keep this world stopped. ' + str(recovery_error)[:350]))
+            raise
+        cp.write(work, cp.REPORT, dict(status='rolled_back', time=time.time(), checkpoint=point['id'],
+                 message='Previous world restored and verified. ' + str(error)[:500]))
+        cp.finish(work)
+        raise ValueError('Previous world restored and verified. ' + str(error)) from error
+
+
+def restore(engine, args):
+    if not target.supported(engine):
+        raise ValueError('Select the Triptych Custom world before restoring')
+    if cp.confined(engine.work, cp.PENDING).exists():
+        raise ValueError('Recovery is already pending')
+    previous = cp.read(engine.work, cp.PREVIOUS)
+    if not previous or args.get('checkpoint') != previous['id'] or args.get('confirmed') is not True:
+        raise ValueError('Confirm the selected recovery point again')
+    cp.verify(engine.work, previous, engine.check_cancel,
+              cp.transfer_progress(engine, 'restore', 'Checking selected recovery point'))
+    cp.space(engine.work, max(cp.size(cp.location(engine.work, previous), engine.check_cancel),
+                              cp.size(engine.work, engine.check_cancel)))
+
+    def activate(point):
+        progress(engine, 'restore', 'Restoring the database, files and settings together')
+        cp.replace(engine.work, previous)
+        _reload(engine)
+        engine.ensure_db(existing_only=True)
+        if not world_sql.rows(engine, 'SELECT version FROM db_version;'):
+            raise ValueError('Restored database did not pass its readiness check')
+        cp.quiesce(engine)
+        active = cp.active(engine)
+        if active:
+            cp.validate_binding(engine, active)
+            cp.verify_files(engine, active)
+        return {'status': 'restored', 'message': 'Previous world restored. Your newer progress is saved separately.',
+                'restored': previous['id'], 'active': active and active.get('source_commit')}
+    return _transaction(engine, activate, 'restore')
+
+
+def _players(engine):
+    # A digest of stable keys, not gameplay counters, distinguishes even
+    # equal-sized rosters. No player identifiers enter the public report.
+    return {table: su.identity(world_sql.rows(engine, f'SELECT {cols} FROM {table} ORDER BY 1;'))
+            for table, cols in (('character_data', 'id,account_id,HEX(name)'),
+                                ('bot_data', 'bot_id,owner_id,HEX(name)'), ('account', 'id'))}
+
+
+def migrate(engine, server):
+    world_sql.protect_groups(engine)
+    before = world_sql.probe(engine, server)
+    log = engine.work/'logs/world-migration.log'
+    log.write_bytes(b'')
+    old = getattr(engine, 'command_log', 'operation.log')
+    try:
+        engine.command_log = log.name
+        gameplay_rules.migrate(engine, include_bots=True)
+    finally:
+        engine.command_log = old
+    results = world_sql.verify(engine, server, before, log.read_text(errors='replace'))
+    bot_checks = world_sql.audit_bots(engine, repair=True)
+    return results, bot_checks
+
+
+def smoke(engine):
+    ferry_service.boot(engine)
+    engine.mysql("INSERT INTO launcher (name,dynamics) VALUES ('trasc',%d) ON DUPLICATE KEY UPDATE dynamics=VALUES(dynamics);" % int(engine.config['workers']))
+    engine._launch_custom()
+    try:
+        for _ in range(120):
+            engine.check_cancel()
+            if any(p.poll() is not None for p in engine.processes.values()):
+                raise ValueError('Server stopped during local startup test')
+            log = (engine.work/'logs/world.log').read_text(errors='replace')
+            if 'Fork data fix [' in log and any('failed' in line.lower() for line in log.splitlines() if 'Fork data fix [' in line):
+                raise ValueError('Fork repair failed during world startup')
+            if 'Zone started with name [dynamic_' in log:
+                return
+            time.sleep(1)
+        raise ValueError('No live dynamic zone registered during the startup test')
+    finally:
+        if not engine.stop({})['clean_shutdown']:
+            raise ValueError('Startup test did not stop cleanly')
+
+
+def _check_exports(engine):
+    client = engine._local_client()
+    client_spells.require_export_ready(engine.work, client)
+    from engine import CLIENT_FILES
+    locked = set(client_addons.policy(engine)['locked'])
+    if any(p.casefold() in locked for n in CLIENT_FILES for p in (n, 'Resources/'+n)):
+        raise ValueError('A generated data file is locked. Changes were stopped.')
+    # User-owned data without a baseline cannot be assumed to be disposable.
+    if not update_checklist._client_data(engine, {}).get('local_export_matches'):
+        raise ValueError('Preserving local changes to generated client data. Review in Troubleshooting.')
+
+
+def _verify_live(engine, record):
+    cp.validate_binding(engine, record)
+    cp.verify_files(engine, record)
+    if not inventory_bridge.deployed(engine):
+        raise ValueError('Second-screen Move failed installed zone verification')
+    capability = modern_bot_bridge.capabilities(engine, dict(profile='custom', shape=bots._schema(engine),
+        deployment=cp.read(engine.work, 'server/bin/build-info.json')))
+    if not capability.get('offline_create'):
+        raise ValueError('Offline bot creation failed verification: ' + capability.get('reason', ''))
+    for key in ('compatibility', 'client_data'):
+        row = setup_workflow._check(engine, key, True, {})
+        if row['state'] != 'verified':
+            raise ValueError(row['detail'])
+
+
+def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
+    work = engine.work
+    progress(engine, 'install', 'Installing server, scripts, opcodes and NMS files')
+    target.validate_settings(engine)
+    engine.ensure_db(existing_only=True)
+    roster, rules = _players(engine), gameplay_rules._rows(engine)
+    target.install(engine, candidate, folder, actions, dll)
+    if dll == 'install package':
+        dll = 'compatible package'
+    progress(engine, 'database', 'Applying database updates and verifying each repair')
+    repairs, bot_checks = migrate(engine, engine.source_root()/'Release-NMS-Server')
+    progress(engine, 'client', 'Regenerating client data and checking the DLL')
+    exported = engine.export_client({})
+    if exported.get('copied_files') != 8 or not exported.get('local_client_synced'):
+        raise ValueError('Incomplete generated client data export')
+    for f in (work/'server/bin').iterdir():
+        if f.is_file():
+            plan['installed']['server/bin/'+f.name] = su._digest(f)
+    for path in (work/'server/.trasc-repairs').rglob('*.sql'):
+        plan['installed'][path.relative_to(work).as_posix()] = su._digest(path)
+    dll_path = client_addons.target_path(engine._local_client(), 'dinput8.dll')
+    dll_sha = su._digest(dll_path)
+    if dll_sha != cp.read(work, 'logs/client-dll-deploy.json')['sha256']:
+        raise ValueError('Client DLL verification failed')
+    plan['installed'][dll_path.relative_to(work).as_posix()] = dll_sha
+    # Lock the verified export hashes from both destinations into the same record.
+    for dest, source in engine._client_data_changes(engine._local_client()).items():
+        expected = exported['sha256'][source.name]
+        if su._digest(dest, engine.check_cancel) != expected:
+            raise ValueError('Generated file differs from export: ' + dest.name)
+        plan['installed'][dest.relative_to(work).as_posix()] = expected
+    record = dict(plan, format=1, profile='custom', source_commit=target.COMMIT,
+                  database=engine.config['database'], database_epoch=engine.config.get('bot_database_epoch'),
+                  database_versions=world_sql.VERSIONS, checks=repairs, bot_checks=bot_checks,
+                  dll=dll, dll_sha256=dll_sha, export=exported.get('database_fingerprint'),
+                  checkpoint=point['id'], created=time.time())
+    cp.write(work, cp.ACTIVE, record)
+    _verify_live(engine, record)
+    progress(engine, 'startup', 'Testing local world startup and zone registration')
+    smoke(engine)
+    if _players(engine) != roster or not set(map(tuple, rules)).issubset(set(map(tuple, gameplay_rules._rows(engine)))):
+        raise ValueError('Saved characters, accounts, bots or rules changed')
+    _verify_live(engine, record)
+    check_database(engine, record)
+    progress(engine, 'verify', 'Checking the installed world against the active revision')
+    if not (work/'maps'/content_baseline.MAPS_MARKER).exists():
+        record['local_maps'] = su.identity(content_baseline.inventory(engine, work/'maps'))
+        cp.write(work, cp.ACTIVE, record)
+    setup_workflow.scan(engine, {'allow_database_start': True})
+    checked = setup_workflow.load(engine)['rows']
+    for key, row in checked.items():
+        if key == 'rules' and row['state'] == 'found':
+            continue  # Saved rows are identical. Missing optional rules remain absent.
+        if row['state'] not in ('verified', 'optional'):
+            raise ValueError('Startup verification failed for ' + key + ': ' + row['detail'])
+    progress(engine, 'commit', 'Saving verified files and closing the database')
+    cp.quiesce(engine)
+    cp.flush_installed(engine, record, [dest for src, dest, _ in actions if src is None])
+    exceptions = [name for name, r in repairs.items() if not r['verified']]
+    review = exceptions or plan['preserved'] or bot_checks.get('preserved_legacy_objects')
+    return dict(status='review' if review else 'verified',
+                message='World started and verified.' + (' See details for preserved differences.' if review else ''),
+                active=target.COMMIT, build=build_kind,
+                features={'bots': 'utility verified', 'move': 'zone adapter verified'}, sql=repairs, bots=bot_checks, nms=plan['nms'],
+                counts=plan['counts'], removed=plan['removed'], preserved=plan['preserved'][:100],
+                preserved_count=len(plan['preserved']), dll=dll, exported=8, startup='zone registered')
+
+
+def update(engine, args):
+    work = engine.work
+    try:
+        if cp.confined(work, cp.PENDING).exists():
+            raise ValueError('Recovery is pending. Restart the runtime before updating.')
+        target.check_origin(engine)
+        progress(engine, 'preflight', 'Checking available space and the installed revision')
+        if args.get('native_dinput8') is False:
+            raise ValueError('Enable the native client DLL for this world before updating')
+        record = cp.active(engine)
+        if record and record['source_commit'] == target.COMMIT:
+            # A profile imported via Android receives a new database epoch.
+            # Never transfer its old verdict to the new incarnation. Run the
+            # normal protected pipeline with a new checkpoint and reuse any
+            # still-valid staged inputs. Play remains strict until it passes.
+            try:
+                cp.validate_binding(engine, record)
+                cp.verify_files(engine, record)
+            except (ValueError, FileNotFoundError):
+                engine.check_cancel()
+                engine.log('Previous deployment evidence changed. Rechecking all inputs.')
+            else:
+                if engine.server_running():
+                    cp.quiesce(engine)
+                engine.ensure_db(existing_only=True)
+                _verify_live(engine, record)
+                check_database(engine, record)
+                review = bool(record.get('preserved') or record['bot_checks'].get('preserved_legacy_objects')
+                              or any(not v['verified'] for v in record['checks'].values()))
+                result = dict(cp.read(work, cp.LAST, {}), status='review' if review else 'current',
+                              time=time.time(), active=target.COMMIT, sql=record['checks'],
+                              nms=record['nms'], counts=record['counts'], dll=record['dll'],
+                              message=('Up to date with preserved differences. See Update details.' if review
+                                       else 'Already up to date. No download or rebuild needed.'))
+                cp.write(work, cp.REPORT, result)
+                return result
+        _check_exports(engine)
+        cp.space(work, 4 * target.GIB + cp.size(work, engine.check_cancel))
+        progress(engine, 'source', 'Preparing the compatible Triptych revision and checking Android features')
+        candidate = target.stage_source(engine)
+        plan, actions = target.plan_files(engine, candidate)
+        dll = target.plan_dll(engine, candidate)
+        progress(engine, 'build', 'Checking existing binaries and compiling only if needed')
+        if engine.server_running():
+            progress(engine, 'shutdown', 'Saving zones and stopping local services')
+            cp.quiesce(engine)
+        folder, kind = target.build(engine, candidate)
+        # Reserve a complete checkpoint plus staged sources, incremental files and database overhead.
+        incoming = sum(x['bytes'] for x in candidate._world_entries.values())
+        incoming += sum(src.stat().st_size for src, _, _ in actions if src is not None)
+        cp.space(work, cp.size(work, engine.check_cancel) + incoming + target.GIB)
+        return _transaction(engine, lambda point: _activate(engine, candidate, folder, kind, plan, actions, dll, point), 'update')
+    except Exception as error:
+        report = cp.read(work, cp.REPORT, {})
+        if report.get('status') != 'rolled_back' and not (work/cp.PENDING).exists():
+            cp.write(work, cp.REPORT, dict(status='stopped', time=time.time(), message=str(error)[:500]))
+        raise

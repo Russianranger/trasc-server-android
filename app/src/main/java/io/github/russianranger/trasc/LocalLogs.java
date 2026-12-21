@@ -104,7 +104,15 @@ final class LocalLogs {
         try {
             try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(partial)))) {
                 zip.setLevel(1);
-                for(Path file:inventory(work).values()) {
+                List<Path> diagnosticFiles=new ArrayList<>(inventory(work).values());
+                // Only compact reports. Never traverse cold checkpoints or include player saves.
+                for(String report:new String[]{"report.json","last-verified.json"}) {
+                    Path path;
+                    try {path=checked(work.toPath(),"backups/world-update/"+report);}
+                    catch(IOException unsafe){continue;}
+                    if(Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))diagnosticFiles.add(path);
+                }
+                for(Path file:diagnosticFiles) {
                     String name=work.toPath().relativize(file).toString();
                     checked(work.toPath(),name);
                     SeekableByteChannel opened;
@@ -113,6 +121,10 @@ final class LocalLogs {
                     try(SeekableByteChannel channel=opened) {
                         // Snapshot length: a running logger must not keep the export open forever.
                         long remaining=channel.size();
+                        if(name.startsWith("backups/world-update/")&&remaining>1024*1024) {
+                            notes.add("Oversized update report skipped: "+name);
+                            continue;
+                        }
                         zip.putNextEntry(new ZipEntry(name));ByteBuffer buffer=ByteBuffer.allocate(65536);
                         while(remaining>0) {
                             buffer.clear();buffer.limit((int)Math.min(buffer.capacity(),remaining));

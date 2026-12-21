@@ -156,7 +156,7 @@ async function verifyClientUiActivation(browser,address){
      if(!window.__alive){window.nativeReply(id,{ok:false,error:'Backend is deliberately unavailable in this regression test'});return;}
      result=state();
     }
-    else if(op==='session_backup'){
+    else if(op==='session_backup'||(op==='pick'&&args.kind==='session-export')){
      window.__alive=false;window.nativeReply(id,{ok:false,error:'Session backup failed: simulated storage error. Runtime is stopped. Logs are still available; open runtime to continue.'});return;
     }
     else if(op==='clear_logs'){if(window.__cleanupBlocked||window.__alive||clientRuntime.alive){window.nativeReply(id,{ok:false,error:'Stop the client and server runtime before clearing logs'});return;}result={cleared_files:4,cleared_bytes:4096,message:'Reset 4 diagnostic log files to 0 bytes.'};}

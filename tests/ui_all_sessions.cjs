@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{
     if(op==='native_state')result={...JSON.parse(localStorage.fixtureRestoration||'{}'),profile:f.profile,installed:true,alive:false,installing:false,session_busy:f.transfer,session_cancellable:f.cancellable,session_total:100e9,session_bytes:25e9,status:f.transfer?'Exporting TAKP World…':'Runtime stopped',free_bytes:500e9};
     else if(op==='client_native_state')result={profile:f.profile,installed:true,alive:false,busy:false,status:'Client stopped'};
     else if(op==='controller_state')result={sources:[],actions:[],layers:[{name:'Main',bindings:{}}],deadzone:.2,sensitivity:700};
-    else if(op==='pick'&&['session-export-all','session-all'].includes(args.kind)){
+    else if(op==='pick'&&['session-export-all','session-all','session-export'].includes(args.kind)){
      if(f.outcome==='cancel')result={cancelled:true};
      else if(f.outcome==='error'){window.nativeReply(id,{ok:false,error:'Not enough free space to stage every profile. Existing profiles are unchanged.'});return;}
      else{f.pending={id,args};f.transfer=true;return;}
@@ -51,6 +51,16 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(()=>fixture.finish({message:'All profiles exported to destination.'}));await idle();
   assert((await page.textContent('#session-result')).includes('All profiles exported'));
   assert(!(await page.evaluate(()=>fixture.calls)).some(c=>c.op==='export'),'Direct SAF export does not create a second destination picker or local ZIP copy');
+  // Single Profile Backup uses the same destination-first stream: no local ZIP and no second picker.
+  await set({outcome:'cancel',cancellable:true});await page.click('#session-export');await idle();
+  assert.deepEqual(await page.evaluate(()=>fixture.calls.filter(c=>c.op==='pick').at(-1).args),{kind:'session-export',__profile:'custom'},'Single-profile export chooses its destination first');
+  assert((await page.textContent('#notice')).includes('Single Profile Backup cancelled'),'Cancelled destination is reported');
+  await set({outcome:'hold'});await page.click('#session-export');await page.waitForFunction(()=>fixture.transfer);await set({});
+  for(const id of ['session-import','session-export','session-import-all','session-export-all','switch-profile','runtime-open'])assert(await page.isDisabled('#'+id),id+' cannot compete with the single-profile transfer');
+  assert(!(await page.locator('#cancel').isHidden()),'Single-profile transfer cancellation is available');
+  await page.evaluate(()=>fixture.finish({message:'Single Profile Backup saved to the selected destination. The runtime is stopped.'}));await idle();
+  assert((await page.textContent('#session-result')).includes('Single Profile Backup saved to the selected destination'));
+  assert(!(await page.evaluate(()=>fixture.calls)).some(c=>c.op==='session_backup'||c.op==='export'),'Single-profile export writes no local ZIP copy and opens no second picker');
   await page.screenshot({path:'ui-reports/all-profiles-export-1280.png',fullPage:true});
   await openTab(page,'setup');await page.click('#setup-mode-restore');await set({outcome:'cancel',cancellable:true});
   await page.click('#session-import-all');await idle();
@@ -90,6 +100,6 @@ const server=http.createServer((req,res)=>{
   await page.locator('#session-import-all').scrollIntoViewIfNeeded();await page.screenshot({path:'ui-reports/all-profiles-restore-393.png',fullPage:true});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'All-profile restore fits the phone viewport');
   assert.deepEqual(errors,[],'All-profile transfer UI has no JavaScript errors');
-  console.log('PASS: all-profile destination-first export, progress/cancel and operation exclusion, explicit verified restore, failure/cancel preservation, saved theme and responsive layout');
+  console.log('PASS: all-profile and single-profile destination-first export, progress/cancel and operation exclusion, explicit verified restore, failure/cancel preservation, saved theme and responsive layout');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

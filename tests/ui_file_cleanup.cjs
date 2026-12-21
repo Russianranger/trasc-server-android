@@ -13,8 +13,9 @@ const server=http.createServer((req,res)=>{
   const page=await browser.newPage({viewport:{width:412,height:915}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>{
    window.fixture={profile:localStorage.profile||'custom',alive:false,client:false,busy:false,installing:false,sessionBusy:false,calls:[],removed:[],preview:null,holdPreview:false,failDelete:false};
-   const entry=(name,folder,deletable=true,directory=false)=>({name,path:folder?folder+'/'+name:name,size:directory?null:1024,directory,deletable,protection:deletable?'':'Essential fixture file'});
-   const entries=folder=>folder==='client/prefix-backups'&&fixture.emptyPrefixes?[]:folder==='backups'?[entry('database-latest.sql.gz',folder,false),...Array.from({length:204},(_,i)=>entry('database-'+String(i).padStart(4,'0')+'.sql.gz',folder))]:folder==='exports'?[entry('session-export.zip',folder),entry('logs-export.zip',folder)]:folder==='incoming'?[entry('old-import.zip',folder)]:folder==='client/prefix-backups'?[entry('prefix-backup-20261001',folder,true,true)]:[entry('backups','',false,true),entry('server','',false,true),entry('client','',false,true),entry('settings.json','',false)];
+   const entry=(name,folder,deletable=true,directory=false,reason='Essential fixture file')=>({name,path:folder?folder+'/'+name:name,size:directory?null:1024,directory,deletable,protection:deletable?'':reason});
+   const builds=folder=>fixture.emptyBuilds?[]:[entry('client-dll-staged',folder,false,true),entry('client-dll-20261201-101010-deadbeef',folder,true,true),entry('current',folder,true,true),entry('current-45a671572aeb',folder,true,true),entry('current-4b2328626dc4',folder,false,true,'The compiler cache in use is protected'),entry('custom-cache.json',folder,false)];
+   const entries=folder=>folder==='client/prefix-backups'&&fixture.emptyPrefixes?[]:folder==='backups'?[entry('database-latest.sql.gz',folder,false),...Array.from({length:204},(_,i)=>entry('database-'+String(i).padStart(4,'0')+'.sql.gz',folder))]:folder==='exports'?[entry('session-export.zip',folder),entry('logs-export.zip',folder)]:folder==='incoming'?[entry('old-import.zip',folder)]:folder==='client/prefix-backups'?[entry('prefix-backup-20261001',folder,true,true)]:folder==='builds'?builds(folder):[entry('backups','',false,true),entry('server','',false,true),entry('client','',false,true),entry('settings.json','',false)];
    window.Trasc={call(id,op,input){setTimeout(()=>{const f=fixture,a=JSON.parse(input);let result={};f.calls.push({op,a});try{
     if(op!=='native_state'&&a.__profile&&a.__profile!==f.profile)throw Error('World profile changed');
     if(op==='native_state')result={profile:f.profile,installed:true,alive:f.alive,installing:f.installing,session_busy:f.sessionBusy,status:'Runtime stopped',free_bytes:50e9};
@@ -55,6 +56,11 @@ const server=http.createServer((req,res)=>{
   const review=async()=>{await page.locator('#cleanup-review').click();await page.locator('#cleanup-confirm').waitFor({state:'visible'});};
   await page.locator('#cleanup-incoming').click();await page.waitForFunction(()=>document.getElementById('file-list').textContent.includes('old-import.zip'));
   await page.locator('#cleanup-prefix').click();await page.waitForFunction(()=>document.getElementById('file-list').textContent.includes('prefix-backup-20261001'));
+  // Old compiler caches: only stale caches and finished per-compile DLL folders carry Delete checkboxes.
+  await page.locator('#cleanup-builds').click();await page.waitForFunction(()=>document.getElementById('file-list').textContent.includes('current-45a671572aeb'));
+  assert.equal(await page.inputValue('#file-path'),'builds','Old compiler caches opens the builds folder');
+  assert.deepEqual(await page.locator('[data-delete-path]:not([disabled])').evaluateAll(inputs=>inputs.map(i=>i.dataset.deletePath).sort()),['builds/client-dll-20261201-101010-deadbeef','builds/current','builds/current-45a671572aeb'],'Only old caches and finished DLL build folders are removable');
+  await page.getByRole('button',{name:'Why is current-4b2328626dc4 protected?'}).click();assert.equal(await page.locator('#notice').textContent(),'The compiler cache in use is protected','The cache in use explains its protection');
   await openBackups();
   assert(await page.evaluate(()=>fixture.calls.some(x=>x.op==='native_files')&&!fixture.calls.some(x=>x.op==='state'||x.op==='runtime_start'||x.op==='files')),'Closed-runtime browsing uses only native file access');
   assert.equal(await page.locator('[data-delete-path]:not([disabled])').count(),199);
@@ -126,6 +132,9 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('#file-list tr').count(),0);
    assert(await page.isDisabled('#cleanup-select-page'),'No stale page selection after an empty result');
    assert(await page.isDisabled('#cleanup-review'));
+   await page.evaluate(()=>fixture.emptyBuilds=true);await page.locator('#cleanup-builds').click();
+   await page.waitForFunction(()=>document.getElementById('file-results').textContent.startsWith('No compiler caches in this profile yet.'));
+   assert.equal(await page.locator('#file-list tr').count(),0);
   }
   // Both visible entry points invoke the same direct-destination picker, including cancel.
   assert(await page.locator('#files-session-export-all').isVisible());
@@ -135,6 +144,6 @@ const server=http.createServer((req,res)=>{
   assert.equal(exports.length,2);assert(exports.every(x=>x.a.kind==='session-export-all'&&x.a.__profile==='takp'));
   assert.equal(await page.locator('#notice').textContent(),'All-profile backup cancelled.');
   assert.deepEqual(errors,[],'No UI JavaScript errors');
-  console.log('PASS: offline protected browsing, page-only selection, confirmation/cancel, scoped/stale review invalidation, runtime gating, profile isolation, backend revalidation, deletion refresh and phone/Thor layout');
+  console.log('PASS: offline protected browsing, old compiler caches, page-only selection, confirmation/cancel, scoped/stale review invalidation, runtime gating, profile isolation, backend revalidation, deletion refresh and phone/Thor layout');
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;server.close();});

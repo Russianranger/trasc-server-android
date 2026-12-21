@@ -59,7 +59,7 @@ def scan(engine, args=None):
         dest = target_path(client, name)
         if dest.exists() and not dest.is_file(): raise ValueError('Client file conflicts with a folder: '+name)
         source_hash = digest(path); installed_hash = digest(dest) if dest.exists() else None
-        protected = path.name.casefold() in PROTECTED
+        protected = path.name.casefold() in PROTECTED or path.name.casefold() == 'dinput8.dll'
         entries.append({'path':name, 'bytes':path.stat().st_size, 'source_sha256':source_hash,
                         'client_sha256':installed_hash, 'status':'missing' if installed_hash is None else 'same' if source_hash == installed_hash else 'different',
                         'locked':key in locked, 'protected':protected})

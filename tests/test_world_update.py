@@ -1,0 +1,312 @@
+"""No downloads, device, Windows or live DB required. Exercise the actual journal on disk."""
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+import tempfile
+import unittest
+from unittest import mock
+
+from engine import Engine
+import source_updates as su
+import world_checkpoint as cp
+import world_sql as sql
+import world_target as target
+import world_update as update
+
+
+class World(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        w = self.w = Path(tmp.name)
+        self.e = Engine(w)
+        self.e.config['database_imported'] = True
+        self.e.save()
+        self.e.write_config()
+        for folder in ('database/mysql', 'server/bin', 'maps/base', 'client/current', 'server/quests'):
+            (w/folder).mkdir(parents=True, exist_ok=True)
+        (w/'server/maps').symlink_to('../maps')
+        cp.write(w, 'server/bin/build-info.json', {'source': {'commit': target.BASE}})
+        cp.write(w, 'client/current/trasc-client.json', {'executable': 'eqgame.exe'})
+        self.player = w/'database/player'
+        self.player.write_text('level 1')
+        self.binary = w/'server/bin/world'
+        self.binary.write_text('old')
+        self.binary.chmod(0o750)
+        self.lock = w/'client/current/my.xml'
+        self.lock.write_text('custom')
+        self.e.ensure_db = mock.Mock()
+        self.e.mysql = mock.Mock(return_value='version\n9333\n')
+        self.e.export_client = mock.Mock(return_value={'copied_files': 8, 'local_client_synced': True})
+
+    def stub(self, obj, name, **kw):
+        p = mock.patch.object(obj, name, **kw)
+        self.addCleanup(p.stop)
+        return p.start()
+
+    def test_power_loss_mid_commit_and_again_mid_rollback(self):
+        point = cp.create(self.e)
+        cp.begin(self.w, point, 'update')
+        self.player.write_text('half')
+        (self.w/'settings.json').write_text('truncated')
+        (self.w/'server/bin/new').write_text('partial')
+        with mock.patch.object(cp, 'stream', side_effect=[point['inventory'], OSError('lost power')]):
+            with self.assertRaises(OSError):
+                cp.replace(self.w, point)
+        self.assertTrue((self.w/cp.PENDING).exists())
+        restarted = Engine(self.w)
+        self.assertEqual(cp.read(self.w, cp.REPORT)['status'], 'recovered')
+        self.assertEqual(self.player.read_text(), 'level 1')
+        self.assertEqual(self.binary.stat().st_mode & 0o777, 0o750)
+        self.assertEqual(self.lock.read_text(), 'custom')
+        self.assertTrue((self.w/'server/maps').is_symlink())
+        self.assertFalse((self.w/'server/bin/new').exists())
+        self.assertFalse(cp.recover(restarted.work))
+
+    def test_link_escape_stops_snapshot(self):
+        (self.w/'database/fake').symlink_to(self.lock)
+        with self.assertRaisesRegex(ValueError, 'link'):
+            cp.create(self.e)
+
+    def test_backup_failure_never_calls_install(self):
+        called = mock.Mock()
+        with mock.patch.object(cp, 'verify', side_effect=ValueError('read-back failed')):
+            with self.assertRaisesRegex(ValueError, 'read-back failed'):
+                update._transaction(self.e, called, 'update')
+        called.assert_not_called()
+        self.assertFalse((self.w/cp.PENDING).exists())
+        self.assertEqual(self.player.read_text(), 'level 1')
+        self.assertFalse(list((self.w/cp.ROOT).glob('*/manifest.json')))
+
+    def test_failed_rollback_keeps_journal_and_blocks_play(self):
+        def fail(point):
+            self.player.write_text('half')
+            (cp.location(self.w, point)/'database/player').write_text('corrupt')
+            raise ValueError('bad')
+        with self.assertRaisesRegex(ValueError, 'read-back'):
+            update._transaction(self.e, fail, 'update')
+        with self.assertRaisesRegex(ValueError, 'recovery'):
+            update.guard_start(self.e)
+        self.assertTrue((self.w/cp.PENDING).exists())
+
+    def test_restore_requires_confirmation_preserves_newer_progress(self):
+        old = cp.create(self.e)
+        cp.write(self.w, cp.PREVIOUS, old)
+        self.player.write_text('level 22')
+        for arg in ({}, {'confirmed': True, 'checkpoint': 'stale'}, {'checkpoint': old['id']}):
+            with self.assertRaisesRegex(ValueError, 'Confirm'):
+                update.restore(self.e, arg)
+        result = update.restore(self.e, {'checkpoint': old['id'], 'confirmed': True})
+        self.assertEqual(result['status'], 'restored')
+        self.assertEqual(self.player.read_text(), 'level 1')
+        newer = cp.read(self.w, cp.PREVIOUS)
+        self.assertEqual((cp.verify(self.w, newer)/'database/player').read_text(), 'level 22')
+        update.restore(self.e, {'checkpoint': newer['id'], 'confirmed': True})
+        self.assertEqual(self.player.read_text(), 'level 22')
+
+    def test_tampered_checkpoint_blocks_restore(self):
+        old = cp.create(self.e)
+        cp.write(self.w, cp.PREVIOUS, old)
+        (cp.location(self.w, old)/'database/player').unlink()
+        with self.assertRaisesRegex(ValueError, 'read-back'):
+            update.restore(self.e, {'checkpoint': old['id'], 'confirmed': True})
+        self.assertEqual(self.player.read_text(), 'level 1')
+
+    def test_insufficient_storage_prevents_download(self):
+        stage = self.stub(target, 'stage_source')
+        self.stub(update, '_check_exports')
+        self.stub(cp.shutil, 'disk_usage', return_value=mock.Mock(free=10))
+        with self.assertRaisesRegex(ValueError, 'storage'):
+            update.update(self.e, {})
+        stage.assert_not_called()
+
+    def test_regressed_move_or_bots_rejected_before_build(self):
+        root = self.w/'candidate'
+        cp.write(root, 'trasc-source.json', {'commit': target.COMMIT})
+        self.stub(target.offline_sources, 'custom_missing', return_value=[])
+        self.stub(target.server_ferry, 'prepare')
+        bots = self.stub(target.modern_bot_bridge, 'prepare', return_value=False)
+        self.stub(target.inventory_bridge, 'prepare', return_value=False)
+        with self.assertRaisesRegex(ValueError, 'bot'):
+            target.qualify(root, self.e.check_cancel)
+        bots.return_value = True
+        with self.assertRaisesRegex(ValueError, 'Move'):
+            target.qualify(root, self.e.check_cancel)
+        self.assertFalse((self.w/cp.PENDING).exists())
+
+    def test_independent_nms_and_database_binding(self):
+        self.rehearse()
+        update.update(self.e, {})
+        update.guard_start(self.e)
+        self.lock.write_text('changed after install')
+        with self.assertRaisesRegex(ValueError, 'my.xml'):
+            update.guard_start(self.e)
+        self.lock.write_text('custom')
+        self.e.config['bot_database_epoch'] = 'replacement'
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            update.guard_start(self.e)
+
+    def rehearse(self):
+        # Substitute the ARM64 build, DB and game services. Keep orchestration,
+        # file verification, journal, restart and recovery code real.
+        self.stub(update, '_check_exports')
+        self.stub(cp, 'space')
+        self.stub(target.inventory_bridge, 'deployed', return_value=True)
+        self.stub(self.e, '_client_data_changes', return_value={})
+        self.e._world_entries = {}
+        self.stage = self.stub(target, 'stage_source', return_value=self.e)
+        plan = dict(installed={'client/current/my.xml': su._digest(self.lock)},
+                    counts={}, nms=[{'file':'my.xml','state':'locked'}], removed=0, preserved=['my.xml'])
+        self.stub(target, 'plan_files', return_value=(plan, []))
+        self.stub(target, 'plan_dll', return_value='current')
+        self.build = self.stub(target, 'build', return_value=(None, 'reused'))
+        def install(*args):
+            self.assertTrue((self.w/cp.PENDING).is_file())
+            self.binary.write_text('new')
+            self.player.write_text('migrated')
+            dll = self.w/'client/current/dinput8.dll'
+            dll.write_text('fixture')
+            cp.write(self.w, 'logs/client-dll-deploy.json', {'sha256': su._digest(dll)})
+            cp.write(self.w, 'server/bin/build-info.json', {'source':{'commit':target.COMMIT}})
+        self.stub(target, 'install', side_effect=install)
+        self.stub(self.e, 'source_root', return_value=self.w)
+        self.stub(update.gameplay_rules, '_rows', return_value=[['1','2','3']])
+        self.stub(update.bots, '_schema', return_value={})
+        self.cap = self.stub(update.modern_bot_bridge, 'capabilities', return_value={'offline_create': True})
+        self.stub(update.setup_workflow, '_check', return_value={'state':'verified'})
+        self.stub(update.setup_workflow, 'scan')
+        self.stub(update.setup_workflow, 'load', return_value={'rows':{'server':{'state':'verified'}}})
+        self.stub(update.content_baseline, 'inventory', return_value={})
+        self.stub(sql, 'audit_bots', return_value={})
+        repairs = {'fix.sql':dict(verified=True, exceptions=0, sha256='a')}
+        self.stub(sql, 'probe', return_value=repairs)
+        self.migration = self.stub(update, 'migrate', return_value=(repairs, {}))
+        self.startup = self.stub(update, 'smoke')
+
+    def test_one_job_repeated_without_second_download_or_build(self):
+        self.rehearse()
+        result = self.e.dispatch('world_update', {})
+        self.assertEqual(result['status'], 'review')
+        self.assertEqual(self.binary.read_text(), 'new')
+        self.assertEqual(cp.read(self.w, cp.ACTIVE)['checks'], result['sql'])
+        self.assertEqual(update.update(self.e, {})['status'], 'review')
+        self.stage.assert_called_once()
+        self.build.assert_called_once()
+        self.migration.assert_called_once()
+        self.startup.assert_called_once()
+        self.assertEqual((cp.verify(self.w, cp.read(self.w, cp.PREVIOUS))/'server/bin/world').read_text(), 'old')
+
+    def test_new_database_epoch_needs_fresh_checkpoint_and_verification(self):
+        self.rehearse()
+        old = update.update(self.e, {})
+        self.e.config['bot_database_epoch'] = 'new-world'
+        self.e.save()
+        with self.assertRaisesRegex(ValueError,'changed'):
+            update.guard_start(self.e)
+        fresh = update.update(self.e, {})
+        self.assertNotEqual(fresh['checkpoint'],old['checkpoint'])
+        self.assertEqual(self.migration.call_count,2)
+        self.assertEqual(cp.active(self.e)['database_epoch'],'new-world')
+        update.guard_start(self.e)
+
+    def test_interrupted_download_has_no_live_changes(self):
+        before = cp.stream(self.w)
+        update.progress(self.e, 'source', 'fetching')
+        restarted = Engine(self.w)
+        self.assertEqual(update.status(restarted)['report']['status'],'paused')
+        self.assertEqual(cp.stream(self.w),before)
+
+    def test_checking_same_world_joins_queued_job(self):
+        import threading
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        self.stub(update, 'update', side_effect=lambda e,args: hold.wait(5))
+        first = self.e.enqueue('world_update', {})
+        second = self.e.enqueue('world_update', {})
+        self.assertEqual(first['id'],second['id'])
+        hold.set()
+        self.e.queue.join()
+        self.assertEqual(first['status'],'done')
+
+    def test_remote_db_or_newer_schema_never_migrates(self):
+        config = cp.read(self.w,'server/eqemu_config.json')
+        config['server']['content_database']['host'] = 'remote.invalid'
+        cp.write(self.w,'server/eqemu_config.json',config)
+        with self.assertRaisesRegex(ValueError,'local database'):
+            target.check_origin(self.e)
+        self.e.mysql.return_value='version\n9333\t9055\t536\n'
+        with self.assertRaisesRegex(ValueError,'Downgrade refused'):
+            sql.protect_groups(self.e)
+
+    def test_legacy_bot_groups_are_preserved(self):
+        self.e.mysql.side_effect=['fields\n9333\t9035\t536\n','tables\nbot_groups\n','count\n1\n']
+        with self.assertRaisesRegex(ValueError,'legacy bot groups'):
+            sql.protect_groups(self.e)
+
+    def test_bot_migration_error_on_success_exit_restores_database(self):
+        self.rehearse()
+        self.migration.side_effect = lambda e, server: sql.verify(e,server,{},'World | MySQL Erro | QueryDatabase MySQL Error (1064)')
+        self.assert_rollback('SQL error')
+
+    def test_migration_error_restores_full_world(self):
+        self.rehearse()
+        self.migration.side_effect = ValueError('SQL 1064')
+        self.assert_rollback('1064')
+        self.startup.assert_not_called()
+
+    def test_startup_error_restores_full_world(self):
+        self.rehearse()
+        self.startup.side_effect = ValueError('zone failed')
+        self.assert_rollback('zone failed')
+
+    def test_cancelled_after_activation_does_not_cancel_rollback(self):
+        self.rehearse()
+        self.startup.side_effect = lambda engine: engine.cancel.set()
+        self.assert_rollback('cancelled')
+
+    def test_move_runtime_regression_restores_full_world(self):
+        self.rehearse()
+        target.inventory_bridge.deployed.return_value = False
+        self.assert_rollback('Move failed')
+
+    def test_progress_and_last_good_evidence_survive_failed_attempt(self):
+        self.rehearse()
+        self.e.current_job = {}
+        update.update(self.e, {})
+        self.assertIn('progress',self.e.current_job)
+        self.e.config['bot_database_epoch'] = 'restored'
+        self.stub(cp,'create',side_effect=OSError('out of space'))
+        with self.assertRaisesRegex(OSError,'space'):
+            update.update(self.e, {})
+        report = update.status(self.e)['report']
+        self.assertEqual(report['status'],'stopped')
+        self.assertTrue(report['evidence_time'])
+        self.assertEqual(report['sql'],cp.read(self.w,cp.LAST)['sql'])
+
+    def test_bot_runtime_regression_restores_full_world(self):
+        self.rehearse()
+        self.cap.return_value = {'offline_create':False}
+        self.assert_rollback('Offline bot')
+
+    def assert_rollback(self, why):
+        before = cp.stream(self.w)
+        with self.assertRaisesRegex(ValueError, why):
+            update.update(self.e, {})
+        self.assertEqual(cp.stream(self.w), before)
+        self.assertEqual(cp.read(self.w, cp.REPORT)['status'], 'rolled_back')
+        self.assertIsNone(cp.active(self.e))
+
+
+class Evidence(unittest.TestCase):
+    def test_bot_error_despite_zero_exit_or_current_version(self):
+        for text in ('MySQL Error 1064 9037', '| Error | bad query', 'Fork data fix [a.sql] check failed'):
+            with self.assertRaisesRegex(ValueError, 'SQL error'):
+                sql.verify(None, None, {}, text)
+
+    def test_included_is_not_applied(self):
+        before = {'a.sql': {'sha256':'a','exceptions':1}}
+        with mock.patch.object(sql,'probe',return_value={'a.sql':dict(included=True,sha256='a',exceptions=0,target_present=True)}):
+            with self.assertRaisesRegex(ValueError, 'Missing migration'):
+                sql.verify(None,None,before,'exit 0')
+            result = sql.verify(None,None,before,'Fork data fix [a.sql] in place')
+            self.assertEqual(result['a.sql']['result'], 'applied and verified')

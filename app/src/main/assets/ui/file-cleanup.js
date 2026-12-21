@@ -30,7 +30,7 @@ function cleanupControls(){
  $('cleanup-status').textContent=cleanupWorking?'Checking and removing selected copies…':count?count+' copies selected. '+(cleanupStopped()?'Review their size before deleting.':'Stop the client and server runtime to review deletion.'):'Select removable files using their Delete checkboxes below.';
  for(const input of document.querySelectorAll('[data-delete-path]'))input.disabled=cleanupWorking;
 }
-for(const [id,path] of [['cleanup-backups','backups'],['cleanup-exports','exports'],['cleanup-incoming','incoming'],['cleanup-prefix','client/prefix-backups']]){
+for(const [id,path] of [['cleanup-backups','backups'],['cleanup-exports','exports'],['cleanup-incoming','incoming'],['cleanup-prefix','client/prefix-backups'],['cleanup-builds','builds']]){
  $(id).addEventListener('click',()=>{cleanupReset();$('file-path').value=path;$('file-search').value='';browse().catch(e=>notice(e.message,true));});
 }
 $('cleanup-select-page').addEventListener('click',()=>{

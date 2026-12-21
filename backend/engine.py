@@ -74,7 +74,10 @@ import template_inputs
 import template_dependencies
 from log_retention import rotate
 
-VERSION = '0.11.0-beta'
+import world_checkpoint
+import world_update
+
+VERSION = '0.13.0-beta'
 DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -239,6 +242,9 @@ class Engine(ManagedContent):
                 raise ValueError('The TAKP template requires its qualified source and database revision')
             default_repo, default_ref = profile_source(source_repo, source_ref or '')
         self.work = Path(work).resolve()
+        if profile == 'custom' and self.instance == 'custom':
+            # Resolve any interrupted write before loading settings or starting MariaDB.
+            world_checkpoint.recover(self.work)
         self.template_requirements = template_inputs.read(self, template_requirements)
         self.config_path = self.work / 'settings.json'
         existing = json.loads(self.config_path.read_text()) if self.config_path.exists() else None
@@ -335,6 +341,10 @@ class Engine(ManagedContent):
             except (KeyError, TypeError, json.JSONDecodeError):
                 raise ValueError('Invalid compiler state; stop the client runtime before continuing')
         with self.process_lock:
+            if op == 'world_update':
+                for other in self.jobs:
+                    if other['operation'] == op and other['status'] in ('queued','running'):
+                        return other
             if any(j['status'] in ('queued', 'running') for j in self.jobs):
                 raise ValueError('Another operation is running. Wait for it or cancel it first.')
             job = {'id': secrets.token_hex(6), 'operation': op, 'status': 'queued', 'started': time.time()}
@@ -904,6 +914,7 @@ class Engine(ManagedContent):
             atomic_json(stage / 'build-info.json', {'source': source_info, 'built': time.time(), 'app': VERSION,
                 'client_compatibility': self.client_compatibility_record(),
                 'ferry_support': ferry_support, 'bot_creation_bridge': bot_creation_bridge,
+                'world_target': getattr(self, '_world_target', None),
                 'inventory_bridge': inventory_support,
                 'bot_creation_bridge_unavailable': bot_creation_bridge_unavailable,
                 'binaries': hashes, 'source_tree_sha256': source_tree,
@@ -1058,18 +1069,26 @@ class Engine(ManagedContent):
         if self.profile == 'takp': return takp_runtime.start(self, args)
         if self.profile == 'traditional': return traditional_runtime.start(self, args)
         matched_release.require_complete(self)
+        world_update.guard_start(self)
         self.recover_nektulos()
         if self.server_running(): raise ValueError('Server processes are already running')
         if not self.config['database_imported']: raise ValueError('Import the full database seed first')
         if not all((self.work / 'server/bin' / x).exists() for x in BINARIES): raise ValueError('Build and deploy the server first')
         if not (self.work / 'maps/base').exists(): raise ValueError('Import the maps before starting the server')
         self.ensure_db()
+        active = world_checkpoint.active(self)
+        if active:
+            world_update.check_database(self, active)
         # Protect player data before the engine applies upstream schema migrations.
         self.backup_database({})
         self.write_config()
         gameplay_rules.migrate(self)
         ferry_service.boot(self)
         self.mysql("INSERT INTO launcher (name,dynamics) VALUES ('trasc',%d) ON DUPLICATE KEY UPDATE dynamics=VALUES(dynamics);" % int(self.config['workers']))
+        return self._launch_custom()
+
+    def _launch_custom(self):
+        # Shared by Play and the post-migration startup test.
         try:
             runtime = self.work / 'server'
             self.run([runtime / 'bin/shared_memory'], cwd=runtime, timeout=600)
@@ -1314,7 +1333,8 @@ class Engine(ManagedContent):
         if self.profile == 'traditional': traditional_runtime.require_client_data(self)
         self.ensure_db()
         database_before = setup_workflow.export_fingerprint(self)
-        self.write_config()
+        if not (self.work/world_checkpoint.PENDING).exists():
+            self.write_config()
         runtime = self.work / 'server'
         for name in CLIENT_FILES: (runtime / 'export' / name).unlink(missing_ok=True)
         self.run([runtime / 'bin/export_client_files'], cwd=runtime, timeout=600)
@@ -1443,6 +1463,7 @@ class Engine(ManagedContent):
         else:
             client['ui'] = client_ui.status(self)
         return {'version':VERSION,'profile':self.profile,'instance':self.instance,'client_kind':self.client_kind,
+            'world_update':world_update.status(self),
             'client_identity':client_identity.summary(self),'matched_install_available':matched_release.eligible(self),
             'setup':setup_workflow.status(self),'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,
             'runtime_ready':True,'database_running':bool(self.db and self.db.poll() is None),'database_imported':self.config['database_imported'],
@@ -1458,6 +1479,12 @@ class Engine(ManagedContent):
         if args.get('__profile', self.profile) != self.profile:
             raise ValueError('World profile changed. Refresh before continuing.')
         client_identity.guard_operation(self, op)
+        if op not in ('state','logs','stop') and (self.work / world_checkpoint.PENDING).exists():
+            raise ValueError('World update in progress or awaiting recovery. Restart the runtime if interrupted.')
+        if op == 'world_update':
+            return world_update.update(self, args)
+        if op == 'world_restore':
+            return world_update.restore(self, args)
         if op.startswith('template_input'):
             return template_inputs.dispatch(self, op, args)
         if op == 'offline_verify_build':

@@ -36,7 +36,7 @@ const tabStories={
  setup:['Set up your world','Choose your files, prepare the game and verify this profile.'],
  server:['Your realm awaits.','Launch your world, manage connections and preserve your adventures.'],
  gameplay:['Shape the adventure.','Tune the rules and bring your world to life.'],
- build:['Keep your world current.','Review updates, deploy your build and check the content that goes with it.'],
+ build:['Keep your world current.','Update your world and review the last result.'],
  bots:['Gather your companions.','Create your character’s roster and prepare summon buttons for the journey.'],
  spire:['Discover your world.','Explore items, creatures, merchants and the treasures they hold.'],
  fixes:['Restore the journey.','Find world repairs and client recovery tools in one place.'],
@@ -72,6 +72,7 @@ function renderClientActivity(s){
  if(typeof renderImprovedUi==='function')renderImprovedUi();
 }
 function renderSessionControls(){
+ window.renderWorldUpdate?.();
  window.renderOfflineBuild?.();
  if(lifecycleErrors.profile!==activeProfile)lifecycleErrors={profile:activeProfile,runtime:'',server:'',client:''};
  const n=lastNative,s=lastState,active=s?.jobs?.find(j=>['queued','running'].includes(j.status));
@@ -80,7 +81,7 @@ function renderSessionControls(){
  const blocked=!!(busy||sessionAction||n?.installing||n?.session_busy||n?.lon_input?.busy||active);
  $('runtime-open').disabled=blocked||!n?.installed||!!n?.alive;
  $('runtime-close').disabled=blocked||!n?.alive;
- $('start-server').disabled=blocked||!n?.alive||!s||!!s.running||!s.binaries_ready||!s.database_imported;
+ $('start-server').disabled=blocked||s?.world_update?.pending||!n?.alive||!s||!!s.running||!s.binaries_ready||!s.database_imported;
  $('stop-server').disabled=$('restart-server').disabled=blocked||!n?.alive||!s?.running;
  $('client-stop').disabled=clientStopBlocked();
  const operation=sessionAction||active?.operation;
@@ -277,7 +278,7 @@ async function browse(offset=0){
    size.textContent=f.directory?'Folder':bytes(f.size);const b=document.createElement('button');b.className='secondary';b.textContent='Select';
    b.onclick=()=>{$('selected-file').value=f.path;};select.append(b);row.append(name,size,select,cleanupCell(f));$('file-list').append(row);
   }
-  $('file-results').textContent=r.total?`${r.offset+1}–${r.offset+r.items.length} of ${r.total} ${query?'matches':'entries'}`:query?'No matching names in this folder.':r.path==='client/prefix-backups'?'No old Wine prefixes saved for this profile. Backups appear here after Repair Wine prefix.':'This folder is empty.';
+  $('file-results').textContent=r.total?`${r.offset+1}–${r.offset+r.items.length} of ${r.total} ${query?'matches':'entries'}`:query?'No matching names in this folder.':r.path==='client/prefix-backups'?'No old Wine prefixes saved for this profile. Backups appear here after Repair Wine prefix.':r.path==='builds'?'No compiler caches in this profile yet. Server builds and client DLL builds create them here.':'This folder is empty.';
   $('file-prev').disabled=r.offset===0;$('file-next').disabled=r.next_offset==null;
   $('file-list').closest('.table-wrap').scrollTop=0;
  }catch(e){if(request!==fileBrowseGeneration)return;$('file-results').textContent='Could not load files. '+e.message;throw e;}
@@ -318,7 +319,19 @@ else startStatusPolling();
 
 action('fix-nektulos',()=>job('fix_nektulos'));
 action('revert-nektulos',()=>job('revert_nektulos'));
-action('session-export',async()=>{notice('Stopping the session and creating a Single Profile Backup…');const r=await api('session_backup');$('session-result').textContent='Local ZIP: '+r.file;await exportResult(r);notice('Single Profile Backup exported. Open runtime when you want to play again.');});
+// Like All Profile Backup: choose the destination first, then the backup streams straight into it (no copy in exports/).
+async function exportSingleProfile(){
+ const panel=$('session-result');
+ panel.textContent='Choose where to save this backup. Restore requires TRASC 0.13 or later.';
+ notice(panel.textContent);
+ let r;
+ try{r=await api('pick',{kind:'session-export'});}
+ catch(error){panel.textContent='Single Profile Backup failed. '+error.message;throw error;}
+ if(r.cancelled){panel.textContent='Single Profile Backup cancelled.';notice(panel.textContent);return;}
+ $('session-result').textContent=r.message||'Single Profile Backup saved to the selected destination.';
+ notice(r.message||'Single Profile Backup exported. Open runtime when you want to play again.');
+}
+action('session-export',exportSingleProfile);
 async function restoreBackup(all){
  const label=all?'All Profile Restore':'Single Profile Restore';
  // Replacement consent is collected only after Android inspects the selected archive.

@@ -26,6 +26,11 @@ GUARDS = {
     }
 }
 FERRY_PACKET = '222ea00becc0361745fe92dd4a2235969acb123ee2bd5608dbf96c4824b128dd'
+# ae16ef0 changes only augment validation. The MoveItem handler and
+# all other guarded sources are identical. Accept only pristine/ferry bytes.
+QUALIFIED_PACKETS = (FERRY_PACKET,
+    '52b7c1ed9a2b09bbfddd402a31aee1395971ef7bf83b900b9a9300cd27a3dac2',
+    '81eb3d97bde4aed1021e8e4fbfc412ad10f37bd240dce79b199ca7616219581a')
 ENTRY = b'\nbool Client::Process() {\n'
 CONNECTED = b'\n\tif (Connected() || IsLD()) {\n'
 CALL = (b'\t\tif (Connected() && !IsLD()) {\n'
@@ -71,7 +76,7 @@ def output_files(root, profile):
     for name, expected in GUARDS[profile].items():
         data = code if name == SOURCE else (_read(root / name) or b'').replace(b'\r\n', b'\n')
         digest = _sha(data)
-        if digest == expected or (profile == 'custom' and name == 'zone/client_packet.cpp' and digest == FERRY_PACKET):
+        if digest == expected or (profile == 'custom' and name == 'zone/client_packet.cpp' and digest in QUALIFIED_PACKETS):
             continue
         if managed or profile == 'traditional':
             raise ValueError('Inventory move source changed: ' + name)

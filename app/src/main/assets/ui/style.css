@@ -137,3 +137,11 @@ body[data-profile=traditional][data-scene=bots]{--scene-image:url('classic-gamep
 #bots-storage-panel[hidden],#bots-storage-preview[hidden],#bots-export-storage-backup[hidden]{display:none}#bots-storage-result{overflow-wrap:anywhere}
 
 .bots-command-list details{border:1px solid var(--line);border-radius:5px;padding:12px;margin:10px 0}.bots-command-list summary{cursor:pointer}.bots-command-list .check{align-items:flex-start;padding:10px 0;margin:0}.bots-command-list .check span{min-width:0;overflow-wrap:anywhere}.bots-command-list .check small{display:block;margin-top:3px}.bots-command-list .check input{flex-shrink:0}
+
+#world-update .section-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem}
+#world-update h3{margin:0}
+#world-update summary{cursor:pointer;padding:.75rem 0}
+#world-report-body{overflow-wrap:anywhere;max-width:100%}
+#world-report-body details{padding-inline-start:.75rem}
+#world-report-body .hint{margin:.4rem 0}
+#world-update button[hidden],#world-update[hidden],#world-report[hidden]{display:none!important}

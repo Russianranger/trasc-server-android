@@ -65,6 +65,7 @@
   const s=profileState(),n=lastNative,c=lastClientNative,g=checks(),e=g.evidence;
   const world=worldName(),play='Play '+world;
   const result=(kind,label,detail,extra={})=>({kind,label,detail,...extra});
+  if(s?.world_update?.pending)return result('working','Updating or restoring world','Play will reopen after verification or recovery.',{disabled:true});
   if(launchStage&&!ignoreStage)return result('working',launchStage,'Keep the launcher open while this finishes.',{disabled:true});
   if(!activeProfile||!current(n)||!current(c))return result('refresh','Refresh status','Waiting for this profile’s runtime and client status.');
   if(c.alive&&(c.launch?.compiler||c.launch?.mode==='compiler'))return result('working','Compiler active','Wait for client compilation to finish, or review its progress in Controls.',{disabled:true});
@@ -241,7 +242,7 @@
   panel.append(heading,bars,create('p','play-checked-at'),list);
   hero.append(intro,panel);play.append(hero);
   const quick=el('div',undefined,'buttons readiness-shortcuts');
-  quick.append(button('play-controls','Controller mappings',()=>go('controller-layer')),button('play-content','Customize gameplay',()=>go('gameplay')),button('play-backup','Back up this world',()=>go('session-export')),button('play-updates','Review server updates',()=>go('update-checklist')));
+  quick.append(button('play-controls','Controller mappings',()=>go('controller-layer')),button('play-content','Customize gameplay',()=>go('gameplay')),button('play-backup','Back up this world',()=>go('session-export')),button('play-updates','Review server updates',()=>go($('world-update')&&!$('world-update').hidden?'world-go':'update-checklist')));
   play.append(quick);
   updates.append(el('h2','Source comparison'),el('p','Compare the installed world with your imported source and recorded component revisions. This check does not download, replace, or delete files.','hint'));
   const buttons=el('div',undefined,'buttons');buttons.append(button('update-checklist-scan','Compare with imported source',scan,''),button('update-checklist-source','Review source updates',()=>go('source-update-check')),button('update-opcodes','Opcodes',()=>go('opcode-scan')));updates.append(buttons);

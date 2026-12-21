@@ -129,9 +129,14 @@ def install_missing(engine):
 
 def _matched(engine):
     path = dep.confined(engine, engine.work / RECEIPT)
-    if not path.exists():
+    import world_checkpoint
+    receipt = world_checkpoint.active(engine)
+    if receipt:
+        world_checkpoint.validate_binding(engine, receipt)
+    elif not path.exists():
         return {}, None
-    receipt = dep.read(engine, path)
+    else:
+        receipt = dep.read(engine, path)
     if not isinstance(receipt, dict) or not isinstance(receipt.get('installed'), dict):
         raise ValueError('The installed matched release receipt cannot be read. Review the matched server.')
     hashes = {}
@@ -157,7 +162,7 @@ def _custom_plan(engine):
     label = 'Imported Triptych server'
     cache = None
     if receipt:
-        label = 'Installed matched release'
+        label = 'Active world' if receipt.get('checks') else 'Installed matched release'
         sha = receipt.get('release_sha256')
         if dep._valid_sha(sha):
             cache = dep.confined(engine, engine.work / 'builds' / ('matched-' + sha[:16]))

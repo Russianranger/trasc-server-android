@@ -32,7 +32,7 @@ public final class StorageFilesTest {
             File w=work(temp,"browse");Path root=w.toPath();
             for(String id:new String[]{"custom","traditional","takp"}) {
                 File empty=work(temp,"empty-"+id);
-                for(String collection:new String[]{"backups","exports","incoming","client/prefix-backups"}) {
+                for(String collection:new String[]{"backups","exports","incoming","client/prefix-backups","builds"}) {
                     StorageFiles.Page absent=StorageFiles.browse(empty,collection,"",0,200);
                     check(absent.total==0&&absent.items.isEmpty()&&absent.path.equals(collection),"Missing collection is empty for "+id);
                     check(!Files.exists(empty.toPath().resolve(collection)),"Browse never creates collection");
@@ -200,7 +200,50 @@ public final class StorageFilesTest {
             check(!change.isAlive()&&raceError.get()==null,"Race changed the final file during deletion");
             check(partial!=null&&partial.files>0&&partial.files<5000&&partial.paths.isEmpty(),"Partial deletion is reported with actual removed entries and no false completed folder");
             check(Files.exists(last)&&Files.readString(last).equals("XCHANGED"),"Changed entry survives partial deletion");
-            System.out.println("Storage cleanup: offline pagination, 64-bit sizes, all-selection preflight, stale inode/tree protection, recovery journals, preserved active copies, traversal and symlink isolation passed");
+            // Old compiler caches: the backend's pointer receipts name the cache in use; older caches and finished DLL builds are removable.
+            File cachesWork=work(temp,"caches");Path caches=cachesWork.toPath();
+            String[] families={"current","current-45a671572aeb","current-4b2328626dc4","takp-0123456789ab","takp-0123456789ab-ba9876543210"};
+            for(String cache:families)write(caches,"builds/"+cache+"/CMakeCache.txt","CACHE");
+            write(caches,"builds/current-45a671572aeb/zone/CMakeFiles/zone.dir/client.cpp.o","OBJECT");
+            for(String dll:new String[]{"client-dll-20261201-101010-deadbeef","client-dll-20261209-153012-1a2b3c4d","client-dll-20261210-090000-0badf00d"})write(caches,"builds/"+dll+"/0.obj","OBJ");
+            write(caches,"builds/client-dll-staged/dinput8.dll","DLL");
+            // Same shape and indent=2 layout that client_dll.py and engine.atomic_json write.
+            write(caches,"builds/client-dll-staged/build.json","{\n  \"sha256\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"bytes\": 123,\n  \"project_sha256\": \"1111111111111111111111111111111111111111111111111111111111111111\",\n  \"compiler\": \"Microsoft v142 14.29, Hostx64/x86, static runtime\",\n  \"patches\": [\n    \"TRASC_MOUSE\",\n    \"TRASC_LOADING\"\n  ],\n  \"source_identity\": {\n    \"format\": 1,\n    \"recipe\": \"rof2-v1\",\n    \"sha256\": \"2222222222222222222222222222222222222222222222222222222222222222\",\n    \"commit\": null,\n    \"files\": 12,\n    \"bytes\": 3456\n  },\n  \"source_manifest\": \"builds/client-dll-20261209-153012-1a2b3c4d/source-inputs.json\"\n}");
+            write(caches,"logs/client-dll-deploy.json","{\"sha256\": \"x\", \"source_manifest\": \"builds/client-dll-20261210-090000-0badf00d/source-inputs.json\", \"backup\": \"backups/client-addons/x\"}");
+            write(caches,"builds/matched-0123456789abcdef/release.json","{}");write(caches,"builds/traditional/objects/CMakeCache.txt","CACHE");write(caches,"builds/offline-build-proof.json","{}");
+            StorageFiles.Page builds=StorageFiles.browse(cachesWork,"builds","",0,200);
+            for(String cache:families)check(!entry(builds,"builds/"+cache).deletable,"Caches stay protected until a pointer names the one in use: "+cache);
+            check(entry(builds,"builds/client-dll-20261201-101010-deadbeef").deletable,"A finished per-compile DLL folder is removable");
+            check(!entry(builds,"builds/client-dll-20261209-153012-1a2b3c4d").deletable&&!entry(builds,"builds/client-dll-20261210-090000-0badf00d").deletable,"Folders named by the staged and deployed DLL receipts are protected");
+            for(String kept:new String[]{"client-dll-staged","matched-0123456789abcdef","traditional","offline-build-proof.json"})check(!entry(builds,"builds/"+kept).deletable,"Not a removable cache: "+kept);
+            write(caches,"builds/custom-cache.json","{\n  \"format\": 1,\n  \"directory\": \"current-4b2328626dc4\"\n}");
+            write(caches,"builds/takp-cache.json","{\"format\": 1, \"directory\": \"takp-0123456789ab-ba9876543210\"}");
+            builds=StorageFiles.browse(cachesWork,"builds","",0,200);
+            check(entry(builds,"builds/current").deletable&&entry(builds,"builds/current-45a671572aeb").deletable&&entry(builds,"builds/takp-0123456789ab").deletable,"Old Custom and TAKP caches are removable");
+            check(!entry(builds,"builds/current-4b2328626dc4").deletable&&entry(builds,"builds/current-4b2328626dc4").protection.contains("in use"),"The Custom cache in use is protected");
+            check(!entry(builds,"builds/takp-0123456789ab-ba9876543210").deletable,"The TAKP cache in use is protected");
+            check(!entry(builds,"builds/custom-cache.json").deletable&&!entry(builds,"builds/takp-cache.json").deletable,"Pointer receipts are protected");
+            rejects(()->StorageFiles.preview(cachesWork,Collections.singletonList("builds/current-4b2328626dc4/CMakeCache.txt")),"a file inside the cache in use");
+            List<String> stale=Arrays.asList("builds/client-dll-20261201-101010-deadbeef","builds/current","builds/current-45a671572aeb");
+            StorageFiles.Preview staleReview=StorageFiles.preview(cachesWork,stale);
+            check(staleReview.files==4,"Review counts every file in the selected caches");
+            // A different cache in use after review invalidates the token.
+            write(caches,"builds/custom-cache.json","{\"format\": 1, \"directory\": \"current-45a671572aeb\"}");
+            rejects(()->StorageFiles.delete(cachesWork,staleReview.paths,staleReview.token),"deletion after the cache in use changed");
+            write(caches,"builds/custom-cache.json","{\"format\": 1, \"directory\": \"current-4b2328626dc4\"}");
+            StorageFiles.Preview fresh=StorageFiles.preview(cachesWork,stale);StorageFiles.Result cleared=StorageFiles.delete(cachesWork,fresh.paths,fresh.token);
+            check(cleared.files==4&&cleared.paths.size()==3,"Old caches and the finished DLL folder are deleted");
+            check(!Files.exists(caches.resolve("builds/current"))&&!Files.exists(caches.resolve("builds/current-45a671572aeb"))&&!Files.exists(caches.resolve("builds/client-dll-20261201-101010-deadbeef")),"Selected caches removed");
+            check(Files.exists(caches.resolve("builds/current-4b2328626dc4/CMakeCache.txt"))&&Files.exists(caches.resolve("builds/custom-cache.json"))&&Files.exists(caches.resolve("builds/client-dll-staged/dinput8.dll")),"Cache in use, its pointer and the staged DLL are kept");
+            // Unreadable records protect only their caches; other cleanup continues.
+            write(caches,"builds/custom-cache.json","{not json");write(caches,"builds/client-dll-staged/build.json","[broken");
+            write(caches,"builds/client-dll-20261211-111111-cafebabe/0.obj","OBJ");write(caches,"exports/old.zip","EXPORT");
+            builds=StorageFiles.browse(cachesWork,"builds","",0,200);
+            check(!entry(builds,"builds/current-4b2328626dc4").deletable,"An unreadable Custom pointer protects every Custom cache");
+            check(!entry(builds,"builds/client-dll-20261211-111111-cafebabe").deletable,"An unreadable DLL receipt protects every per-compile folder");
+            check(entry(builds,"builds/takp-0123456789ab").deletable,"Each cache family follows its own pointer");
+            check(StorageFiles.preview(cachesWork,Collections.singletonList("exports/old.zip")).files==1,"Unreadable compiler records never block other cleanup");
+            System.out.println("Storage cleanup: offline pagination, old compiler caches, 64-bit sizes, all-selection preflight, stale inode/tree protection, recovery journals, preserved active copies, traversal and symlink isolation passed");
         }finally{remove(temp);}
     }
 }

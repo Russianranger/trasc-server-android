@@ -107,7 +107,7 @@ public final class RuntimeManager {
         File proot=new File(nativeDir,"libproot.so"), loader=new File(nativeDir,"libproot-loader.so");
         if (!proot.canExecute() || !loader.exists()) throw new IOException("This APK is missing its ARM64 runtime launcher");
         File backend=new File(home,"backend"); backend.mkdirs();
-        for(String name:new String[]{"engine.py","template_inputs.py","template_dependencies.py","offline_sources.py","offline_build.py","offline_exec.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
+        for(String name:new String[]{"engine.py","world_checkpoint.py","world_sql.py","world_target.py","world_update.py","template_inputs.py","template_dependencies.py","offline_sources.py","offline_build.py","offline_exec.py","client_identity.py","companion.py","companion_items.py","companion_move.py","inventory_bridge.py","trasc_inventory_move.h","content_baseline.py","update_checklist.py","opcode_support.py","opcode_repair.py","setup_workflow.py","source_updates.py","takp_skeletons.py","bots.py","bot_socials.py","modern_bot_bridge.py","modern_bot_bridge.h","legacy_modern_bot_bridge.py","legacy_modern_bot_bridge.h","era_rules.py","era_presets.json","peq_database.py","client_ui.py","traditional_content.py","traditional_build.py","traditional_verify.py","traditional_runtime.py","takp_build.py","takp_runtime.py","takp_client.py","takp-client/bundle.json","takp-client/eqw-camera-build.json","takp-client/eqw-cursor-verification.json","takp-client/d3d8.dll","takp-client/eqgame.dll","takp-client/eqw.dll","boat_trial.py","ferry_service.py","ferry_service.lua","ferry_route.py","server_ferry.py","eq_server_ferry.h","spire.py","spire_catalog.py","log_retention.py","rule_catalog.py","managed_content.py","client_display.py","client_xauthority.py","client_settings.py","client_connection.py","client_spellbook.py","client_compatibility.py","client_launch_compatibility.py","custom_deployment.py","gameplay_rules.py","matched_release.py","matched-release.json","quest_sync.py","lon_data.py","client_spells.py","client_addons.py","client_dll.py","client_toolchain.py","pack-client-sdk.py","client_mouse.py","eq_camera_mouse.h","eq_client_loading.h","eq_fast_decimal.h","eq_spell_checksum.h","eq_display_loading.h","eq_first_person_particles.h","eq_boat_diagnostics.h","player_data.py","player_tables.py","client_compile_runner.py"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
         for(String name:new String[]{"takp-client/eqw-LICENSE.txt","takp-client/d3d8to9-LICENSE.txt","takp-skeleton-patcher/LICENSE"})
             try(InputStream in=context.getAssets().open(name)) { copy(in,new File(backend,name)); }
@@ -559,9 +559,20 @@ public final class RuntimeManager {
         try {profiles.beginSessionMaintenance();sessionCancellable=true;}
         catch(IOException e){sessionCancellable=false;sessionPhase="idle";sessionBusy=false;throw e;}
     }
+    /** Local copy in work/exports, kept for the native bridge; the launcher saves straight to a chosen document instead. */
     JSONObject backupSession()throws Exception {
         beginSession();
-        File target=new File(work,"exports/session-"+System.currentTimeMillis()+".zip");
+        try {return backupSessionReserved(null);}
+        finally {endSessionTransport();}
+    }
+    /** Document export: MainActivity reserved the transfer with beginSessionTransport and ends it, like All Profile Backup. */
+    JSONObject backupSession(OutputStream output)throws Exception {
+        if(output==null||!sessionBusy)throw new IOException("Choose where to save the Single Profile Backup first");
+        return backupSessionReserved(output);
+    }
+    private JSONObject backupSessionReserved(OutputStream output)throws Exception {
+        // A streamed export writes no private ZIP; the cache path only anchors the small space check.
+        File target=output==null?new File(work,"exports/session-"+System.currentTimeMillis()+".zip"):new File(context.getCacheDir(),"single-world-stream.zip");
         try {
             ClientRuntime.get(context).stop();
             start();
@@ -570,14 +581,22 @@ public final class RuntimeManager {
             stop();
             if(alive())throw new IOException("Runtime must be stopped before copying session files");
             target.getParentFile().mkdirs();
-            SessionArchive.create(rootfs,work,target,BuildConfig.VERSION_NAME,profiles.current(),profiles.definitions(),sessionProgress("archive"));
+            SessionArchive.create(rootfs,work,target,BuildConfig.VERSION_NAME,profiles.current(),profiles.definitions(),sessionProgress("archive"),output);
             status="Single Profile Backup ready. Runtime stopped; open runtime to continue.";
+            if(output!=null)return new JSONObject().put("message","Single Profile Backup saved to the selected destination. The runtime is stopped.");
             return new JSONObject().put("file","exports/"+target.getName()).put("message","Single Profile Backup created. Save it outside the app. The runtime is stopped.");
         } catch(Exception e) {
-            status="Session backup failed: "+e.getMessage()+(alive()?". See Logs for details.":". Runtime is stopped. Logs are still available; open runtime to continue.");
+            if(output==null)target.delete();
+            boolean running=alive();
             recordFailure("session_backup",e);
+            if(e instanceof InterruptedIOException) {
+                // Keep the type so MainActivity reports Cancel as cancelled and deletes the partial document.
+                status="Single Profile Backup cancelled; no backup was saved."+(running?" See Logs for details.":" Runtime is stopped; open runtime to continue.");
+                InterruptedIOException cancelled=new InterruptedIOException(status);cancelled.initCause(e);throw cancelled;
+            }
+            status="Session backup failed: "+e.getMessage()+(running?". See Logs for details.":". Runtime is stopped. Logs are still available; open runtime to continue.");
             throw new IOException(status,e);
-        } finally {sessionBusy=false;profiles.endMaintenance();}
+        }
     }
     /** This backend does not keep inactive world processes alive. Start only complete installed runtimes to checkpoint MariaDB. */
     private void quiesceAllProfiles()throws Exception {
@@ -749,7 +768,9 @@ public final class RuntimeManager {
         status="Recovered the previous session after an interrupted restore.";
     }
     JSONObject restoreSession(File archive,SessionArchive.RestorePlan approved)throws Exception {
-        beginSession();
+        // The SAF reader already owns transport through review and activation.
+        boolean own=!sessionBusy;
+        if(own)beginSession();
         File staging=new File(home,"session-stage");
         File world=approved.writesDefinitions?new File(staging,"worlds/"+approved.selected):staging;
         boolean activated=false;
@@ -808,7 +829,7 @@ public final class RuntimeManager {
                 throw new IOException(recoveryError,error);
             }
             throw error;
-        } finally {try{TarExtractor.remove(staging);}finally{sessionBusy=false;profiles.endMaintenance();}}
+        } finally {try{TarExtractor.remove(staging);}finally{if(own)endSessionTransport();}}
     }
     private void installArchive(File archive,ServerRuntimeArchive pin) throws Exception {
         File staging=new File(home,"rootfs-install"), previous=new File(home,"rootfs-previous");

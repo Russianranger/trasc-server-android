@@ -71,10 +71,10 @@
   backup:{
    title:'Choose a backup for your world',group:'Backups and recovery',keywords:'backup world all single profile save sd card database characters complete session',
    steps:['Stop the client. Use Single Profile Backup under the server’s session backup tools for the selected world, or Manage → Backups & files → All Profile Backup for several worlds.',
-    'Choose a destination with enough space for the ZIP. For a large session, use storage that accepts files over 4 GB.',
+    'Choose a destination with enough space for the ZIP. Both backups stream straight to it, with progress and Cancel in the activity panel. For a large session, use storage that accepts files over 4 GB.',
     'Wait for the backup to finish before moving the ZIP. Keep the archive private because it can contain accounts, characters and settings.'],
    success:'The launcher reports a completed export and the ZIP is present at the saved destination.',
-   trouble:'If the destination fills up, choose another location and export again. A world template shares setup choices. A complete session backup transfers installed files and characters.'
+   trouble:'If the destination fills up, choose another location and export again. To make backups smaller, remove old compiler caches under Manage → Backups & files → Free up storage. A world template shares setup choices. A complete session backup transfers installed files and characters.'
   },
   restore:{
    title:'Restore a complete session',group:'Backups and recovery',keywords:'restore named slot all profiles matching single backup replace save declined conflict',

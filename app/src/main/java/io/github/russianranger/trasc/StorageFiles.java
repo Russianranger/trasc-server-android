@@ -18,6 +18,10 @@ final class StorageFiles {
     private static final String PLAYERS="players-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}\\.zip";
     private static final Set<String> HIDDEN=new HashSet<>(Arrays.asList("settings.json","mysql.cnf","mysql.sock","mysql.pid"));
     private static final Set<String> RECOVERY=new HashSet<>(Arrays.asList("nektulos","client-spell-test","content","ferry-quests","spire","client-setup","client-connection","custom-deployment"));
+    // Compiler caches named by backend/engine.py, takp_build.py and client_dll.py. The backend keeps every
+    // incompatible cache by design; only the cache its pointer names is in use.
+    private static final String CUSTOM_CACHE="current(?:-[0-9a-f]{12})?",TAKP_CACHE="takp-[0-9a-f]{12}(?:-[0-9a-f]{12})?";
+    private static final String DLL_BUILD="client-dll-[0-9]{8}-[0-9]{6}-[0-9a-f]{8}";
 
     static final class Entry {
         final String name,path,protection;
@@ -66,7 +70,7 @@ final class StorageFiles {
         try {store.requireDirectory(folder);}catch(NoSuchFileException missing) {
             // Collections are created lazily. Browsing must remain read-only and
             // missing ancestors must still pass the no-symlink checks above.
-            if(Arrays.asList("backups","exports","incoming","client/prefix-backups").contains(relative)) {
+            if(Arrays.asList("backups","exports","incoming","client/prefix-backups","builds").contains(relative)) {
                 store.requireRoot();return new Page(relative,new ArrayList<>(),0,0,limit);
             }
             throw new IOException("Folder does not exist in this profile: "+relative,missing);
@@ -269,8 +273,12 @@ final class StorageFiles {
     private static void metadata(MessageDigest digest,String path,BasicFileAttributes a){hash(digest,path);hash(digest,String.valueOf(a.fileKey()));hash(digest,a.creationTime().toString());hash(digest,a.lastModifiedTime().toString());hash(digest,Long.toString(a.size()));hash(digest,a.isDirectory()?"directory":a.isSymbolicLink()?"link":a.isRegularFile()?"file":"special");}
 
     private static final class Policy {
+        private static final String ACTIVE="Active server, database, maps, source, client or configuration is protected";
         final Store store;final String signature;String block="";
-        boolean activePrefix,activeClient,activeRuntime;
+        boolean activePrefix,activeClient,activeRuntime,dllRecords;
+        String customCache,takpCache;
+        final Set<String> dllSources=new HashSet<>();
+        final Map<String,String> buildReasons=new HashMap<>(); // One decision per builds/<folder>, not per descendant.
         Policy(Store store)throws IOException {
             this.store=store;MessageDigest digest=digest();
             try {controls(digest);}catch(IOException e){block="Cleanup protected: "+e.getMessage();hash(digest,block);}
@@ -296,7 +304,25 @@ final class StorageFiles {
             }
             if(within(path,"client/previous"))return activeClient?"":"Previous client is protected until the current imported client is valid";
             if(within(path,"client/runtime-previous"))return activeRuntime?"":"Previous runtime is protected until its replacement is valid";
-            return "Active server, database, maps, source, client or configuration is protected";
+            if(parts[0].equals("builds"))return build(parts[1]);
+            return ACTIVE;
+        }
+        /** Old compiler caches and per-compile DLL folders are removable; the cache in use and DLL source records are not. */
+        String build(String name) {
+            String known=buildReasons.get(name);if(known!=null)return known;
+            String reason;
+            if(name.matches(DLL_BUILD)) {
+                if(!dllRecords)reason="DLL build folders are protected until the staged and deployed DLL records can be read";
+                else reason=dllSources.contains(name)?"Source record of the staged or deployed client DLL is protected":"";
+            }
+            else if(name.matches(CUSTOM_CACHE))reason=cache(name,customCache);
+            else if(name.matches(TAKP_CACHE))reason=cache(name,takpCache);
+            else reason=ACTIVE; // Staged DLL, Traditional objects, matched releases and receipts.
+            buildReasons.put(name,reason);return reason;
+        }
+        static String cache(String name,String active) {
+            if(active==null)return "Compiler caches are protected until a build records which cache is in use";
+            return name.equals(active)?"The compiler cache in use is protected":"";
         }
         void controls(MessageDigest digest)throws IOException {
             // The outer session journal belongs to this profile and may replace the whole workspace.
@@ -362,6 +388,35 @@ final class StorageFiles {
                     if(!store.realFile("client/runtime/"+required))activeRuntime=false;
             }
             hash(digest,"activeRuntime="+activeRuntime);
+            // Unreadable compiler records only protect the caches; they never block other cleanup.
+            customCache=cachePointer("builds/custom-cache.json",CUSTOM_CACHE,digest);
+            takpCache=cachePointer("builds/takp-cache.json",TAKP_CACHE,digest);
+            dllRecords=dllSource("builds/client-dll-staged/build.json",digest)&dllSource("logs/client-dll-deploy.json",digest);
+            hash(digest,"dllRecords="+dllRecords);
+        }
+        /** The backend's pointer receipt names the cache in use. Missing or unreadable: every cache stays protected. */
+        private String cachePointer(String path,String pattern,MessageDigest digest) {
+            String active=null;
+            try {
+                if(store.exists(path)) {
+                    Object name=store.json(path,digest).get("directory");
+                    if(name instanceof String&&((String)name).matches(pattern))active=(String)name;
+                }
+            }catch(IOException unreadable){active=null;}
+            hash(digest,path+"="+active);return active;
+        }
+        /** Keeps the per-compile folder a DLL receipt names. Returns false when a receipt exists but cannot be read. */
+        private boolean dllSource(String path,MessageDigest digest) {
+            try {
+                if(!store.exists(path)){hash(digest,path+"=absent");return true;}
+                Object manifest=store.json(path,digest).get("source_manifest");
+                if(!(manifest instanceof String))return false;
+                if(path.equals("logs/client-dll-deploy.json") && manifest.equals("logs/matched-client-source-manifest.json"))return true;
+                String[] parts=((String)manifest).split("/",-1);
+                if(parts.length!=3||!parts[0].equals("builds")||!parts[1].matches(DLL_BUILD)||!parts[2].equals("source-inputs.json"))return false;
+                dllSources.add(parts[1]);hash(digest,path+"="+parts[1]);
+                return true;
+            }catch(IOException unreadable){hash(digest,path+"=unreadable");return false;}
         }
     }
     private static String string(Map<String,Object> record,String key)throws IOException {Object value=record.get(key);if(!(value instanceof String)||((String)value).isEmpty())throw new IOException("Invalid recovery field: "+key);return (String)value;}

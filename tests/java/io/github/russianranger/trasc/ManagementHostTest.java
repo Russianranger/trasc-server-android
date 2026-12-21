@@ -41,7 +41,17 @@ public final class ManagementHostTest {
             write(work,"sources/current/file.cpp","source");write(work,"builds/current/cache","build cache");
             write(work,"run/api-token","do not archive");write(work,"incoming/source.zip","temporary");write(work,"exports/old.zip","do not recurse");
             Files.createSymbolicLink(work.resolve("server/maps"),Paths.get("/work/maps"));
-            File archive=tmp.resolve("session.zip").toFile();SessionArchive.create(runtime.toFile(),work.toFile(),archive,"test",s->{});
+            // Format-1 fixtures below edit per-file ZIP members and session-index.tsv, so they use the retained legacy writer.
+            File archive=tmp.resolve("session.zip").toFile();SessionArchive.createLegacy(runtime.toFile(),work.toFile(),archive,"test","custom",new Properties(),s->{});
+            // Production Single Profile Backups stream (trasc-session-3) and restore to the same staged tree.
+            File stream=tmp.resolve("session-stream.zip").toFile();SessionArchive.create(runtime.toFile(),work.toFile(),stream,"test",s->{});
+            check(StreamSessionArchive.SINGLE_FORMAT.equals(SessionArchive.readManifest(stream).getProperty("format"))&&!SessionArchive.allProfiles(SessionArchive.readManifest(stream)),"Single Profile Backup uses the single-profile streaming format");
+            try(ZipFile z=new ZipFile(stream)){check(z.size()==2&&z.getEntry(StreamSessionArchive.PAYLOAD)!=null,"Streaming backup has no per-file ZIP members");}
+            Path streamed=tmp.resolve("streamed");SessionArchive.restore(stream,streamed.toFile(),s->{});
+            check(Files.readString(streamed.resolve("work/database/triune/test.ibd")).equals("world data")&&SessionArchive.mode(streamed.resolve("work/server/bin/world"))==0755&&SessionArchive.mode(streamed.resolve("work/settings.json"))==0600,"Streaming single roundtrip keeps database, binaries and modes");
+            check(Files.readSymbolicLink(streamed.resolve("rootfs/bin")).toString().equals("usr/bin")&&Files.readSymbolicLink(streamed.resolve("work/client/prefix/dosdevices/d:")).toString().equals("/client"),"Streaming single roundtrip keeps links");
+            check(Files.readString(streamed.resolve("rootfs/"+multiarch)).equals("/etc/test.conf\n"),"Streaming single roundtrip keeps Debian multiarch names");
+            check(!Files.exists(streamed.resolve("work/run/api-token"))&&!Files.exists(streamed.resolve("work/exports/old.zip"))&&!Files.exists(streamed.resolve("work/incoming/source.zip")),"Streaming single keeps the format-1 exclusions");
             try(ZipFile z=new ZipFile(archive)) {
                 check(z.getEntry("binaries/current/world")!=null,"Binaries must have a separate component");
                 check(z.getEntry("database/triune/test.ibd")!=null,"Physical DB included");
@@ -116,8 +126,17 @@ public final class ManagementHostTest {
             for(String unsafe:new String[]{"../settings.json","server/../../settings.json","secret.log","linked-directory/secret.log","client/../settings.json","client/eqclient.ini","client/Logs/eqclient.ini","client/Logs/../../settings.json","client/Logs/crash.log","client/Logs/eqlog_character.txt","client/eqlog_character.txt","client/UiErrors.txt","client/LoGs/UIErrors.txt"}) {
                 try{LocalLogs.tail(work.toFile(),unsafe);throw new AssertionError("Unsafe log read accepted: "+unsafe);}catch(IOException expected){}
             }
+            Path updates=Files.createDirectories(work.resolve("backups/world-update"));
+            Files.writeString(updates.resolve("report.json"),"{}");
+            Files.writeString(updates.resolve("last-verified.json"),"{}");
+            Files.writeString(updates.resolve("active.json"),"private inventory");
+            Files.writeString(Files.createDirectories(updates.resolve("point/world/database")).resolve("player"),"private");
             File bundle=LocalLogs.export(work.toFile(),"{\"native\":{\"alive\":false}}");
             try(ZipFile z=new ZipFile(bundle)) {
+                check(z.getEntry("backups/world-update/report.json")!=null&&
+                      z.getEntry("backups/world-update/last-verified.json")!=null,"Update summaries available without runtime");
+                check(z.getEntry("backups/world-update/active.json")==null&&
+                      z.getEntry("backups/world-update/point/world/database/player")==null,"Checkpoint contents excluded from logs");
                 check(z.getEntry("logs/operation.log").getSize()==100006,"Log bundle includes full output, not just the viewer tail");
                 for(String needed:new String[]{"logs/app.log","logs/runtime.log","server/logs/zones/cabeast.log","client/current/DINPUT8.log","client/current/Logs/dbg.txt","client/current/eqw-camera-diagnostics.log","status.json","export-notes.txt"})check(z.getEntry(needed)!=null,"Missing log bundle entry: "+needed);
                 for(Map.Entry<String,String> entry:uiDiagnostics.entrySet()) {

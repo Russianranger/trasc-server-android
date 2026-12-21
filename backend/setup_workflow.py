@@ -21,6 +21,7 @@ import subprocess
 import custom_deployment as dep
 import opcode_support
 import update_checklist as checklist
+import world_checkpoint as checkpoint
 
 LOCK = threading.RLock()
 LEDGER = 'setup-progress.json'
@@ -183,6 +184,9 @@ def _signature(engine, key, opcode_paths=None):
         matches = directory_names[parent].get(name.casefold(), [])
         return matches[0] if len(matches) == 1 else parent / name
     paths = WATCHES[key]
+    if (engine.profile == 'custom' and (engine.work/checkpoint.ACTIVE).exists()
+            and key in ('server','database','scripts','opcodes','client_files','compatibility','client_data','maps')):
+        paths = [x for x in paths if x != 'logs/matched-release.json'] + [checkpoint.ACTIVE]
     import client_identity
     if client_identity.alternate(engine) and key in ('client_files', 'client_data', 'compatibility', 'connection'):
         paths = ['client/current/trasc-client.json', 'client/hailstone-assets/trasc-assets.json']
@@ -374,6 +378,10 @@ def export_fingerprint(engine):
 
 
 def _matched(engine):
+    current = checkpoint.active(engine)
+    if current:
+        checkpoint.validate_binding(engine, current)
+        return current
     receipt = _read(engine, 'logs/matched-release.json', {})
     if not isinstance(receipt, dict) or not isinstance(receipt.get('installed'), dict) or not receipt['installed']:
         return None
@@ -394,7 +402,8 @@ def _matched_files(engine, key):
         engine.check_cancel()
         path = dep.confined(engine, engine.work / relative)
         if not re.fullmatch('[0-9a-f]{64}', str(digest)) or not path.is_file() or dep.digest(path, engine.check_cancel) != digest:
-            return _row(key, 'attention', 'Installed file differs from the matched release: '+relative+'. Review local edits before replacing it.')
+            label = 'active world' if receipt.get('checks') else 'matched release'
+            return _row(key, 'attention', 'Installed file differs from the '+label+': '+relative+'. Review local edits before replacing it.')
         count += 1
     if not count:
         raise ValueError('No complete installed-file inventory is available')
@@ -430,6 +439,13 @@ def _check(engine, key, allow_start, args):
         return _row(key, 'verified' if result['state'] == 'current' else 'attention', result['detail'], release=result.get('revision'))
     if key == 'maps':
         result = checklist._maps(engine)
+        if engine.profile == 'custom' and result['state'] == 'review' and not (engine.work/'run/maps-import-pending.json').exists():
+            import content_baseline, source_updates
+            record = checkpoint.active(engine)
+            if (record and record.get('local_maps') and (engine.work/'maps/base').is_dir()
+                    and not (engine.work/'maps'/content_baseline.MAPS_MARKER).exists()
+                    and source_updates.identity(content_baseline.inventory(engine, engine.work/'maps')) == record['local_maps']):
+                return _row(key, 'verified', 'Local map files match the last successful world startup. Remote map revision unknown.')
         return _row(key, 'verified' if result['state'] == 'current' else 'attention' if result['state'] == 'attention' else 'found', result['detail'], target=result['action']['target'])
     if key == 'opcodes':
         result = checklist._assets(engine)
@@ -445,6 +461,10 @@ def _check(engine, key, allow_start, args):
         return _row(key, 'verified' if passed else 'attention', 'Scripts match their recorded source.' if passed else ' '.join(row['label']+': '+row['detail'] for row in values if row['state'] not in ('current','not_applicable')))
     if key == 'client_files':
         import client_connection
+        current = checkpoint.active(engine)
+        if current:
+            checkpoint.validate_binding(engine, current)
+            checkpoint.verify_files(engine, current, 'client/')
         client, executable, identity = client_connection.local(engine)
         client_connection.pe_info(client_connection.read(client_connection.lookup(client, executable), client_connection.MAX_EXE))
         return _row(key, 'verified', 'Imported executable is a complete x86 PE application in: '+str(client.relative_to(engine.work))+'. Data and DLL compatibility are checked separately.')
@@ -499,6 +519,11 @@ def _check(engine, key, allow_start, args):
             actual = engine.mysql('SELECT version,bots_version,custom_version FROM db_version;').splitlines()[1:]
             if not expected or actual != ['\t'.join(map(str,expected))]:
                 return _row(key, 'attention', 'Database versions do not match the installed matched-release evidence. Review the matched update; this check runs no migrations.')
+            if receipt.get('checks'):
+                import world_sql
+                world_sql.audit_bots(engine)
+                repairs = world_sql.verify_record(engine, receipt)
+                return _row(key, 'verified', 'Schema and '+str(len(repairs))+' recorded repair checks match. See Update details for preserved rows.')
             return _row(key, 'verified', 'Database and bot migration versions match the installed release: '+', '.join(map(str,expected))+'.')
         if engine.profile == 'takp':
             versions = engine.mysql('SELECT version FROM takp_bot_schema ORDER BY version;').splitlines()[1:]

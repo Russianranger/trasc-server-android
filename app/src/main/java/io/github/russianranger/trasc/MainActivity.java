@@ -243,6 +243,7 @@ public final class MainActivity extends Activity {
         String created=manifest.getProperty("created_utc","");
         if(created.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z"))message.append(created.substring(0,10)).append(" UTC  ·  ");
         message.append(android.text.format.Formatter.formatFileSize(this,plan.bytes)).append(" unpacked\n")
+               .append(android.text.format.Formatter.formatFileSize(this,plan.bytes+SessionArchive.RESERVE)).append(" minimum staging space\n")
                .append(android.text.format.Formatter.formatFileSize(this,getFilesDir().getUsableSpace())).append(" available\n\n")
                .append("TRASC validates the archive before applying it, then checks each restored world again.");
         return restoreReview.confirm(runtime.profiles.current(),plan,message.toString())?plan:null;
@@ -441,6 +442,7 @@ public final class MainActivity extends Activity {
                                 result=response.get("result");
                             }
                             break;
+                        case "world_update": case "world_restore":
                         case "setup_scan": case "setup_plan": case "setup_run":
                         case "client_settings_save":
                         case "client_host_save": case "client_host_restore": case "client_4gb_apply": case "client_4gb_restore": case "client_4gb_download": case "client_spellbook_apply": case "client_spellbook_restore":
@@ -497,16 +499,26 @@ public final class MainActivity extends Activity {
         try{pickerLease=runtime.profiles.enter(profile);}catch(Exception e){reply(id,null,e);return;}
         pickerId=id;pickerKind=kind;pickerLauncher=launcher;
         pickerGuided=guided&&("client".equals(kind)||"database".equals(kind));
-        boolean allExport=kind.equals("session-export-all"),templateSave=kind.equals("template-save"),runtimeExport=kind.equals("runtime-export");
-        boolean create=allExport||templateSave||runtimeExport;
-        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
+        boolean allExport=kind.equals("session-export-all"),singleExport=kind.equals("session-export"),templateSave=kind.equals("template-save"),runtimeExport=kind.equals("runtime-export");
+        boolean create=allExport||singleExport||templateSave||runtimeExport;
+        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport||singleExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
         if(templateSave)intent.putExtra(Intent.EXTRA_TITLE,"trasc-world.json");
         if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Profiles-"+new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date())+".zip");
+        String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date());
+        if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Profiles-"+stamp+".zip");
+        if(singleExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-Profile-"+singleBackupName(profile)+"-"+stamp+".zip");
         try{
             if(runtimeExport)intent.putExtra(Intent.EXTRA_TITLE,runtime.runtimeArchiveFilename());
             startActivityForResult(intent,create?EXPORT:IMPORT);
         }catch(Exception e){pickerId=null;if(pickerLease!=null){pickerLease.close();pickerLease=null;}reply(id,null,e);}
+    }
+    /** Suggested document name only; the picker lets the user rename it. */
+    private String singleBackupName(String profile) {
+        String name;
+        try{name=runtime.profiles.displayName(profile);}catch(Exception e){name=profile;}
+        name=name==null?"":name.replaceAll("[^A-Za-z0-9._-]+","-").replaceAll("^[-.]+|[-.]+$","");
+        if(name.length()>48)name=name.substring(0,48);
+        return name.isEmpty()?"World":name;
     }
     private File exportFile(String path)throws IOException {
         File file=TarExtractor.path(runtime.work,path);
@@ -579,14 +591,16 @@ public final class MainActivity extends Activity {
         }
         boolean accepted=submit(()->{
             File temp=null;android.os.ParcelFileDescriptor sessionDescriptor=null;boolean sessionTransport=false,destinationFinished=false;
-            boolean allExport="session-export-all".equals(kind),allImport="session-all".equals(kind),runtimeExport="runtime-export".equals(kind);
+            boolean allExport="session-export-all".equals(kind),singleExport="session-export".equals(kind),allImport="session-all".equals(kind),runtimeExport="runtime-export".equals(kind);
+            boolean sessionImport=allImport||"session".equals(kind);
             try {
-                if(allExport||allImport){runtime.beginSessionTransport(allExport?"preparing":"copy");sessionTransport=true;}
-                if(allExport) {
+                if(allExport||singleExport||sessionImport){runtime.beginSessionTransport(sessionImport?"copy":"preparing");sessionTransport=true;}
+                if(allExport||singleExport) {
+                    // Both backups stream straight into the chosen document; a failure or Cancel deletes it below.
                     JSONObject result;
                     try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")) {
                         if(out==null)throw new IOException("Cannot write the selected backup destination");
-                        result=runtime.backupAllSessions(launcher,out);
+                        result=allExport?runtime.backupAllSessions(launcher,out):runtime.backupSession(out);
                     }
                     destinationFinished=true;reply(id,result,null);return;
                 }
@@ -617,10 +631,10 @@ public final class MainActivity extends Activity {
                     temp=File.createTempFile(".trasc-template-", ".part", new File(runtime.work,"incoming"));
                     unique=temp.getName();
                 } else {
-                    temp=("session".equals(kind)||allImport)?new File(getCacheDir(),runtime.profiles.current()+"/"+unique):new File(runtime.work,"incoming/"+unique);
+                    temp=sessionImport?new File(getCacheDir(),runtime.profiles.current()+"/"+unique):new File(runtime.work,"incoming/"+unique);
                 }
                 runtime.status="Copying "+name+"…";
-                if(allImport) {
+                if(sessionImport) {
                     // Seekable document providers can be verified directly. This avoids an extra
                     // full private copy of large ZIPs on SD/USB storage. Pipe providers fall back
                     // to the same fixed-buffer copy with explicit space checks.
@@ -635,29 +649,27 @@ public final class MainActivity extends Activity {
                         catch(IOException nonseekable){sessionDescriptor.close();sessionDescriptor=null;}
                     }
                     if(archiveSource==null) {
-                    if(sessionDescriptor!=null){sessionDescriptor.close();sessionDescriptor=null;}
-                    long expected=-1;
-                    try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))expected=cursor.getLong(0);}
-                    temp.getParentFile().mkdirs();
-                    try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)) {
-                        if(in==null)throw new IOException("Cannot read backup file");SessionTransfer.copy(in,out,expected,getCacheDir(),runtime.sessionProgress("copy"));out.getFD().sync();
+                        if(sessionDescriptor!=null){sessionDescriptor.close();sessionDescriptor=null;}
+                        long expected=-1;
+                        try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
+                            if(cursor!=null&&cursor.moveToFirst()&&!cursor.isNull(0))expected=cursor.getLong(0);
+                        }
+                        temp.getParentFile().mkdirs();
+                        try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)) {
+                            if(in==null)throw new IOException("Cannot read backup file");
+                            SessionTransfer.copy(in,out,expected,getCacheDir(),runtime.sessionProgress("copy"));
+                            out.getFD().sync();
+                        }
+                        archiveSource=temp;
                     }
-                    archiveSource=temp;
-                    }
-                    SessionArchive.RestorePlan approved=reviewRestore(archiveSource,true);
+                    SessionArchive.RestorePlan approved=reviewRestore(archiveSource,allImport);
                     if(approved==null){reply(id,new JSONObjectSafeCancelled().value,null);return;}
-                    JSONObject result=runtime.restoreAllSessions(archiveSource,approved);
+                    JSONObject result=allImport?runtime.restoreAllSessions(archiveSource,approved)
+                                               :runtime.restoreSession(archiveSource,approved);
                     runOnUiThread(()->{if(!isDestroyed()){controller.close();controller=createController();}});reply(id,result,null);return;
                 }
                 try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Cannot read file");RuntimeManager.copy(in,temp);}
-                if("session".equals(kind)){
-                    try {
-                        SessionArchive.RestorePlan approved=reviewRestore(temp,false);
-                        if(approved==null){reply(id,new JSONObjectSafeCancelled().value,null);return;}
-                        JSONObject result=runtime.restoreSession(temp,approved);
-                        runOnUiThread(()->{if(!isDestroyed()){controller.close();controller=createController();}reply(id,result,null);});
-                    } finally {temp.delete();}
-                }else if("client-directx".equals(kind)){
+                if("client-directx".equals(kind)){
                     try{reply(id,clientRuntime.installDirectX(temp),null);}finally{temp.delete();}
                 }else if("client-runtime".equals(kind)){
                     try{reply(id,clientRuntime.installOffline(temp),null);}finally{temp.delete();}
@@ -670,11 +682,17 @@ public final class MainActivity extends Activity {
                     }
                     runtime.status="File imported: "+name;reply(id,result,null);
                 }
-            }catch(Exception e){if(temp!=null)temp.delete();runtime.status=e.getMessage();runtime.recordFailure(request==EXPORT?"save_export":"import_"+kind,e);if(e instanceof InterruptedIOException)reply(id,new JSONObjectSafeCancelled().value,null);else reply(id,null,e);}
+            }catch(Exception e){
+                if((allExport||singleExport||runtimeExport)&&!destinationFinished){
+                    boolean removed=false;
+                    try{removed=android.provider.DocumentsContract.deleteDocument(getContentResolver(),uri);}catch(Exception ignored){}
+                    if(!removed)e=new IOException("Backup incomplete. The selected destination may contain a partial file. "+e.getMessage(),e);
+                }
+                if(temp!=null)temp.delete();runtime.status=e.getMessage();runtime.recordFailure(request==EXPORT?"save_export":"import_"+kind,e);if(e instanceof InterruptedIOException)reply(id,new JSONObjectSafeCancelled().value,null);else reply(id,null,e);}
             finally{
-                if(allImport&&temp!=null)temp.delete();
+                if(sessionImport&&temp!=null)temp.delete();
                 if(sessionDescriptor!=null)try{sessionDescriptor.close();}catch(IOException ignored){}
-                if((allExport||runtimeExport)&&!destinationFinished)try{android.provider.DocumentsContract.deleteDocument(getContentResolver(),uri);}catch(Exception ignored){}
+
                 if(sessionTransport)runtime.endSessionTransport();transferLease.close();
                 if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!runtime.archiveBusy&&!clientRuntime.busy)stopService(new Intent(MainActivity.this,ServerService.class));
             }

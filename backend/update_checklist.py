@@ -307,6 +307,8 @@ def _client_data(engine, deployed):
         receipt = _path(engine, 'logs/client-data-sync.json')
         if isinstance(deployed.get('built'), (int, float)) and receipt.stat().st_mtime < deployed['built']:
             return _row('client_data', 'attention', 'The client-data synchronization predates the deployed build. Review database updates, then export and sync.', local_export_matches=True)
+        if _json(engine, 'logs/client-data-sync.json').get('database_fingerprint'):
+            return _row('client_data', 'review', 'Files match the saved database export. Verify the live tables in Setup.', local_export_matches=True)
         return _row('client_data', 'review', 'Local client files match the last export, but the export has no database-version fingerprint. Review database edits/migrations and export again when needed; matching files do not prove database freshness.', local_export_matches=True)
     except (OSError, ValueError, TypeError) as error:
         _check(engine)
@@ -354,9 +356,13 @@ def scan(engine, args=None):
     except (OSError, ValueError, KeyError, TypeError) as error:
         _check(engine)
         rows.append(_row('source', 'review', str(error), condition=_presence_condition(engine, 'sources/current')))
+    import world_checkpoint
+    active = world_checkpoint.active(engine)
+    if active:
+        world_checkpoint.validate_binding(engine, active)
     staged = _build(engine, 'server/bin.staged', source)
     deployed = _build(engine, 'server/bin', source)
-    build = staged if staged['available'] else deployed
+    build = staged if staged['available'] and not active else deployed
     rows.append(_row('build', build['state'], build['detail'] + (' (Using deployed-build evidence; no separate staged build.)' if not staged['available'] else ''), condition=build.get('condition', build['state'])))
     rows.append(_row('deployed', deployed['state'], deployed['detail'], condition=deployed.get('condition', deployed['state'])))
     if engine.profile == 'custom':
@@ -381,6 +387,14 @@ def scan(engine, args=None):
     rows.append(_row('database', 'review' if engine.config.get('database_imported') else 'attention',
                      'An imported database is present. Back up before updates, then review migration/startup results for this build. This file scan does not run or certify database migrations.'
                      if engine.config.get('database_imported') else 'Prepare this profile’s database before first launch. Source/content synchronization does not import or migrate a database.'))
+    if active:
+        # Reuse exactly the evidence that Setup and Play consume. A file scan
+        # can display migration history but cannot certify a live database.
+        checks = active['checks']
+        count = sum(bool(row.get('verified')) for row in checks.values())
+        rows[-1] = _row('database', 'review',
+                        f"{count}/{len(checks)} repairs verified at the last update. "
+                        "Update details shows each result. Use Setup to recheck the live database.")
     # Detect source replacement/edits during the scan without reading it twice.
     if source.get('stat_identity'):
         try:

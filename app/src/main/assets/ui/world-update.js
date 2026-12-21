@@ -1,0 +1,89 @@
+'use strict';
+// The WebView is a client of the durable worker. Reopening it never resubmits a job.
+(()=>{
+ const root=$('build'), all=[...root.children], card=document.createElement('article');
+ card.className='card';card.id='world-update';card.hidden=true;
+ card.innerHTML=`<div class="section-title"><h3>Update world</h3><small id="world-rev"></small></div>
+ <p id="world-result" role="status" aria-live="polite"></p>
+ <div class="buttons"><button id="world-go">Update world</button><button class="secondary" hidden id="world-open">View last update and backups</button><button class="secondary" hidden id="world-undo">Restore previous world</button></div>
+ <small id="world-backup"></small>
+ <details id="world-report" hidden><summary>Update details</summary><div id="world-report-body"></div></details>`;
+ const tools=document.createElement('details');tools.className='navigation-tools';tools.id='world-tools';
+ tools.innerHTML='<summary>Troubleshooting · individual update tools</summary><div class="navigation-tools-body"></div>';
+ root.prepend(card);
+ let last='',visible=false;
+ function details(report){
+  const key=JSON.stringify(report);if(last===key)return;last=key;
+  const body=$('world-report-body');body.replaceChildren();
+  const line=(parent,t)=>{const p=document.createElement('p');p.className='hint';p.textContent=t;parent.append(p);};
+  const group=(name,labels)=>{
+   if(!labels.length)return;
+   const d=document.createElement('details'),s=document.createElement('summary');
+   s.textContent=name+' · '+labels.length;d.append(s);body.append(d);labels.forEach(t=>line(d,t));
+  };
+  $('world-report').hidden=!report.time&&!report.active;
+  if(report.time)line(body,new Date(report.time*1000).toLocaleString());
+  if(report.evidence_time)line(body,'Last successful update · '+new Date(report.evidence_time*1000).toLocaleString());
+  if(report.active)line(body,'Installed revision · '+report.active.slice(0,12));
+  if(report.build)line(body,'Server · '+report.build+' · '+report.startup);
+  if(report.features)line(body,'Offline bots · '+report.features.bots+' · Inventory Move · '+report.features.move);
+  if(report.nms?.length){
+   const preserved=report.nms.filter(v=>['locked','local edit'].includes(v.state)).length;
+   line(body,'NMS client files · '+(report.nms.length-preserved)+' of '+report.nms.length+' match the target'+(preserved?' · '+preserved+' preserved':''));
+  }
+  if(report.dll)line(body,'Client DLL · '+report.dll);
+  if(report.exported)line(body,'Generated client data · '+report.exported+' copies verified');
+  for(const [k,table] of Object.entries(report.counts||{}))
+   line(body,k.replaceAll('_',' ')+' · '+Object.entries(table).map(([s,n])=>n+' '+s).join(' · '));
+  if(report.removed)line(body,report.removed+' obsolete scripts retired');
+  group('Database repairs',Object.entries(report.sql||{}).map(([f,v])=>f+' · '+(v.included?'included · ':'')+(v.result||'unverified')+(v.exceptions?' · '+v.exceptions+' exceptions':'')));
+  group('Bot migrations',Object.entries(report.bots||{}).map(([k,v])=>k+' · '+(Array.isArray(v)?v.join(', ')||'none':v)));
+  group('NMS client files',(report.nms||[]).map(v=>v.file+' · '+v.state));
+  group('Preserved local files',(report.preserved||[]));
+ }
+ function render(){
+  const n=lastNative,s=lastState?.profile==='custom'?lastState:null,data=s?.world_update;
+  const show=activeProfile==='custom'&&n?.installed&&(!n.alive||!!data);
+  if(visible!==!!show){
+   visible=!!show;card.hidden=!visible;
+   if(visible){tools.open=false;tools.lastElementChild.append(...all);root.append(tools);}
+   else{root.append(...all);tools.remove();last='';}
+  }
+  if(!show)return;
+  const job=s?.jobs?.find(j=>['queued','running'].includes(j.status)),r=data?.report||{};
+  const waiting=!!(busy||sessionAction||n.session_busy||n.installing||job||lastClientNative?.alive||lastClientNative?.busy||data?.pending);
+  $('world-go').disabled=waiting;
+  $('world-open').hidden=!!n.alive;
+  $('world-open').disabled=waiting;
+  $('world-undo').hidden=!data?.previous;
+  $('world-undo').disabled=waiting;
+  $('world-rev').textContent=data?.target?'Triptych · '+data.target.slice(0,8):'TRASC Custom · RoF2';
+  $('world-result').textContent=job?.progress?.message||(
+    data?.pending&&!job?'Restart the runtime to complete recovery.':
+    lastClientNative?.alive?'Exit the game to update this world.':
+    s?.running?'Updating will save zones and stop the server. Exit any connected games first.':
+    !n.alive?'Open the runtime automatically, back up this world and update the server, database and client.':
+    r.message||'Back up and update the server, database, scripts and client together.');
+  $('world-backup').textContent=data?.previous?'Recovery point · '+new Date(data.created*1000).toLocaleString():'A verified backup is required before any files are replaced.';
+  details(r);
+ }
+ async function run(restore){
+  if(activeProfile!=='custom')throw Error('Select TRASC Custom.');
+  if(!lastNative.alive)await api('runtime_start');
+  const s=await api('state');
+  if(activeProfile!=='custom'||s.profile!=='custom'||!s.world_update)throw Error('This update requires the stock Triptych world.');
+  const args={__profile:'custom'};
+  if(restore){
+   const id=s.world_update.previous;
+   if(!id||id!==lastState?.world_update?.previous)throw Error('The recovery point changed. Refresh and try again.');
+   if(!confirm('Restore the world saved '+new Date(s.world_update.created*1000).toLocaleString()+'? Your current progress will be backed up separately before restoring.'))return;
+   Object.assign(args,{checkpoint:id,confirmed:true});
+  }
+  if(!restore)args.native_dinput8=$('client-native-dll')?.checked!==false;
+  await job(restore?'world_restore':'world_update',args);
+ }
+ Object.assign(operationLabels,{world_update:'Updating world',world_restore:'Restoring previous world'});
+ action('world-open',async()=>{if(!lastNative.alive)await api('runtime_start');await poll();});
+ action('world-go',()=>run(false));action('world-undo',()=>run(true));
+ window.renderWorldUpdate=render;render();
+})();

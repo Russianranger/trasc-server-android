@@ -1,7 +1,7 @@
 name: Cold build, deploy and start offline worlds
 on:
   push:
-    branches: [feature/offline-guide-0110, feature/world-templates-0120]
+    branches: [feature/offline-guide-0110, feature/world-templates-0120, feature/one-tap-world]
   workflow_dispatch:
 permissions:
   contents: read

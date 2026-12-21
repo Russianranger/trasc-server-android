@@ -27,6 +27,7 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     app/src/main/java/io/github/russianranger/trasc/SessionArchive.java \
     app/src/main/java/io/github/russianranger/trasc/StreamSessionArchive.java \
     tests/java/io/github/russianranger/trasc/StreamSessionHostTest.java \
+    tests/java/io/github/russianranger/trasc/SingleStreamSessionHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/SessionTransfer.java \
     app/src/main/java/io/github/russianranger/trasc/LonInputTransfer.java \
     tests/java/io/github/russianranger/trasc/LonInputTransferHostTest.java \
@@ -83,10 +84,13 @@ java -cp "$classes" io.github.russianranger.trasc.LogRetentionHostTest
 java -cp "$classes" io.github.russianranger.trasc.ManagementHostTest
 java -Xmx96m -cp "$classes" io.github.russianranger.trasc.AllSessionHostTest
 java -Xmx48m -cp "$classes" io.github.russianranger.trasc.StreamSessionHostTest
+java -Xmx48m -cp "$classes" io.github.russianranger.trasc.SingleStreamSessionHostTest
 java -Xmx32m -cp "$classes" io.github.russianranger.trasc.LonInputTransferHostTest
 if [[ ${TRASC_STREAM_HEAVY_TESTS:-0} == 1 ]]; then
     java -Xmx48m -cp "$classes" io.github.russianranger.trasc.StreamSessionHostTest --large
     java -Xmx48m -cp "$classes" io.github.russianranger.trasc.StreamSessionHostTest --zip64
+    # A single world above the old 200,000-entry Single Profile Backup cap.
+    java -Xmx48m -cp "$classes" io.github.russianranger.trasc.SingleStreamSessionHostTest --large
 fi
 if [[ ${TRASC_ARCHIVE_HEAVY_TESTS:-0} == 1 ]]; then
     # Optional disk/time-intensive qualification: a sparse >4GiB payload,

@@ -116,6 +116,25 @@ def _root(engine, release):
     return engine.work / 'builds' / ('matched-' + release['sha256'][:16])
 
 
+def cache_package(engine, release):
+    root = _root(engine, release)
+    if not root.exists():
+        archive = engine.work/'incoming'/release['file']
+        dep.confined(engine, archive)
+        if not archive.exists() or dep.digest(archive) != release['sha256']:
+            engine.download(release['url'], archive)
+        if dep.digest(archive) != release['sha256']:
+            raise ValueError('Matched release download failed its pinned checksum')
+        temporary = root.with_name(root.name + '.preparing-' + secrets.token_hex(4))
+        from engine import extract_archive
+        try:
+            extract_archive(archive, temporary, limit=4*1024**3)
+            os.replace(temporary, root)
+        finally:
+            if temporary.exists():
+                shutil.rmtree(temporary)
+
+
 def _verified(engine, release):
     root = _root(engine, release)
     dep.confined(engine, root)
@@ -210,22 +229,7 @@ def preview(engine, args):
                 'message': ('Restart the interrupted database migration from the verified pre-update backup.'
                             if saved.get('migration_started') and saved['phase'] == 'migrating' else
                             'Resume the interrupted matched update; its database and file backups are retained.')}
-    root = _root(engine, release)
-    if not root.exists():
-        archive = engine.work/'incoming'/release['file']
-        dep.confined(engine, archive)
-        if not archive.exists() or dep.digest(archive) != release['sha256']:
-            engine.download(release['url'], archive)
-        if dep.digest(archive) != release['sha256']:
-            raise ValueError('Matched release download failed its pinned checksum')
-        temporary = root.with_name(root.name + '.preparing-' + secrets.token_hex(4))
-        from engine import extract_archive
-        try:
-            extract_archive(archive, temporary, limit=4*1024**3)
-            os.replace(temporary, root)
-        finally:
-            if temporary.exists():
-                shutil.rmtree(temporary)
+    cache_package(engine, release)
     root, record = _verified(engine, release)
     engine.write_config()
     rows = _plan(engine, release, root, record)

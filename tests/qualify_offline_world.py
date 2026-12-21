@@ -11,6 +11,9 @@ sys.path.insert(0, '/opt/trasc')
 from engine import Engine
 import gameplay_rules
 import matched_release
+import source_updates
+import world_sql
+import world_target
 import takp_build
 import takp_runtime
 import traditional_build
@@ -18,7 +21,7 @@ from integration_traditional_runtime import make_assets
 
 
 SOURCES = {
-    'custom': (matched_release.TRIPTYCH_REPOSITORY, matched_release.pin()['source_commit']),
+    'custom': (matched_release.TRIPTYCH_REPOSITORY, world_target.COMMIT),
     'traditional': (traditional_build.REPOSITORY, traditional_build.REVISION),
     'takp': (takp_build.REPOSITORY, takp_build.REVISION),
 }
@@ -111,7 +114,13 @@ def cold_run(engine):
     status = engine.dispatch('offline_build_status', {})
     print(json.dumps(status), flush=True)
     assert status['ready'], status
+    if engine.profile == 'custom':
+        world_sql.prepare(engine.source_root()/'Release-NMS-Server')
     engine.build({'jobs': 2})
+    if engine.profile == 'custom':
+        adapted = source_updates.inventory(engine.source_root())
+        assert source_updates.identity({k: v['sha256'] for k,v in adapted.items()}) == world_target.TREE
+        assert len(world_sql.checks(engine.source_root()/'Release-NMS-Server')) == 8
     setup_world(engine)
     engine.deploy({})
     if engine.profile == 'custom':
@@ -120,6 +129,9 @@ def cold_run(engine):
         bootstrap = incoming_bootstrap(engine)
         matched_release.bootstrap_bots(engine, bootstrap)
         gameplay_rules.migrate(engine, include_bots=True)
+        world_sql.audit_bots(engine, repair=True)
+        probes = world_sql.probe(engine,engine.source_root()/'Release-NMS-Server')
+        print('Triptych offline data checks:', json.dumps(probes), flush=True)
     started = engine.start({})
     assert engine.server_running() and started.get('endpoint', '').startswith('127.0.0.1:'), started
     record = dict(family=engine.profile, instance=engine.instance, endpoint=started['endpoint'],

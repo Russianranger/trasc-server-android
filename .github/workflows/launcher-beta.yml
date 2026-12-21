@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/world-templates-0120]
+    branches: [feature/one-tap-world]
 permissions:
   contents: read
 concurrency:
@@ -24,6 +24,7 @@ jobs:
       - name: Backend and native lifecycle regression
         env:
           ERARULES_MARIADB: '1'
+          PYTHONPATH: backend:tests
         run: |
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           bash scripts/check-management.sh
@@ -92,18 +93,18 @@ jobs:
       - name: Preserve the qualified native and matched-release payloads
         run: |
           mkdir -p runtime-work/baseline dist
-          curl --fail --location --retry 3 -o runtime-work/baseline/0110.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.11.0-beta/trasc-server-android-beta-0.11.0.apk
-          python3 scripts/reuse-launcher-native.py extract --apk runtime-work/baseline/0110.apk --receipt dist/native-reuse.json --expected-sha 9c20d2b13d0466e9792833e255968040445887e4cee502c0deafeab0b82746b1 --baseline-version 0.11.0-beta --include-camera
+          curl --fail --location --retry 3 -o runtime-work/baseline/0120.apk https://github.com/Russianranger/trasc-server-android/releases/download/v0.12.0-beta/trasc-server-android-beta-0.12.0.apk
+          python3 scripts/reuse-launcher-native.py extract --apk runtime-work/baseline/0120.apk --receipt dist/native-reuse.json --expected-sha 22736827a8e3a6a5f686ba53b16f0900f1f0578796a9f60817b09e84ac3d9ab8 --baseline-version 0.12.0-beta --include-camera
           echo 'cc1c2af77b75f25e2644988d7c4ea11f3159ece6fc4cf43a14ea7bd6259574de  backend/matched-release.json' | sha256sum -c -
       - name: Build unsigned candidate for permanent offline signing
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.12.0-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.13.0-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='104' versionName='0.12.0-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='105' versionName='0.13.0-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -148,13 +149,13 @@ jobs:
         timeout-minutes: 6
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
-      - name: Build the signed debug upgrade baseline from TRASC 0.11.0
+      - name: Build the signed debug upgrade baseline from TRASC 0.12.0
         timeout-minutes: 6
         run: |
-          baseline=a4773e842eede3f86cb25e1c1723e54fe07f95d6
+          baseline=c4d6063f2a587dfed979d4cd7aa0dfd207bcf82b
           git fetch --depth=1 origin "$baseline"
-          git worktree add --detach "$RUNNER_TEMP/upgrade-0110" "$baseline"
-          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0110" assembleDebug
+          git worktree add --detach "$RUNNER_TEMP/upgrade-0120" "$baseline"
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0120" assembleDebug
       - name: Upgrade the previous profile and check Android WebView focus
         timeout-minutes: 9
         run: |
@@ -192,7 +193,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 8dd1cd0cf4ac092cc746348fa0d51a34808b43e7
+          ref: ae16ef07c06e1586ada1188114f30c2a1a9b6773
           path: triptych
           sparse-checkout-cone-mode: false
           sparse-checkout: |
