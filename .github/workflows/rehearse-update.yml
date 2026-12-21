@@ -1,0 +1,26 @@
+name: Rehearse one-tap update and reversible restore
+on:
+  push:
+    branches: [test/update-rehearsal]
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare the pinned inputs and the archived runtime
+        run: |
+          python3 scripts/offline-world-fixtures.py custom
+          docker import offline-ci/runtime.tar.gz offline-runtime:qualified
+          rm offline-ci/runtime.tar.gz
+          mkdir -p offline-ci/fresh/evidence
+          cp offline-ci/fixtures/seed.zip offline-ci/fresh/seed.zip
+          cp offline-ci/fixtures/maps.zip offline-ci/fresh/maps.zip
+          cp backend/matched-release.json offline-ci/fixtures/
+          mv offline-ci/fixtures/matched.tar.gz "offline-ci/fixtures/$(jq -r .file backend/matched-release.json)"
+          docker run --rm -v "$PWD/offline-ci/fresh:/fresh" -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" offline-runtime:qualified python3 -u /tests/rehearse_update.py prepare
+      - name: Install disposable matched world and advance it with only loopback
+        run: |
+          docker run --rm --network none -v "$PWD/offline-ci/fresh:/fresh" -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/fixtures:/candidate:ro" offline-runtime:qualified python3 -u /tests/rehearse_update.py offline
