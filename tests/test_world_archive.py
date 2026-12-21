@@ -10,6 +10,7 @@ from unittest import mock
 
 from engine import Engine, BINARIES
 import client_addons
+import offline_build
 import setup_workflow
 import source_updates as su
 import traditional_build
@@ -40,6 +41,7 @@ class Archive(unittest.TestCase):
                 return dict(repo=repo, ref=ref, commit=ref)
             e.github_download = mock.Mock(side_effect=fetch)
             candidate = target.stage_source(e)
+            self.assertTrue(offline_build.known_build_inputs('custom',candidate.source_root()/'Release-NMS-Server'))
             self.assertEqual(len(world_sql.checks(candidate.source_root()/'Release-NMS-Server')), 8)
             plan, actions = target.plan_files(e,candidate)
             self.assertEqual(len(actions),11390)

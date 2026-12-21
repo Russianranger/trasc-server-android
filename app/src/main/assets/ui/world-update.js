@@ -1,7 +1,7 @@
 'use strict';
 // The WebView is a client of the durable worker. Reopening it never resubmits a job.
 (()=>{
- const root=$('build'), all=[...root.children], card=document.createElement('article');
+ const root=$('build'), card=document.createElement('article');
  card.className='card';card.id='world-update';card.hidden=true;
  card.innerHTML=`<div class="section-title"><h3>Update world</h3><small id="world-rev"></small></div>
  <p id="world-result" role="status" aria-live="polite"></p>
@@ -46,8 +46,17 @@
   const show=activeProfile==='custom'&&n?.installed&&(!n.alive||!!data);
   if(visible!==!!show){
    visible=!!show;card.hidden=!visible;
-   if(visible){tools.open=false;tools.lastElementChild.append(...all);root.append(tools);}
-   else{root.append(...all);tools.remove();last='';}
+   // Setup temporarily borrows cards and leaves comment anchors. Move
+   // those anchors with the panel so switching tabs restores every card.
+   const body=tools.lastElementChild;
+   if(visible){
+    tools.open=false;
+    body.append(...[...root.childNodes].filter(node=>node!==card));
+    root.append(tools);
+   }else{
+    tools.replaceWith(...body.childNodes);
+    last='';
+   }
   }
   if(!show)return;
   const job=s?.jobs?.find(j=>['queued','running'].includes(j.status)),r=data?.report||{};

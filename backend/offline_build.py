@@ -24,6 +24,14 @@ KNOWN_INPUTS = {
     'traditional': 'fac993388af5b5cd66347f8761412f6de188faa4eb03f030370d8e30c41c0a75',
 }
 
+# Triptych ae16ef07, before and after the reviewed Android adapters.
+# Keep the previous matched release valid for offline restores.
+UPDATE_WORLD_INPUTS = frozenset({
+    '4deb052f3e7c071c493315de4bf869fa13619db2deda79802969fc53f9957f80',
+    '3158dbe6bf447eb64fa60ba5e12929538bab5c3ccbb9cca87507bf4741daaf54',
+})
+
+
 def _skip(family, path):
     return family == 'traditional' and path in ('submodules/vcpkg', 'submodules/websocketpp')
 
@@ -61,7 +69,8 @@ def known_build_inputs(family, source, check=lambda: None):
     tree = hashlib.sha256()
     for entry, blob in sorted(entries):
         tree.update(entry + b'\0' + blob)
-    return tree.hexdigest() == KNOWN_INPUTS[family]
+    digest = tree.hexdigest()
+    return digest == KNOWN_INPUTS[family] or (family == 'custom' and digest in UPDATE_WORLD_INPUTS)
 
 
 def _runtime(engine):
