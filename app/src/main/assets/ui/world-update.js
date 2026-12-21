@@ -31,6 +31,8 @@
    const preserved=report.nms.filter(v=>['locked','local edit'].includes(v.state)).length;
    line(body,'NMS client files · '+(report.nms.length-preserved)+' of '+report.nms.length+' match the target'+(preserved?' · '+preserved+' preserved':''));
   }
+  if(report.preservation)line(body,report.preservation);
+  if(report.merchant_cache)line(body,'Temporary merchant stock · '+report.merchant_cache);
   if(report.dll)line(body,'Client DLL · '+report.dll);
   if(report.exported)line(body,'Generated client data · '+report.exported+' copies verified');
   for(const [k,table] of Object.entries(report.counts||{}))

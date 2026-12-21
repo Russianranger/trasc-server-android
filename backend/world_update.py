@@ -1,4 +1,8 @@
 """One worker job owns preflight, activation, verification and recovery."""
+import json
+import os
+from pathlib import Path
+import tempfile
 import time
 import bots
 import client_addons
@@ -157,10 +161,65 @@ def migrate(engine, server):
     return results, bot_checks
 
 
+def _check_preserved(engine, roster, rules, stage):
+    """Strict comparisons without including names, player IDs or saved values in the report."""
+    actual = _players(engine)
+    changes = [label for table, label in (('character_data', 'character roster'),
+                                          ('account', 'accounts'), ('bot_data', 'bot roster'))
+               if actual[table] != roster[table]]
+    changed = set(map(tuple, rules)).difference(map(tuple, gameplay_rules._rows(engine)))
+    if changed:
+        bot = any(name.upper() == b'Bots:Enabled'.hex().upper() for _, name, _ in changed)
+        changes.append(f'{len(changed)} saved rule(s)' + (' including Bots:Enabled' if bot else ''))
+    if changes:
+        raise ValueError('Preservation check failed after ' + stage + ' for ' + ', '.join(changes))
+
+
+def launch_migrated(engine):
+    """The guarded native CLI has already migrated this world and restored its rules.
+
+    Triptych world_boot.cpp otherwise performs a second pass and persists
+    Bots:Enabled=true when bot_data exists. Suppress only that boot pass.
+    The world process loads the config before opening its TCP endpoint.
+    """
+    path = cp.confined(engine.work, 'server/eqemu_config.json')
+    if not path.exists():
+        path = cp.confined(engine.work, 'eqemu_config.json')
+    original = path.read_bytes()
+    config = json.loads(original)
+    config['server']['auto_database_updates'] = False
+    temporary = json.dumps(config, indent=2).encode()
+
+    def save(data):
+        # The server configuration contains local credentials.
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            tmp = Path(out.name)
+            try:
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+
+    save(temporary)
+    try:
+        return engine._launch_custom()
+    finally:
+        try:
+            if path.is_symlink() or path.read_bytes() != temporary:
+                raise ValueError('Server configuration changed during startup')
+            save(original)
+        except Exception:
+            if engine.server_running():
+                engine.stop({})
+            raise
+
+
 def smoke(engine):
     ferry_service.boot(engine)
     engine.mysql("INSERT INTO launcher (name,dynamics) VALUES ('trasc',%d) ON DUPLICATE KEY UPDATE dynamics=VALUES(dynamics);" % int(engine.config['workers']))
-    engine._launch_custom()
+    launch_migrated(engine)
     try:
         for _ in range(120):
             engine.check_cancel()
@@ -216,6 +275,8 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
         dll = 'compatible package'
     progress(engine, 'database', 'Applying database updates and verifying each repair')
     repairs, bot_checks = migrate(engine, engine.source_root()/'Release-NMS-Server')
+    _check_preserved(engine, roster, rules, 'migration')
+    merchants = world_sql.ensure_merchant_cache(engine)
     progress(engine, 'client', 'Regenerating client data and checking the DLL')
     exported = engine.export_client({})
     if exported.get('copied_files') != 8 or not exported.get('local_client_synced'):
@@ -239,14 +300,14 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
     record = dict(plan, format=1, profile='custom', source_commit=target.COMMIT,
                   database=engine.config['database'], database_epoch=engine.config.get('bot_database_epoch'),
                   database_versions=world_sql.VERSIONS, checks=repairs, bot_checks=bot_checks,
+                  merchant_cache=merchants,
                   dll=dll, dll_sha256=dll_sha, export=exported.get('database_fingerprint'),
                   checkpoint=point['id'], created=time.time())
     cp.write(work, cp.ACTIVE, record)
     _verify_live(engine, record)
     progress(engine, 'startup', 'Testing local world startup and zone registration')
     smoke(engine)
-    if _players(engine) != roster or not set(map(tuple, rules)).issubset(set(map(tuple, gameplay_rules._rows(engine)))):
-        raise ValueError('Saved characters, accounts, bots or rules changed')
+    _check_preserved(engine, roster, rules, 'zone startup')
     _verify_live(engine, record)
     check_database(engine, record)
     progress(engine, 'verify', 'Checking the installed world against the active revision')
@@ -267,7 +328,8 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
     review = exceptions or plan['preserved'] or bot_checks.get('preserved_legacy_objects')
     return dict(status='review' if review else 'verified',
                 message='World started and verified.' + (' See details for preserved differences.' if review else ''),
-                active=target.COMMIT, build=build_kind,
+                active=target.COMMIT, build=build_kind, merchant_cache=merchants,
+                preservation='Accounts, character and bot rosters and saved rule values verified',
                 features={'bots': 'utility verified', 'move': 'zone adapter verified'}, sql=repairs, bots=bot_checks, nms=plan['nms'],
                 counts=plan['counts'], removed=plan['removed'], preserved=plan['preserved'][:100],
                 preserved_count=len(plan['preserved']), dll=dll, exported=8, startup='zone registered')
@@ -320,6 +382,7 @@ def update(engine, args):
             progress(engine, 'shutdown', 'Saving zones and stopping local services')
             cp.quiesce(engine)
         folder, kind = target.build(engine, candidate)
+        engine.log('Update World · Server binaries ' + kind + ' for ' + target.COMMIT[:12])
         # Reserve a complete checkpoint plus staged sources, incremental files and database overhead.
         incoming = sum(x['bytes'] for x in candidate._world_entries.values())
         incoming += sum(src.stat().st_size for src, _, _ in actions if src is not None)

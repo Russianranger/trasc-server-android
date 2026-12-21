@@ -77,7 +77,7 @@ from log_retention import rotate
 import world_checkpoint
 import world_update
 
-VERSION = '0.13.0-beta'
+VERSION = '0.13.1-beta'
 DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -1085,6 +1085,8 @@ class Engine(ManagedContent):
         gameplay_rules.migrate(self)
         ferry_service.boot(self)
         self.mysql("INSERT INTO launcher (name,dynamics) VALUES ('trasc',%d) ON DUPLICATE KEY UPDATE dynamics=VALUES(dynamics);" % int(self.config['workers']))
+        if active:
+            return world_update.launch_migrated(self)
         return self._launch_custom()
 
     def _launch_custom(self):

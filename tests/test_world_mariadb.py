@@ -75,6 +75,14 @@ INSERT INTO bot_data VALUES(7,'keeper',0);""")
         with self.assertRaisesRegex(ValueError, '1064'):
             self.mysql("show index from bot_data WHERE key_name = 'name;")
 
+    def test_absent_merchant_stock_cache_and_idempotent_retry(self):
+        self.assertEqual(sql.ensure_merchant_cache(self), 'missing table created and verified')
+        self.mysql("INSERT INTO merchantlist_temp (npcid,slot,zone_id,instance_id,itemid) "
+                   "VALUES (1,275,15,0,9999),(1,275,15,1,9998);")
+        self.assertEqual(sql.ensure_merchant_cache(self), 'existing table retained')
+        self.assertEqual(sql.rows(self, 'SELECT itemid,charges FROM merchantlist_temp ORDER BY instance_id;'),
+                         ['9999\t1','9998\t1'])
+
     def test_all_eight_fork_repairs(self):
         items = sql.checks(self.server)
         mobs = '|'.join(map(str, range(1500200040,1500200072)))

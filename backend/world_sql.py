@@ -94,6 +94,40 @@ def audit_bots(engine, repair=False):
             'preserved_legacy_objects': retired}
 
 
+def ensure_merchant_cache(engine):
+    """Repair only an absent temporary stock table on the checked Triptych schema.
+
+    DDL from release-peq.zip at 8f6ca079. The native boot path unconditionally
+    tries to truncate this table when World:ClearTempMerchantlist is on.
+    Only called after the cold checkpoint and version/bot audit.
+    """
+    lookup = ("SELECT TABLE_NAME,TABLE_TYPE FROM information_schema.tables "
+              "WHERE table_schema=DATABASE() AND LOWER(table_name)='merchantlist_temp';")
+    existing = rows(engine, lookup)
+    if existing:
+        if existing != ['merchantlist_temp\tBASE TABLE']:
+            raise ValueError('Unexpected merchantlist_temp object. Preserving it for review.')
+        return 'existing table retained'
+    engine.mysql("""CREATE TABLE `merchantlist_temp` (
+        `npcid` int(10) unsigned NOT NULL DEFAULT 0,
+        `slot` int(11) unsigned NOT NULL DEFAULT 0,
+        `zone_id` int(11) NOT NULL DEFAULT 0,
+        `instance_id` int(11) NOT NULL DEFAULT 0,
+        `itemid` int(10) unsigned NOT NULL DEFAULT 0,
+        `charges` int(10) unsigned NOT NULL DEFAULT 1,
+        PRIMARY KEY (`npcid`,`slot`,`zone_id`,`instance_id`),
+        KEY `npcid_2` (`npcid`,`itemid`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=latin1 COLLATE=latin1_swedish_ci;""")
+    keys = rows(engine, "SELECT COLUMN_NAME FROM information_schema.statistics "
+                "WHERE table_schema=DATABASE() AND table_name='merchantlist_temp' "
+                "AND index_name='PRIMARY' ORDER BY seq_in_index;")
+    if (rows(engine, lookup) != ['merchantlist_temp\tBASE TABLE']
+            or keys != ['npcid', 'slot', 'zone_id', 'instance_id']
+            or rows(engine, 'SELECT npcid,slot,zone_id,instance_id,itemid,charges FROM merchantlist_temp LIMIT 1;')):
+        raise ValueError('Temporary merchant table failed verification')
+    return 'missing table created and verified'
+
+
 def protect_groups(engine):
     # Refuse a historical table drop if a player has any saved group records.
     versions = rows(engine, 'SELECT version,bots_version,custom_version FROM db_version;')

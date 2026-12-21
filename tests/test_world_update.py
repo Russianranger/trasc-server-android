@@ -178,6 +178,7 @@ class World(unittest.TestCase):
         self.stub(update.setup_workflow, 'load', return_value={'rows':{'server':{'state':'verified'}}})
         self.stub(update.content_baseline, 'inventory', return_value={})
         self.stub(sql, 'audit_bots', return_value={})
+        self.stub(sql, 'ensure_merchant_cache', return_value='existing table retained')
         repairs = {'fix.sql':dict(verified=True, exceptions=0, sha256='a')}
         self.stub(sql, 'probe', return_value=repairs)
         self.migration = self.stub(update, 'migrate', return_value=(repairs, {}))
@@ -242,6 +243,62 @@ class World(unittest.TestCase):
         self.e.mysql.side_effect=['fields\n9333\t9035\t536\n','tables\nbot_groups\n','count\n1\n']
         with self.assertRaisesRegex(ValueError,'legacy bot groups'):
             sql.protect_groups(self.e)
+
+    def test_managed_boot_skips_second_native_update_and_restores_exact_config(self):
+        path = self.w/'server/eqemu_config.json'
+        for location in (path, self.w/'eqemu_config.json'):
+            if location != path:
+                path.rename(location)
+            before = location.read_bytes()
+            self.assertTrue(cp.read(self.w, location.relative_to(self.w).as_posix())['server']['auto_database_updates'])
+            def launch():
+                data = cp.read(self.w, location.relative_to(self.w).as_posix())
+                self.assertFalse(data['server']['auto_database_updates'])
+                self.assertEqual(location.stat().st_mode & 0o777, 0o600)
+                return {'started': True}
+            with mock.patch.object(self.e, '_launch_custom', side_effect=launch):
+                self.assertTrue(update.launch_migrated(self.e)['started'])
+            self.assertEqual(location.read_bytes(), before)
+            with mock.patch.object(self.e, '_launch_custom', side_effect=ValueError('startup failed')):
+                with self.assertRaisesRegex(ValueError, 'startup failed'):
+                    update.launch_migrated(self.e)
+            self.assertEqual(location.read_bytes(), before)
+
+    def test_disabled_bot_rule_is_not_ignored_by_safety_check(self):
+        self.rehearse()
+        saved = [['1', b'Bots:Enabled'.hex().upper(), b'false'.hex().upper()]]
+        changed = [['1', saved[0][1], b'true'.hex().upper()]]
+        update.gameplay_rules._rows.side_effect = [saved, saved, changed]
+        self.assert_rollback('zone startup.*Bots:Enabled')
+        self.assertNotIn(saved[0][2], cp.read(self.w, cp.REPORT)['message'])
+
+    def test_saved_rules_checked_before_launch(self):
+        self.rehearse()
+        update.gameplay_rules._rows.side_effect = [[['1','AB','10']], [['1','AB','11']]]
+        self.assert_rollback('migration.*saved rule')
+        self.startup.assert_not_called()
+
+    def test_real_roster_mismatch_gets_its_own_rollback_reason(self):
+        self.rehearse()
+        initial = {'character_data':'one','bot_data':'two','account':'three'}
+        self.stub(update, '_players', side_effect=[initial, initial, dict(initial, bot_data='different')])
+        self.assert_rollback('zone startup.*bot roster')
+        self.assertNotIn('different', cp.read(self.w, cp.REPORT)['message'])
+
+    def test_existing_merchant_table_is_never_replaced(self):
+        self.e.mysql.return_value = 'table\ttype\nmerchantlist_temp\tBASE TABLE\n'
+        self.assertEqual(sql.ensure_merchant_cache(self.e), 'existing table retained')
+        self.assertEqual(self.e.mysql.call_count, 1)
+        self.e.mysql.return_value = 'table\ttype\nmerchantlist_temp\tVIEW\n'
+        with self.assertRaisesRegex(ValueError, 'Preserving'):
+            sql.ensure_merchant_cache(self.e)
+        self.assertTrue(all(c.args[0].startswith('SELECT ') for c in self.e.mysql.call_args_list))
+
+    def test_missing_merchant_table_creation_error_rolls_back(self):
+        self.rehearse()
+        sql.ensure_merchant_cache.side_effect = ValueError('Temporary merchant table failed verification')
+        self.assert_rollback('merchant table failed')
+        self.startup.assert_not_called()
 
     def test_bot_migration_error_on_success_exit_restores_database(self):
         self.rehearse()
