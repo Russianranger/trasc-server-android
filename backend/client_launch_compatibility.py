@@ -66,7 +66,8 @@ def preflight(engine, args=None):
                 current = world_checkpoint.active(engine)
                 if (current and current.get('dll') == 'compatible package'
                         and current.get('dll_sha256') == world_target.MATCHED_DLL
-                        and current.get('source_commit') == requirements.get('deployed_source_commit') == world_target.COMMIT
+                        and current.get('source_commit') == requirements.get('deployed_source_commit')
+                        and current['source_commit'] in world_target.PLAYABLE
                         and installed.get('source_commit') == world_target.BASE):
                     world_checkpoint.validate_binding(engine, current)
                     world_checkpoint.verify_files(engine, current, 'client/')

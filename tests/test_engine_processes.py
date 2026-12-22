@@ -23,7 +23,8 @@ from pathlib import Path
 pid=os.fork()
 if pid==0:
     signal.signal(signal.SIGTERM,signal.SIG_IGN)
-    Path('ready').write_text(str(os.getpid()))
+    Path('ready.tmp').write_text(str(os.getpid()))
+    Path('ready.tmp').replace('ready')
     while True:
         with open('heartbeat','ab') as f: f.write(b'x')
         time.sleep(.02)

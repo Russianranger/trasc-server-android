@@ -30,7 +30,8 @@ def status(engine):
             prior = cp.read(engine.work, cp.LAST, {})
             if prior:
                 report = dict(prior, **report, evidence_time=prior.get('time'))
-        return {'target': target.COMMIT, 'previous': previous.get('id'), 'created': previous.get('created'),
+        installed = cp.active(engine) or {}
+        return {'target': target.COMMIT, 'installed': installed.get('source_commit'), 'previous': previous.get('id'), 'created': previous.get('created'),
                 'pending': cp.confined(engine.work, cp.PENDING).exists(), 'report': report}
     except (ValueError, OSError) as error:
         return {'pending': True, 'message': str(error)}

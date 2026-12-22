@@ -104,7 +104,7 @@ static int Create() {
         zone = nullptr;
         database.SetTrascAtomicBatch(false);
         content_db.SetTrascAtomicBatch(false);
-        if (transaction) database.QueryDatabase(std::string("ROLLBACK"), false);
+        if (transaction) @TRASC_ROLLBACK@
         std::cout << "TRASC_BOT_RESULT " << Json({{"format", 1}, {"ok", false}, {"error", message}}).dump() << std::endl;
         return 1;
     };
@@ -163,7 +163,7 @@ static int Create() {
             "Bot data, owners and creation receipts must use InnoDB; no storage engine was changed.");
         database.SetTrascWritableTables(transactional_tables);
         content_db.SetTrascWritableTables(transactional_tables);
-        Query("START TRANSACTION");
+        @TRASC_BEGIN@
         transaction = true;
         database.SetTrascAtomicBatch(true);
         content_db.SetTrascAtomicBatch(true);
@@ -213,7 +213,7 @@ static int Create() {
             zone = nullptr;
             database.SetTrascAtomicBatch(false);
             content_db.SetTrascAtomicBatch(false);
-            Query("COMMIT");
+            @TRASC_COMMIT@
             transaction = false;
             result["reused"] = true;
             result["format"] = 1;
@@ -259,7 +259,7 @@ static int Create() {
             "A bot creation cleanup operation failed; the batch was rolled back.");
         database.SetTrascAtomicBatch(false);
         content_db.SetTrascAtomicBatch(false);
-        Query("COMMIT");
+        @TRASC_COMMIT@
         transaction = false;
         result["format"] = 1;
         result["ok"] = true;

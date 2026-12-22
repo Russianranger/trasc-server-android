@@ -43,12 +43,12 @@ class MariaDB(unittest.TestCase):
     def mysql(self, query, timeout=120):
         output = self.root/'result'
         output.unlink(missing_ok=True)
-        command = 'USE test_world;\n'
+        command = 'USE '+getattr(self,'schema','test_world')+';\n'
         query = re.sub(r'^--.*$', '', query, flags=re.M)
         select = query.lstrip().upper().startswith('SELECT')
         if select:
             # Only read back data from our own temporary server.
-            command += query.strip().rstrip(';') + " INTO OUTFILE '" + str(output) + "';"
+            command += "SELECT * INTO OUTFILE '" + str(output) + "' FROM (" + query.strip().rstrip(';') + ") out_rows;"
         else:
             command += query
         self.execute(command)
@@ -83,39 +83,56 @@ INSERT INTO bot_data VALUES(7,'keeper',0);""")
         self.assertEqual(sql.rows(self, 'SELECT itemid,charges FROM merchantlist_temp ORDER BY instance_id;'),
                          ['9999\t1','9998\t1'])
 
-    def test_all_eight_fork_repairs(self):
+    @unittest.skipUnless(os.environ.get('TRASC_RELEASE_SQL'), 'needs disposable December release data')
+    def test_all_fork_repairs(self):
+        """Run the launcher's probes against the actual fork DML, including F138/F153."""
+        import runpy
+        from unittest.mock import patch
         items = sql.checks(self.server)
-        mobs = '|'.join(map(str, range(1500200040,1500200072)))
-        self.mysql(f"""CREATE TABLE items(id int,Name text,scriptfileid int,charmfile text);
-INSERT INTO items VALUES(37950,'test',6782,'');
-CREATE TABLE doors(id int,zone text,version int,name text,doorid int);
-INSERT INTO doors VALUES(1,'mechanotus',0,'OBJ_MANSION_DOOR',300);
-CREATE TABLE npc_types(id int,name text,qglobal int);
-INSERT INTO npc_types VALUES(21043,'keeper',0);
-CREATE TABLE data_buckets(`key` text,`value` text,expires int,character_id int default 0,bot_id int default 0,npc_id int default 0,account_id int default 0,zone_id int default 0,instance_id int default 0);
-CREATE TABLE spawnentry(spawngroupID int,npcID int);
-INSERT INTO spawnentry VALUES(1520009212,1120002509),(1520009213,1120002510);
-CREATE TABLE spawn2(spawngroupID int,zone text,version int,x float,y float,z float,heading int,respawntime int,variance int,pathgrid int);
-CREATE TABLE task_activities(taskid int,activityid int,activitytype int,step int,goalmethod int,goalcount int,req_activity_id int,npc_match_list text,item_id_list text,zones text,description_override text,target_name text);
-INSERT INTO task_activities VALUES(3666,19,1,20,0,1,-1,'','58734','','',''),(600262,0,0,0,0,0,0,'','','425','',''),(620015,0,0,0,0,0,0,'','{mobs}','25|85|84|94|397|422|399|443','',''),(302000,19,3,0,0,0,0,'','36636','','',''),(302000,20,1,0,0,0,0,'443155','36636','','','');""")
-        before = sql.probe(self, self.server)
-        self.assertEqual(len(before), 8)
-        self.assertTrue(all(r['exceptions'] for r in before.values()), before)
-        fixes = []
-        for name, sha, _ in items:
-            raw = (self.server/'utils/sql/fork'/name).read_text()
-            self.assertEqual(sql.digest(raw.encode()), sha)
-            fixes.append(raw.split('-- VERIFY')[0])
-        # Actual SQL with a simulated successful native progress log.
-        log = '\n'.join('Fork data fix ['+name+'] in place' for name in before)
-        self.mysql('\n'.join(fixes))
-        result = sql.verify(self, self.server, before, log)
-        self.assertTrue(all(r['result']=='applied and verified' for r in result.values()), result)
-        self.mysql('\n'.join(fixes))
-        result = sql.verify(self, self.server, result, log)
-        self.assertTrue(all(r['result']=='already verified' for r in result.values()))
-        self.mysql("UPDATE items SET scriptfileid=999 WHERE id=37950;\n"+fixes[0])
-        self.assertEqual(sql.rows(self,'SELECT scriptfileid FROM items;'), ['999'])
+        self.assertEqual([n for n,_,_ in items], sorted(sql.REPAIRS))
+        # Use the pinned server fixture's streaming table extractor. It creates
+        # a separate seed schema inside this class's throwaway data directory.
+        fixture = self.server.parent/'tools/test_release_repairs.py'
+        with patch.object(sys, 'path', list(sys.path)):
+            helper = runpy.run_path(str(fixture))
+        with open(os.environ['TRASC_RELEASE_SQL'], 'rb') as dump, tempfile.TemporaryFile() as stream:
+            helper['extract'](dump, stream)
+            result = subprocess.run(['mariadbd', *self.opts, '--bootstrap', '--innodb-flush-log-at-trx-commit=2'],
+                                    stdin=stream, capture_output=True, timeout=240)
+            self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        self.schema = 'seed'
+        try:
+            before = sql.probe(self, self.server)
+            self.assertEqual(len(before), len(sql.REPAIRS))
+            spells = ('SELECT COUNT(DISTINCT s.id) AS resolved FROM spells_new s JOIN pets p ON '
+                      'p.type=s.teleport_zone AND p.petpower<=0 JOIN npc_types n ON p.npcID=n.id '
+                      'WHERE s.id IN (58,165,295,315,316,317,338,443,3377);')
+            self.assertEqual(sql.rows(self, spells), ['0'])
+            fixes = []
+            messages = []
+            for name, sha, _ in items:
+                raw = (self.server/'utils/sql/fork'/name).read_text()
+                self.assertEqual(sql.digest(raw.encode()), sha)
+                writes, _ = helper['split_fix'](raw)
+                fixes.append(writes)
+                messages.append('Fork data fix ['+name+'] in place')
+            self.mysql('SET NAMES utf8mb4;\nSTART TRANSACTION;\n'+'\n'.join(fixes)+'\nCOMMIT;')
+            # Native log framing is simulated here. The ARM64 rehearsal
+            # exercises the actual binary on a previously updated world.
+            log = '\n'.join(msg.replace('in place', 'verified, changed [1] rows')
+                            if before[key]['exceptions'] else msg for key,msg in zip(before,messages))
+            verified = sql.verify(self, self.server, before, log)
+            self.assertEqual(sql.rows(self, spells), ['9'])
+            self.assertTrue(all(v['verified'] for v in verified.values()), verified)
+            for key in ('2026_12_21_pet_definitions.sql','2026_12_22_swarm_pet_definitions.sql'):
+                self.assertTrue(verified[key]['applied'])
+            again = sql.verify(self, self.server, verified, '\n'.join(messages))
+            self.assertTrue(all(v['result']=='already verified' for v in again.values()))
+            self.mysql("UPDATE items SET scriptfileid=999 WHERE id=37950;\n"+fixes[0])
+            self.assertEqual(sql.rows(self,'SELECT scriptfileid FROM items WHERE id=37950;'), ['999'])
+        finally:
+            self.schema = 'test_world'
+            self.execute('DROP DATABASE seed;')
 
     def test_cold_database_rollback_restore_and_restore_newer_progress(self):
         # Bootstrap starts and closes MariaDB for each call. Every checkpoint

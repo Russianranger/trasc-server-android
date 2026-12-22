@@ -11,6 +11,9 @@ import content_baseline
 import client_spellbook
 from test_client_spellbook import synthetic
 import world_update
+import world_sql
+import bots
+import secrets
 import world_checkpoint as cp
 import world_target as target
 import verify_fresh_matched_install as fresh
@@ -19,7 +22,7 @@ work = Path('/fresh/work')
 def prepare():
     e = Engine(work)
     try:
-        e.config.update(workers=1, jobs=2)
+        e.config.update(workers=1, jobs=4)
         e.save()
         e.import_source({'url':target.matched_release.TRIPTYCH_REPOSITORY,'ref':target.COMMIT})
         shutil.copyfile('/fresh/maps.zip',work/'incoming/maps.zip')
@@ -34,9 +37,9 @@ def bot_rule(e):
                    "WHERE rule_sets.name='default' AND rule_name='Bots:Enabled';").splitlines()[1:]
 
 
-def reproduce():
+def previous():
     assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
-    fresh.main()
+    fresh.main(seed_sha=fresh.sha(Path('/fresh/seed.zip')), expected_initial='9332\t0\t536')
     e=Engine(work)
     try:
         client=work/'client/current'
@@ -56,18 +59,11 @@ def reproduce():
         e.mysql("DROP TABLE IF EXISTS merchantlist_temp;")
         (work/'maps'/content_baseline.MAPS_MARKER).unlink(missing_ok=True)
         assert bot_rule(e)==['false']
-        try:
-            e.dispatch('world_update', {'native_dinput8':True})
-        except ValueError as err:
-            assert 'Saved characters, accounts, bots or rules changed' in str(err), str(err)
-        else:
-            raise AssertionError('Failed to reproduce the old rollback')
-        log=(work/'logs/world.log').read_text(errors='replace')
-        assert 'Bot tables found but rule not enabled, enabling' in log
-        assert 'merchantlist_temp' in log
-        assert cp.read(work,cp.REPORT)['status']=='rolled_back' and not (work/cp.PENDING).exists()
+        r=e.dispatch('world_update', {'native_dinput8':True})
+        assert r['status'] in ('verified','review') and len(r['sql'])==8
         assert bot_rule(e)==['false']
-        print('PASS: reproduced 0.13.0 rollback and verified the disabled rule after recovery',flush=True)
+        assert e.mysql("SELECT COUNT(*) FROM pets;").splitlines()[1:]==['0']
+        print('PASS: installed the actual 0.13.1 world with empty pets',flush=True)
     finally:
         e.shutdown()
 
@@ -78,17 +74,27 @@ def offline():
     e=Engine(work)
     try:
         assert bot_rule(e)==['false']
-        print('Starting offline retry', flush=True)
+        assert cp.active(e)['source_commit']==target.PREVIOUS
+        assert e.start({})['endpoint'].startswith('127.0.0.1:')
+        assert e.stop({})['clean_shutdown'] and bot_rule(e)==['false']
+        print('PASS: previous revision works offline with new launcher', flush=True)
+        def staged(repo, ref, dest):
+            assert repo==target.matched_release.TRIPTYCH_REPOSITORY and ref==target.COMMIT
+            Path('/fresh/next.zip').rename(dest)
+            return dict(repo=repo,ref=ref,commit=ref)
+        e.github_download=staged
         r=e.dispatch('world_update', {'native_dinput8':True})
         print('Updated',r['status'],r['build'],r['startup'],len(r['nms']),len(r['sql']),r['bots'],flush=True)
-        assert r['status'] in ('verified','review') and len(r['nms'])==44 and len(r['sql'])==8 and r['exported']==8
-        assert r['startup']=='zone registered' and r['build']=='reused'
-        assert r['merchant_cache']=='missing table created and verified'
+        assert r['status'] in ('verified','review') and len(r['nms'])==44 and set(r['sql'])==set(world_sql.REPAIRS) and r['exported']==8
+        assert r['startup']=='zone registered' and r['build']=='built'
+        assert r['merchant_cache']=='existing table retained'
         assert bot_rule(e)==['false']
         log=(work/'logs/world.log').read_text(errors='replace')
         assert 'Bot tables found but rule not enabled, enabling' not in log
         assert 'merchantlist_temp' not in log and 'ApplyForkDataFixes' not in log
-        print('PASS: no recompile, saved rule unchanged, missing merchant table repaired',flush=True)
+        for name in ('2026_12_21_pet_definitions.sql','2026_12_22_swarm_pet_definitions.sql'):
+            assert r['sql'][name]['applied'] and r['sql'][name]['verified'], r['sql'][name]
+        print('PASS: both pet repairs applied to the versioned database',flush=True)
         repeat=e.dispatch('world_update', {'native_dinput8': True})
         assert repeat['status'] in ('current','review') and ('rebuild' in repeat['message'] or 'Up to date' in repeat['message'])
         def compare(level):
@@ -106,19 +112,58 @@ def offline():
         e.mysql('UPDATE character_data SET level=36 WHERE id=890003;')
         restore()
         compare(35)
-        assert not cp.active(e)
+        assert cp.active(e)['source_commit']==target.PREVIOUS
+        world_update.guard_start(e)
+        world_update.check_database(e,cp.active(e))
+        assert e.mysql("SELECT COUNT(*) FROM pets;").splitlines()[1:]==['0']
         restore()
         compare(36)
         world_update.guard_start(e)
         assert cp.active(e)['source_commit']==target.COMMIT
+        exercise_bots(e)
         print('PASS: versioned update, no-op, recovery and newer character progress',flush=True)
     finally:
         e.shutdown()
 
+def exercise_bots(e):
+    # Deliberately enable creation in this disposable copy only. Fail the
+    # second bot inside native Bot::Save and prove the first was never committed.
+    from verify_modern_bot_bridge import draft
+    e.mysql("UPDATE rule_values SET rule_value='true' WHERE rule_name='Bots:Enabled';")
+    names=('Fixtureone','Fixturetwo')
+    def batch():
+        ctx=bots.context(e)
+        args=dict(identity=ctx['identity'],owner_id=890003,request_id=secrets.token_hex(16),
+                  drafts=[draft(n) for n in names])
+        args['preview_hash']=bots.preview(e,args)['preview_hash']
+        return args
+    def count():
+        return int(e.mysql("SELECT COUNT(*) FROM bot_data WHERE owner_id=890003;").splitlines()[1])
+    args=batch()
+    e.mysql("CREATE TRIGGER fail_second BEFORE INSERT ON bot_data FOR EACH ROW "
+            "SET NEW.name=IF(NEW.name='Fixturetwo',NULL,NEW.name);")
+    try:
+        try:
+            bots.generate(e,args)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('expected the second bot insert to fail')
+        assert count()==2
+        assert e.mysql("SELECT COUNT(*) FROM trasc_bot_creation_receipts WHERE request_id='"+
+                       args['request_id']+"';").splitlines()[1:]==['0']
+    finally:
+        e.mysql("DROP TRIGGER fail_second;")
+    args=batch()
+    assert len(bots.generate(e,args)['bots'])==2 and count()==4
+    assert bots.generate(e,args)['idempotent'] and count()==4
+    print('PASS: failed second save rolls back batch and retry creates exactly two bots', flush=True)
+
+
 if __name__=='__main__':
     try:
         if sys.argv[1]=='prepare': prepare()
-        elif sys.argv[1]=='reproduce': reproduce()
+        elif sys.argv[1]=='previous': previous()
         else: offline()
     except Exception:
         for name in ['operation.log','server-build.log','world-build.log','world-migration.log','world.log']:

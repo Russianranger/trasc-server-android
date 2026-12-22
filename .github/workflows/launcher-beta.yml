@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/one-tap-world, fix/thor-world-0131]
+    branches: [feature/one-tap-world, fix/thor-world-0131, fix/thor-world-0132]
 permissions:
   contents: read
 concurrency:
@@ -100,11 +100,11 @@ jobs:
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.13.1-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.13.2-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='106' versionName='0.13.1-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='107' versionName='0.13.2-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -149,13 +149,13 @@ jobs:
         timeout-minutes: 6
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
-      - name: Build the signed debug upgrade baseline from TRASC 0.13.0
+      - name: Build the signed debug upgrade baseline from TRASC 0.13.1
         timeout-minutes: 6
         run: |
-          baseline=64a985777baeff56c0251bd26695762498f72e4d
+          baseline=a2e619ecee6e51fb85b6b36329c658796e3c690d
           git fetch --depth=1 origin "$baseline"
-          git worktree add --detach "$RUNNER_TEMP/upgrade-0130" "$baseline"
-          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0130" assembleDebug
+          git worktree add --detach "$RUNNER_TEMP/upgrade-0131" "$baseline"
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0131" assembleDebug
       - name: Upgrade the previous profile and check Android WebView focus
         timeout-minutes: 9
         run: |
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: ae16ef07c06e1586ada1188114f30c2a1a9b6773
+          ref: 715176a913f87d38ac147c3f54c14957663de000
           path: triptych
           sparse-checkout-cone-mode: false
           sparse-checkout: |
@@ -210,7 +210,7 @@ jobs:
             python3 /backend/modern_bot_bridge.py --source /source --profile custom --apply
             python3 /backend/inventory_bridge.py /source custom
             cmake -S /source -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release -DEQEMU_BUILD_LOGIN=ON -DEQEMU_BUILD_SERVER=ON -DEQEMU_BUILD_CLIENT_FILES=ON -DEQEMU_PREFER_LUA=ON -DLUA_INCLUDE_DIR=/usr/include/lua5.1 -DLUA_LIBRARY=/usr/lib/aarch64-linux-gnu/liblua5.1.so
-            ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o
+            ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o zone/CMakeFiles/zone.dir/bot.cpp.o zone/CMakeFiles/zone.dir/main.cpp.o common/CMakeFiles/common.dir/dbcore.cpp.o
           '
   zone-traditional:
     runs-on: ubuntu-24.04-arm

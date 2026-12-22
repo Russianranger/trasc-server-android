@@ -12,7 +12,7 @@ INDEX = ("SELECT COLUMN_NAME FROM information_schema.statistics WHERE table_sche
 VERSIONS = [9333, 9054, 536]
 # Pin the individual files as well as the verifier. Absence of every affected
 # row is not proof of a successful fix. A customized seed may omit content.
-REPAIRS = {
+PREVIOUS_REPAIRS = {
     '2026_12_16_item_script_ids.sql': (
         '6b21e819d8c0d7d4083516d0a718ca5077b0a01fb4e085018cb4f8d3a1647155',
         'items WHERE id IN (37950,37951,37952,37953,87185,87292,88283)'),
@@ -37,6 +37,72 @@ REPAIRS = {
     '2026_12_17_soke_icecore_spawns.sql': (
         'd1de4073cddea8c05b1d16e03b646c62e41b902205f4ec0992a8774a115849a6',
         'spawnentry WHERE spawngroupID IN (1520009212,1520009213)'),
+}
+
+
+PREVIOUS_VERIFIER = 'ba52ac6605e9d00072cc7c646f8ce0d29f035b09af36baae52ed113730149f64'
+VERIFIER = '8e980e252b0089010670e392b6826687b2c007ff8b1dab2c5ec448afc1944fb8'
+REPAIRS = {
+    '2026_12_16_item_script_ids.sql': (
+        'c284246a0c9ca66426324f9bb9d61d491de0a39d5f9a5499da53fc372033a80d',
+        PREVIOUS_REPAIRS['2026_12_16_item_script_ids.sql'][1]),
+    '2026_12_16_mechanotus_mansion_door_id.sql': (
+        '1547eb8dd9f3c3d1547b31a8b54452aa2cf2c104bf5b167be56bcdbad8ea11dc',
+        PREVIOUS_REPAIRS['2026_12_16_mechanotus_mansion_door_id.sql'][1]),
+    '2026_12_16_perl_npc_qglobals.sql': (
+        '1a35efc0fc6634688af7d246dc76b0f4b251fd0587f01a80d3d664cfc497d253',
+        PREVIOUS_REPAIRS['2026_12_16_perl_npc_qglobals.sql'][1]),
+    '2026_12_17_charm_of_lore_task.sql': (
+        'e66e6a8acaae495c555927e60fad96d580091b7386f3c4f4d7a17126f8389770',
+        PREVIOUS_REPAIRS['2026_12_17_charm_of_lore_task.sql'][1]),
+    '2026_12_17_drakkin_heritage_tasks.sql': (
+        '2a0d5557b7ebae7dc52c67144d0d13dde770818560ca89533b7cb5e1e03e2be7',
+        PREVIOUS_REPAIRS['2026_12_17_drakkin_heritage_tasks.sql'][1]),
+    '2026_12_17_illis_taberish_task.sql': (
+        'f2f1991192926336f2d428b2815ea810cc84e95ebef57954814adbf573e9c281',
+        PREVIOUS_REPAIRS['2026_12_17_illis_taberish_task.sql'][1]),
+    '2026_12_17_loping_vrald_task.sql': (
+        'faafee55d50c3740ceeeb52995d6aadbc54f7f6014e451966455f17fea8a69fb',
+        PREVIOUS_REPAIRS['2026_12_17_loping_vrald_task.sql'][1]),
+    '2026_12_17_soke_icecore_spawns.sql': (
+        '81cd71352cc9de2e759257c015e7cdc68498b3a326a00553a359e3c7626ea6d3',
+        PREVIOUS_REPAIRS['2026_12_17_soke_icecore_spawns.sql'][1]),
+    '2026_12_19_utenka_trial.sql': (
+        '159dcd1c02713361f3dbe282bc22a8b6556f469ee94648da2ca7dc7d412589bb',
+        'task_activities WHERE taskid=600272 AND activityid IN (0,1)'),
+    '2026_12_21_pet_definitions.sql': (
+        '483eee9e756958781790853ed27efe59ffb55dcb75585f50bb5bdaf9dff9d712',
+        "pets p JOIN npc_types n ON n.id=p.npcID WHERE p.petpower<=0 AND p.type IN ('Animation3','skel_pet_1_','SpiritWolf230')"),
+    '2026_12_22_armor_part_drops.sql': (
+        '5673690f5111e30398f6cc1fd3ca02fc15215485874cc73f8e3274d388848131',
+        'npc_types WHERE id IN (1120002073,1120002074,1120002075)'),
+    '2026_12_22_crafting_ingredients.sql': (
+        'b2db0357cd5299757170272227a16f84eaf61e5cd46d5f7affdf5779157f13d0',
+        'items WHERE id IN (33299,33439,35069,35070)'),
+    '2026_12_22_crystallos_raid_chests.sql': (
+        '60667f9b15f7ccc6f8a2f4f86c75b404fd783fada8a2063a8a603ad370b8b035',
+        'npc_types WHERE id BETWEEN 446260 AND 446269'),
+    '2026_12_22_missing_spell_vendors.sql': (
+        'a656fb82fa644b00bb447b5cc2a079d4436f73f0b2244d54baf3fc585e939b9e',
+        'items WHERE id IN (17794,17795,78414,78423,78426)'),
+    '2026_12_22_recipe_containers.sql': (
+        'bb3641509796f301518344967802563517de6d3e61cb6c41bb473acc4761e901',
+        'tradeskill_recipe WHERE id BETWEEN 927881 AND 928477'),
+    '2026_12_22_seeds_armor_recipes.sql': (
+        'a64b26dbefb84b42176460e85fdfab00c3532c26f1fd08bf77ac306dd6fb56ce',
+        'items WHERE id BETWEEN 103328 AND 104335'),
+    '2026_12_22_seeds_raid_chests.sql': (
+        '11be6536ab2e3767f7a9e6f96a97d951bd03df25c4bdedc64cfc5dd74f597858',
+        'npc_types WHERE id BETWEEN 478740 AND 478749 OR id BETWEEN 478800 AND 478809'),
+    '2026_12_22_swarm_pet_definitions.sql': (
+        'ddb6cb73c6443e3ce46d4e7ed5f4e24bd095dd7aab5fd472d1d55148faf6cdcd',
+        "pets p JOIN npc_types n ON n.id=p.npcID WHERE p.petpower<=0 AND p.type IN ('BardSwarmRk1','BestialAid2','BLMSumSpirit')"),
+    '2026_12_22_underfoot_armor_recipes.sql': (
+        '47c6a4f4e0f0799da9732fdb55f5bcbde9dc3f931d498d7129eee196433e822d',
+        'items WHERE id BETWEEN 109080 AND 109195'),
+    '2026_12_22_underfoot_raid_chests.sql': (
+        'd4c87f88967523c60353a9567ca9d29c5eef8f9b8c77fcccadcac637c7f91eda',
+        'npc_types WHERE id IN (480250,481260,482460,483150,485260,485261)'),
 }
 
 
@@ -143,27 +209,29 @@ def protect_groups(engine):
                 raise ValueError('Preserve legacy bot groups before migrating ' + name)
 
 
-def checks(server):
+def checks(server, *, previous=False):
+    manifest = PREVIOUS_REPAIRS if previous else REPAIRS
     # The complete target digest binds fork_verify.sql to the embedded C++ include.
     root = server / 'utils/sql'
-    if digest((root/'fork_verify.sql').read_bytes()) != 'ba52ac6605e9d00072cc7c646f8ce0d29f035b09af36baae52ed113730149f64':
+    if digest((root/'fork_verify.sql').read_bytes()) != (PREVIOUS_VERIFIER if previous else VERIFIER):
         raise ValueError('The reviewed read-only SQL checks have changed')
     fields = re.split(r'^-- (2026_[a-z0-9_]+\.sql)\s*$', (root/'fork_verify.sql').read_text(), flags=re.M)
     items = list(zip(fields[1::2], fields[2::2]))
-    if [x[0] for x in items] != sorted(p.name for p in (root/'fork').glob('*.sql')) or len(items) != 8:
+    if [x[0] for x in items] != sorted(p.name for p in (root/'fork').glob('*.sql')) or [name for name, _ in items] != sorted(manifest):
         raise ValueError('Incomplete SQL verification manifest')
     result = []
     for name, sql in items:
         actual = digest((root/'fork'/name).read_bytes())
-        if actual != REPAIRS[name][0]:
+        if actual != manifest[name][0]:
             raise ValueError('Repair source differs from the deployed target: ' + name)
         result.append((name, actual, sql))
     return result
 
 
-def probe(engine, server):
-    entries = checks(server)
-    query = 'SELECT ' + ','.join('EXISTS(SELECT 1 FROM ' + REPAIRS[k][1] + ')' for k, _, _ in entries)
+def probe(engine, server, *, previous=False):
+    manifest = PREVIOUS_REPAIRS if previous else REPAIRS
+    entries = checks(server, previous=previous)
+    query = 'SELECT ' + ','.join('EXISTS(SELECT 1 FROM ' + manifest[k][1] + ')' for k, _, _ in entries)
     presence = rows(engine, query + ';')
     if len(presence) != 1 or len(presence[0].split('\t')) != len(entries):
         raise ValueError('Incomplete target row evidence')
@@ -192,7 +260,12 @@ def install_checks(engine):
 
 def verify_record(engine, record):
     from world_checkpoint import confined
-    actual = probe(engine, confined(engine.work, 'server/.trasc-repairs'))
+    import world_target
+    revision = record.get('source_commit')
+    if revision not in world_target.PLAYABLE:
+        raise ValueError('Unknown SQL deployment revision')
+    actual = probe(engine, confined(engine.work, 'server/.trasc-repairs'),
+                   previous=revision == world_target.PREVIOUS)
     if (actual.keys() != record['checks'].keys() or
             any(any(record['checks'][name].get(k) != value for k, value in row.items())
                 for name, row in actual.items())):
@@ -206,16 +279,24 @@ def verify(engine, server, before, output):
         raise ValueError('Migration reported a SQL error. See world-migration.log')
     result = probe(engine, server)
     for name, item in result.items():
-        if (before[name]['sha256'] != item['sha256'] or
-                not re.search(r'Fork data fix \[' + re.escape(name) + r'\] (?:in place|left )', output)):
+        # Require a terminal result for this exact file from the pinned World.
+        # Exceptions are legitimate for customized data, never evidence of success.
+        matches = re.findall(r'Fork data fix \[' + re.escape(name) +
+            r'\] (in place|verified, changed \[(\d+)\] rows|'
+            r'skipped missing or customized content, \[(\d+)\] unresolved rows)\s*$', output, re.M)
+        if (before.get(name, {}).get('sha256') != item['sha256'] or len(matches) != 1):
             raise ValueError('Missing migration evidence for ' + name)
+        outcome, count, unresolved = matches[0]
+        if int(unresolved or 0) != item['exceptions']:
+            raise ValueError('Migration verification disagrees with live rows for ' + name)
         item['before'] = before[name]['exceptions']
         if before[name].get('target_present') and not item.get('target_present'):
             raise ValueError('Migration removed all target rows for ' + name)
         item['verified'] = item['exceptions'] == 0 and item['target_present']
-        item['applied'] = item['verified'] and item['before'] > 0
+        item['changed_rows'] = None if unresolved else int(count or 0)
+        item['applied'] = bool(count and int(count) > 0)
         item['migration_logged'] = True
         item['result'] = ('no matching data' if not item['target_present'] else
                           'local exception' if not item['verified'] else
-                          'applied and verified' if item['before'] else 'already verified')
+                          'applied and verified' if item['applied'] else 'already verified')
     return result

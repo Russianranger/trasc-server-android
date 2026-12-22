@@ -18,10 +18,12 @@ import source_updates as su
 import world_checkpoint as cp
 import world_sql
 
-COMMIT = 'ae16ef07c06e1586ada1188114f30c2a1a9b6773'
+COMMIT = '715176a913f87d38ac147c3f54c14957663de000'
+PREVIOUS = 'ae16ef07c06e1586ada1188114f30c2a1a9b6773'
+PLAYABLE = (PREVIOUS, COMMIT)
 BASE = '8dd1cd0cf4ac092cc746348fa0d51a34808b43e7'
 # SHA-256 over path -> SHA-256 after all reviewed Android adaptations.
-TREE = 'a4544a58f5a594a5f6de28a7763156c45888ee774d16806cf614916f9fc47ba7'
+TREE = 'b493c726992351e0527bd9e4dab74033453c1b6a60534f8ae38f320166fad508'
 MATCHED_DLL = '537c46d2311043d2afff3f2f21f8dfb03eee2bf9d64d0f7435ebbc7d891d7869'
 BUNDLE = 'builds/world-' + COMMIT[:12]
 GIB = 1024**3
@@ -87,7 +89,7 @@ def stage_source(engine):
     rev = previous.get('source', {}).get('commit') or previous.get('source_commit')
     if not rev and matched.get('installed', {}).get('server/bin/build-info.json') == su._digest(work/'server/bin/build-info.json'):
         rev = matched.get('source_commit')
-    if rev not in (BASE, COMMIT):
+    if rev not in (BASE, PREVIOUS, COMMIT):
         raise ValueError('Unknown or newer deployment. Automatic downgrade refused.')
     for name, digest in previous.get('binaries', {}).items():
         if Path(name).name != name:
@@ -100,10 +102,10 @@ def stage_source(engine):
     if current.exists():
         if (current/'.git').exists():
             raise ValueError('A local Git checkout requires manual source review')
-        if src.get('commit') not in (BASE, COMMIT):
+        if src.get('commit') not in (BASE, PREVIOUS, COMMIT):
             raise ValueError('Imported source has an unrecognized revision. Preserve it in Troubleshooting.')
         entries = su.inventory(current, engine.check_cancel)
-        if src['commit'] == BASE:
+        if src['commit'] in (BASE, PREVIOUS):
             managed = cp.read(work, 'sources/managed-source.json', {})
             if managed.get('entries') != entries or managed.get('source') != src:
                 raise ValueError('Older source contains local changes or has no confirmed baseline')
@@ -148,7 +150,7 @@ def ready_build(candidate, folder):
                 or info.get('world_target') != TREE
                 or info['source_tree_sha256'] != su.identity(candidate._world_entries)
                 or info['inventory_bridge'] != inventory_bridge.metadata('custom')
-                or info['bot_creation_bridge'] != modern_bot_bridge.metadata('custom')
+                or info['bot_creation_bridge'] != modern_bot_bridge.metadata('custom', strict=True)
                 or not info.get('ferry_support') or set(info['binaries']) != set(BINARIES)
                 or info['zone_sha256'] != info['binaries']['zone']):
             return False

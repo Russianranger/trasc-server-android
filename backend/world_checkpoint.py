@@ -272,8 +272,9 @@ def active(engine):
 
 def validate_binding(engine, record):
     import world_target
-    if (record.get('source_commit') != world_target.COMMIT
+    if (record.get('source_commit') not in world_target.PLAYABLE
             or not confined(engine.work, 'server/bin/build-info.json').is_file()
+            or read(engine.work, 'server/bin/build-info.json', {}).get('source', {}).get('commit') != record['source_commit']
             or record.get('database') != engine.config.get('database')
             or record.get('database_epoch') != engine.config.get('bot_database_epoch')
             or su._digest(confined(engine.work, 'server/bin/build-info.json')) !=

@@ -112,6 +112,48 @@ class World(unittest.TestCase):
             update.restore(self.e, {'checkpoint': old['id'], 'confirmed': True})
         self.assertEqual(self.player.read_text(), 'level 1')
 
+    def test_prior_world_play_uses_its_own_sql_and_binary_evidence(self):
+        prior = target.PREVIOUS
+        marker = 'server/bin/build-info.json'
+        cp.write(self.w, marker, {'source': {'commit':prior}})
+        checks = {name: {'sha256':data[0]} for name,data in sql.PREVIOUS_REPAIRS.items()}
+        record = dict(format=1, profile='custom', database=self.e.config['database'],
+                      source_commit=prior, database_epoch=self.e.config.get('bot_database_epoch'),
+                      installed={marker:target.su._digest(self.w/marker)}, checks=checks)
+        cp.write(self.w, cp.ACTIVE, record)
+        self.stub(update.inventory_bridge,'deployed',return_value=True)
+        self.stub(sql,'audit_bots')
+        self.e.github_download=mock.Mock(side_effect=AssertionError('Play must stay offline'))
+        update.guard_start(self.e)
+        with mock.patch.object(sql,'probe',return_value=checks) as probe:
+            update.check_database(self.e,record)
+            probe.assert_called_once_with(self.e,self.w/'server/.trasc-repairs',previous=True)
+        with mock.patch.object(sql,'probe',return_value={**checks,'wrong.sql':{}}):
+            with self.assertRaisesRegex(ValueError,'Live repair results'):
+                update.check_database(self.e,record)
+        for changed in ('f'*40, target.COMMIT):
+            with self.assertRaisesRegex(ValueError,'changed'):
+                cp.validate_binding(self.e,dict(record,source_commit=changed))
+        with self.assertRaisesRegex(ValueError,'changed'):
+            cp.validate_binding(self.e,dict(record,database_epoch='other'))
+        self.e.github_download.assert_not_called()
+
+    def test_previous_source_rejects_untracked_edits_before_download(self):
+        cp.write(self.w,'server/bin/build-info.json',{'source':{'commit':target.PREVIOUS}})
+        root=self.w/'sources/current'
+        cp.write(root,'trasc-source.json',{'commit':target.PREVIOUS})
+        (root/'Release-NMS-Server').mkdir()
+        src=root/'Release-NMS-Server/CMakeLists.txt'
+        src.write_text('original')
+        self.e.github_download=mock.Mock()
+        with self.assertRaisesRegex(ValueError,'baseline'):
+            target.stage_source(self.e)
+        target.su.remember(self.e)
+        src.write_text('edited')
+        with self.assertRaisesRegex(ValueError,'local changes'):
+            target.stage_source(self.e)
+        self.e.github_download.assert_not_called()
+
     def test_insufficient_storage_prevents_download(self):
         stage = self.stub(target, 'stage_source')
         self.stub(update, '_check_exports')
@@ -365,5 +407,20 @@ class Evidence(unittest.TestCase):
         with mock.patch.object(sql,'probe',return_value={'a.sql':dict(included=True,sha256='a',exceptions=0,target_present=True)}):
             with self.assertRaisesRegex(ValueError, 'Missing migration'):
                 sql.verify(None,None,before,'exit 0')
-            result = sql.verify(None,None,before,'Fork data fix [a.sql] in place')
+            result = sql.verify(None,None,before,'Fork data fix [a.sql] verified, changed [1] rows')
             self.assertEqual(result['a.sql']['result'], 'applied and verified')
+
+    def test_native_terminal_states_and_mismatched_results(self):
+        before={'a.sql':dict(sha256='a',exceptions=3,target_present=True)}
+        def check(message, exceptions):
+            item=dict(sha256='a',exceptions=exceptions,target_present=True)
+            with mock.patch.object(sql,'probe',return_value={'a.sql':item}):
+                return sql.verify(None,None,before,'World | Info | Fork data fix [a.sql] '+message)['a.sql']
+        self.assertFalse(check('in place',0)['applied'])
+        self.assertEqual(check('verified, changed [120] rows',0)['changed_rows'],120)
+        warning='skipped missing or customized content, [2] unresolved rows'
+        self.assertEqual(check(warning,2)['result'],'local exception')
+        for message,n in [(warning,0),('verified, changed [5] rows',1),('in place',1),
+                          ('in place corrupt',0),('in place\nFork data fix [a.sql] in place',0)]:
+            with self.assertRaises(ValueError):
+                check(message,n)

@@ -1,6 +1,12 @@
 # Update world on TRASC Custom with RoF2
 
-This development path is for an existing installation on the AYN Thor. It uses the stock Custom profile and the pinned Triptych revision `ae16ef07c06e1586ada1188114f30c2a1a9b6773`. The prior matched package used `8dd1cd0`. This build refuses an unknown deployment, another repository or a newer database. It leaves the other profiles on their existing tools.
+This development path is for an existing installation on the AYN Thor. It uses the stock Custom profile and the pinned Triptych revision `715176a913f87d38ac147c3f54c14957663de000`. The prior matched package used `8dd1cd0`. This build refuses an unknown deployment, another repository or a newer database. It leaves the other profiles on their existing tools.
+
+## Upgrading from 0.13.1
+
+Installing 0.13.2 keeps the prior `ae16ef07` world playable offline. Setup and Play use the recorded build, database identity and its original eight checks until activation. The new target includes F138 and F153 from Triptych’s level 80–85 content branch. To install those repairs, connect once and tap **Update world**. Allow about 1 GB for the source download and time and storage for a full ARM64 server build and recovery point. Keep the device powered. The package alone does not change the database.
+
+The 20-file manifest covers the earlier eight checks plus Utenka, regular pets and warders, temporary summons and AA ranks, raid chests, armor recipes, spell vendors and crafting supplies. Verify both pet entries in **Update details**. A preserved conflict needs review. Existing characters, bot rosters and saved rules remain protected. The offline bot helper joins each native save to its single strict transaction, including the retry receipt.
 
 ## Using the launcher
 
@@ -22,7 +28,7 @@ The internal recovery point and the portable Single Profile Backup serve differe
 - Space requirements scale with the existing world. Allow room for a full extra copy, source and compiler staging, incoming files and a reserve. A manual restore also needs enough space to preserve current progress. Old recovery directories can use considerable space. Automatic pruning is deferred.
 - The file plan compares prior managed hashes, current files and the target. It preserves local and locked differences. Only unchanged, previously managed obsolete scripts can be retired. Conflicting required opcodes stop the job. The summary distinguishes 44 NMS overlay files from the DLL and four generated data files copied to two locations.
 - The launcher can keep a verified local DLL, deploy a qualified stage or use the exact compatible DLL from the checksum-pinned package. The fallback imports only DLL and provenance data. It never installs that package's older server. A locally modified DLL needs review.
-- The server's native migration command runs with the existing saved-rule protection. An included repair is present in the pinned source and generated verifier. **Applied and verified** requires native execution evidence and an observed transition from exceptions to no exceptions. **Already verified** means the checks were already clear. Missing target data and retained conflicts are reported separately. This cannot establish who originally changed a row.
+- The server's native migration command runs with the existing saved-rule protection. An included repair is present in the pinned source and generated verifier. **Applied and verified** requires a positive native changed-row count and a clean independent verification. **Already verified** means the checks were already clear. Missing target data and retained conflicts are reported separately. This cannot establish who originally changed a row.
 - Bot manifest checks 9037, 9038 and 9039 use the corrected quote and condition fields. For an already versioned database, the only automated forward change is adding a demonstrably missing bot name index after backup. Historical group drops and the obsolete caster range are never replayed to repair a 9054 database. Unexpected SQL errors abort activation even with a successful process exit.
 - The launcher checks roster keys, accounts, stored rule values, client data, offline bot helper, zone adapter, Setup results, local startup and dynamic zone registration. It requires a clean shutdown. The actual game client is not launched by this test.
 
@@ -34,13 +40,14 @@ The Android log export includes the compact current and last verified reports wh
 
 ## Reproducing validation
 
-Run from the launcher checkout on a disposable host. The archive fixture accepts a local ZIP made with `git archive --format=zip --prefix=Triptych/ ae16ef07c06e1586ada1188114f30c2a1a9b6773` in the Triptych repository. The optional MariaDB integration uses `mariadb-install-db` and `mariadbd` in bootstrap mode with fresh temporary directories. It needs no production database, socket, credentials or credentials file. Point `TRASC_DB_BASE` at the installed MariaDB prefix and add its bin and sbin directories to PATH. The SQL fixture takes the reviewed checkout or the separate bot fix branch.
+Run from the launcher checkout on a disposable host. The archive fixture accepts a local ZIP made with `git archive --format=zip --prefix=Triptych/ 715176a913f87d38ac147c3f54c14957663de000` in the Triptych repository. The optional MariaDB integration uses `mariadb-install-db` and `mariadbd` in bootstrap mode with fresh temporary directories. It needs no production database, socket, credentials or credentials file. Point `TRASC_DB_BASE` at the installed MariaDB prefix and add its bin and sbin directories to PATH. Use the reviewed server checkout and its matching tools directory. The full SQL fixture takes the uncompressed December 1 release snapshot and MariaDB 11.8 or newer.
 
 ```sh
 export PYTHONPATH=backend:tests
 export TRASC_TRIPTYCH_ZIP=/absolute/path/Triptych.zip
 export TRASC_SERVER_SOURCE=/absolute/path/Triptych-Triumvirate/Release-NMS-Server
 export TRASC_DB_BASE=/usr
+export TRASC_RELEASE_SQL=/absolute/path/release-peq.sql
 python3 -m unittest -v test_world_update test_world_archive test_world_mariadb
 python3 -m unittest discover -s tests -p 'test_*.py'
 node tests/ui_world_update.cjs

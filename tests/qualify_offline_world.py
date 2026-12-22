@@ -120,7 +120,7 @@ def cold_run(engine):
     if engine.profile == 'custom':
         adapted = source_updates.inventory(engine.source_root())
         assert source_updates.identity({k: v['sha256'] for k,v in adapted.items()}) == world_target.TREE
-        assert len(world_sql.checks(engine.source_root()/'Release-NMS-Server')) == 8
+        assert len(world_sql.checks(engine.source_root()/'Release-NMS-Server')) == len(world_sql.REPAIRS)
     setup_world(engine)
     engine.deploy({})
     if engine.profile == 'custom':

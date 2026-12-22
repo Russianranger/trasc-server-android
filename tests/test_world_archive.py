@@ -31,7 +31,11 @@ class Archive(unittest.TestCase):
             (w/'server/bin').mkdir()
             (w/'server/bin/world').write_text('old')
             cp.write(w,'client/current/trasc-client.json',{'executable':'eqgame.exe'})
-            cp.write(w,'server/bin/build-info.json',{'source':{'commit':target.BASE}})
+            cp.write(w,'server/bin/build-info.json',{'source':{'commit':target.PREVIOUS}})
+            cp.write(w,'sources/current/trasc-source.json',{'commit':target.PREVIOUS})
+            (w/'sources/current/Release-NMS-Server').mkdir()
+            (w/'sources/current/Release-NMS-Server/CMakeLists.txt').write_text('previous')
+            su.remember(e)
             def fetch(repo, ref, archive):
                 self.assertEqual((repo, ref), (target.matched_release.TRIPTYCH_REPOSITORY, target.COMMIT))
                 try:
@@ -42,9 +46,11 @@ class Archive(unittest.TestCase):
             e.github_download = mock.Mock(side_effect=fetch)
             candidate = target.stage_source(e)
             self.assertTrue(offline_build.known_build_inputs('custom',candidate.source_root()/'Release-NMS-Server'))
-            self.assertEqual(len(world_sql.checks(candidate.source_root()/'Release-NMS-Server')), 8)
+            self.assertEqual(len(world_sql.checks(candidate.source_root()/'Release-NMS-Server')), len(world_sql.REPAIRS))
+            self.assertEqual(target.stage_source(e)._world_entries,candidate._world_entries)
+            e.github_download.assert_called_once()
             plan, actions = target.plan_files(e,candidate)
-            self.assertEqual(len(actions),11390)
+            self.assertEqual(len(actions),11402)
             self.assertEqual(len(plan['nms']),44)
             self.assertEqual(plan['counts']['opcodes']['installed'],11)
             relative = plan['nms'][0]['file']
@@ -92,7 +98,7 @@ class Archive(unittest.TestCase):
                 self.assertTrue(target.ready_build(candidate,w/'server/bin'))
                 # SQL evidence remains available after compiler source cleanup.
                 shutil.rmtree(w/'sources/current')
-                self.assertEqual(len(world_sql.checks(w/'server/.trasc-repairs')),8)
+                self.assertEqual(len(world_sql.checks(w/'server/.trasc-repairs')),len(world_sql.REPAIRS))
                 damaged=w/'server/.trasc-repairs/utils/sql/fork_verify.sql'
                 damaged.write_text('SELECT 1;')
                 with self.assertRaisesRegex(ValueError,'read-only'):

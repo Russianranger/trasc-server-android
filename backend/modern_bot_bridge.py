@@ -78,6 +78,30 @@ PATCHED_GUARDS = {
 }
 
 
+# Triptych now uses strict snapshots for Bot::Save. Qualify the complete
+# set together. Mixing individual old and new persistence files is unsafe.
+STRICT_REVISION = '715176a913f87d38ac147c3f54c14957663de000'
+STRICT_INPUTS = {**GUARDS['custom'], **{'common/dbcore.cpp': 'dd1b8c0ef73690be18294035080fb9f37452fa43e803db9df185b98d7a116b50',
+ 'common/dbcore.h': 'fd76ade6ee91da888b5ff6d07ed3d6072d1ee8ed3ba0dd1e710516db595017c6',
+ 'common/shareddb.cpp': 'ed9472f39f62f9e00ac2d4536ca98ce39682f6e443c85315e5a6a3b520d85d7b',
+ 'common/shareddb.h': '7529f3ace23106edc6ccfa21c16ab1ea9bc16a87ae0b27fee320744f154b0d3b',
+ 'zone/bot.cpp': '93b5393714e0d6de7e747c0d43ffcb44c2d2e625b11e7550f408e83287fe260c',
+ 'zone/bot_database.cpp': '9823ef7ca72cee312f4b33151dfc9f2acf2f5db7b7954a5814e1c50fa7de73c8',
+ 'zone/bot_persistence.h': 'e3cdbde8431f8fc413dc91b7fe83f3aaacb4fcd31d991650f483363311dfcf58',
+ 'zone/main.cpp': 'ce7dd5f270ca0cabdbdfa23c74b85965f089ee6d6a7d96c033670cb6aaa6c321',
+ 'zone/zone.cpp': '159e43538819547f249f398b0f8d014480098ac80657ed376b89622189f97d16'}}
+STRICT_OUTPUTS = {'common/dbcore.cpp': '628ff105ef6d2a4cceda872a9a0c1c9c8dc711bacd7a752a44f3e7d3800ddb8a',
+ 'common/dbcore.h': 'b84d13c95e8865a60f41e6e6022f196c4c350c6c2a4e520e204d83982ff85d76',
+ 'common/shareddb.cpp': '604f0c172396d67fad3f0a8e093148248a70826a11950e7dac0f8cfdcdf64b18',
+ 'common/shareddb.h': 'b36bd65940d9726351e21cacaac3e922b0d44cb5d98680ed1fd7344a1e534dc6',
+ 'zone/bot.cpp': '54190d64da4cc2b3774c4f86a53f50962b49d1df8ef0f8489e99c596bf98174a',
+ 'zone/client.cpp': '65c8a20f4f9c6621dd9fab4f8f0a0ff8c573cca91019d6892b1d4d69067da2bf',
+ 'zone/client.h': '7c63cfbcb981caa057a80b656a5c0c727d58225854ead24eb289731df616f3b9',
+ 'zone/main.cpp': 'dc10c86ad1890c3801fb6121c12942b455268168626f3a481d73f1cdbb998e15',
+ 'zone/zone.cpp': 'e83e9451809ad75fb9192e0048dd29dcc1a8cc5033ef077b594d45d73e90264f',
+ 'zone/zone.h': 'abc012a6f14ba482f0415d147874344e46cd9f1d29082c77131528d441d5d3b1'}
+
+
 class UnsupportedSource(ValueError):
     """A pristine source revision is usable, but its bot logic is unqualified."""
 
@@ -134,13 +158,31 @@ def digest(path):
     return result.hexdigest()
 
 
-def metadata(profile):
-    if profile not in REVISIONS:
+def _template(strict):
+    template = _read(Path(__file__).with_suffix('.h')).decode('utf-8')
+    # Only the pinned strict variant can use these DBcore entry points.
+    # Keep the original template byte-identical for restored sources.
+    if strict:
+        begin = 'Require(database.TransactionBeginStrict().Success(), "Could not begin the bot transaction.");'
+        commit = 'Require(database.TransactionCommitStrict().Success(), "Could not commit the bot transaction.");'
+        rollback = 'database.TransactionRollbackStrict();'
+    else:
+        begin, commit = 'Query("START TRANSACTION");', 'Query("COMMIT");'
+        rollback = 'database.QueryDatabase(std::string("ROLLBACK"), false);'
+    return template.replace('@TRASC_BEGIN@', begin).replace('@TRASC_COMMIT@', commit).replace('@TRASC_ROLLBACK@', rollback)
+
+
+def metadata(profile, strict=False):
+    if profile not in REVISIONS or (strict and profile != 'custom'):
         raise ValueError('Offline modern bots belong to Custom or Traditional')
-    return {'format': 1, 'recipe': RECIPE, 'profile': profile, 'source_revision': REVISIONS[profile],
-            'patch_identity': fingerprint({'recipe': RECIPE, 'profile': profile, 'source_revision': REVISIONS[profile],
-                'guards': GUARDS[profile], 'adapter': digest(__file__),
-                'template': hashlib.sha256(_read(Path(__file__).with_suffix('.h'))).hexdigest()})}
+    revision = STRICT_REVISION if strict else REVISIONS[profile]
+    # Deployed utilities contain the original generator identity. Keep the
+    # historical generator hash for v1, still checking every output byte.
+    adapter = digest(__file__) if strict else '79c081148ae3d521e86b0c3a258978e26b2598c4adc777d2796bd12cf2403136'
+    return {'format': 1, 'recipe': RECIPE, 'profile': profile, 'source_revision': revision,
+            'patch_identity': fingerprint({'recipe': RECIPE, 'profile': profile, 'source_revision': revision,
+                'guards': STRICT_INPUTS if strict else GUARDS[profile], 'adapter': adapter,
+                'template': hashlib.sha256(_template(strict).encode()).hexdigest()})}
 
 
 def _replace(text, before, after, path):
@@ -149,9 +191,9 @@ def _replace(text, before, after, path):
     return text.replace(before, after, 1)
 
 
-def _header(profile):
-    spec = metadata(profile)
-    template = _read(Path(__file__).with_suffix('.h')).decode('utf-8')
+def _header(profile, strict=False):
+    spec = metadata(profile, strict)
+    template = _template(strict)
     for key, value in (('@TRASC_PROFILE@', profile), ('@TRASC_REVISION@', spec['source_revision']), ('@TRASC_IDENTITY@', spec['patch_identity'])):
         template = template.replace(key, value)
     return template.encode()
@@ -183,18 +225,41 @@ public:
 '''
 
 
+def _strict_source(root, profile):
+    if profile != 'custom' or 'zone/main.cpp' not in GUARDS[profile]:
+        return False
+    main = hashlib.sha256(_read(root / 'zone/main.cpp')).hexdigest()
+    return main in (STRICT_INPUTS['zone/main.cpp'], STRICT_OUTPUTS.get('zone/main.cpp'))
+
+
+def _join_bot_transaction(text):
+    # The launcher owns one strict transaction covering all bots, quest
+    # writes, validation and the retry receipt. An inner START would commit
+    # the prior bot. Ordinary online saves continue to own their transaction.
+    path = 'zone/bot.cpp'
+    text = _replace(text, 'if (!database.TransactionBeginStrict().Success()) {',
+        'const bool batch = database.TrascAtomicBatch();\\n'
+        '\\tif (batch && (!database.TransactionStrictActive() || database.TransactionStrictFailed())) return false;\\n'
+        '\\tif (!batch && !database.TransactionBeginStrict().Success()) {', path)
+    text = _replace(text, 'database.TransactionRollbackStrict();',
+        'if (batch) database.TransactionFailStrict();\\n\\t\\telse database.TransactionRollbackStrict();', path)
+    return _replace(text, 'if (!database.TransactionCommitStrict().Success()) return fail("commit");',
+        'if (batch) return database.TransactionStrictActive() && !database.TransactionStrictFailed();\\n'
+        '\\tif (!database.TransactionCommitStrict().Success()) return fail("commit");', path)
+
+
 def output_files(root, profile):
     """Return exact output bytes after checking all creation-critical inputs."""
     root = Path(root)
-    spec = metadata(profile)
+    strict = _strict_source(root, profile)
     inputs = {}
-    for name, expected in GUARDS[profile].items():
+    for name, expected in (STRICT_INPUTS if strict else GUARDS[profile]).items():
         data = _read(root / name)
         if hashlib.sha256(data).hexdigest() != expected:
             raise UnsupportedSource('The ' + profile + ' source is not qualified for offline bot creation: ' + name)
         inputs[name] = data
     output = {}
-    for name in PATCHED:
+    for name in (PATCHED + ('zone/bot.cpp',) if strict else PATCHED):
         data = inputs[name]
         newline = '\r\n' if b'\r\n' in data else '\n'
         text = data.decode('utf-8').replace('\r\n', '\n')
@@ -290,9 +355,19 @@ def output_files(root, profile):
                 '\tif (!trasc_readonly && !queue.empty()) {\n\t\tInventoryRepository::ReplaceMany(*this, queue);', name)
             text = _replace(text, 'return GetSharedBank(char_id, &inv, true);',
                 'return GetSharedBank(char_id, &inv, true, trasc_readonly);', name)
+        elif name == 'zone/bot.cpp' and strict:
+            text = _join_bot_transaction(text)
+        if strict and name == 'common/dbcore.h':
+            text = _replace(text, 'void SetTrascAtomicBatch(',
+                'bool TrascAtomicBatch() const { return m_trasc_atomic_batch; }\\n    void SetTrascAtomicBatch(', name)
+        if strict and name == 'common/dbcore.cpp':
+            # SetMySQL sets borrowers to Closed even on a live connection.
+            # Never let the owning handle reopen, or a failed borrower retry.
+            text = _replace(text, 'if (pStatus != Connected) { ++m_trasc_query_failures;',
+                'if (pStatus != Connected && (mysqlOwner || pStatus != Closed)) { ++m_trasc_query_failures;', name)
         output[name] = text.replace('\n', newline).encode('utf-8')
-    output['zone/trasc_bot_bridge.h'] = _header(profile)
-    if any(hashlib.sha256(output[name]).hexdigest() != expected for name, expected in PATCHED_GUARDS[profile].items()):
+    output['zone/trasc_bot_bridge.h'] = _header(profile, strict)
+    if any(hashlib.sha256(output[name]).hexdigest() != expected for name, expected in (STRICT_OUTPUTS if strict else PATCHED_GUARDS[profile]).items()):
         raise ValueError('Offline bot adapter output does not match its qualified recipe')
     return output
 
@@ -301,19 +376,20 @@ def prepare(root, profile):
     """Apply once to the build overlay, or verify every already applied byte."""
     root = Path(root)
     marker = root / 'zone/trasc-bot-bridge.json'
-    spec = metadata(profile)
+    strict = _strict_source(root, profile)
+    spec = metadata(profile, strict)
     if marker.exists():
         stored = json.loads(_read(marker))
         if stored.get('metadata') != spec:
             raise ValueError('Offline bot adapter changed; import pristine server source before rebuilding')
-        expected = dict(PATCHED_GUARDS[profile], **{'zone/trasc_bot_bridge.h': hashlib.sha256(_header(profile)).hexdigest()})
+        expected = dict(STRICT_OUTPUTS if strict else PATCHED_GUARDS[profile], **{'zone/trasc_bot_bridge.h': hashlib.sha256(_header(profile, strict)).hexdigest()})
         if stored.get('outputs') != expected:
             raise ValueError('Offline bot adapter source receipt is incomplete or modified')
         for name, expected_sha in expected.items():
             if hashlib.sha256(_read(root / name)).hexdigest() != expected_sha:
                 raise ValueError('Previously patched offline bot source changed: ' + name)
-        for name, expected_sha in GUARDS[profile].items():
-            if name not in PATCHED and hashlib.sha256(_read(root / name)).hexdigest() != expected_sha:
+        for name, expected_sha in (STRICT_INPUTS if strict else GUARDS[profile]).items():
+            if name not in expected and hashlib.sha256(_read(root / name)).hexdigest() != expected_sha:
                 raise ValueError('Offline bot creation logic changed: ' + name)
         return spec
     outputs = output_files(root, profile)
@@ -325,8 +401,9 @@ def prepare(root, profile):
 
 def _deployed(engine, ctx):
     profile = ctx['profile']
-    expected = metadata(profile)
     deployment = ctx.get('deployment', {})
+    strict = profile == 'custom' and (deployment.get('bot_creation_bridge') or {}).get('source_revision') == STRICT_REVISION
+    expected = metadata(profile, strict)
     if deployment.get('bot_creation_bridge_unavailable'):
         raise ValueError(str(deployment['bot_creation_bridge_unavailable']))
     if deployment.get('bot_creation_bridge') != expected:
