@@ -54,23 +54,51 @@ final class WorldUpgradeTest {
         }
     }
 
+    private static void checkStorage(RuntimeManager runtime) throws Exception {
+        runtime.switchProfile("world1","custom");
+        try {
+            JSONObject args=new JSONObject().put("__profile","custom");
+            JSONObject result=runtime.worldStorage("world_storage_scan",args);
+            require(result.getLong("app_bytes")>0,"Android app size unavailable");
+            require(result.getJSONArray("items").length()==2,"Expected two complete checkpoints");
+            String previous="backups/world-update/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+            String old="backups/world-update/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            args.put("confirmed",true).put("token",result.getString("token")).put("paths",new org.json.JSONArray().put(old));
+            runtime.worldStorage("world_storage_delete",args);
+            Path w=runtime.work.toPath();
+            require(!Files.exists(w.resolve(old))&&Files.exists(w.resolve(previous+"/world/database/sample"))
+                &&Files.exists(w.resolve("backups/world-update/previous.json")),"Previous world must survive cleanup");
+        } finally {runtime.switchProfile("custom","world1");}
+    }
+
     static String run(Instrumentation runner,String phase) throws Exception {
         Context context = runner.getTargetContext();
         String version = context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;
         RuntimeManager runtime = RuntimeManager.get(context);
         boolean seed = "seed".equals(phase);
         require(seed || "verify".equals(phase), "Supply upgrade test phase");
-        require((seed ? "0.13.1-beta" : "0.13.2-beta").equals(version), "Unexpected installed version " + version);
+        require((seed ? "0.13.1-beta" : "0.13.3-beta").equals(version), "Unexpected installed version " + version);
         Path customFile = runtime.profiles.home("custom").toPath().resolve("work/backups/original-world.sql");
         byte[] customBytes = "Triptych upgrade baseline\n".getBytes(StandardCharsets.UTF_8);
         if(seed) {
             require(runtime.profiles.current().equals("custom"), "Seed requires a clean test install");
             Files.createDirectories(customFile.getParent());
             Files.write(customFile,customBytes);
+            Path backups=customFile.getParent().resolve("world-update");
+            for(String point:new String[]{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}) {
+                String manifest="{\"id\":\""+point+"\",\"profile\":\"custom\",\"format\":1,\"created\":1797914525.48,"
+                    +"\"inventory\":{\"bytes\":2,\"entries\":3,\"sha256\":\""+point+point+"\"}}";
+                Path dir=backups.resolve(point);
+                Files.createDirectories(dir.resolve("world/database"));
+                Files.write(dir.resolve("world/database/sample"),new byte[]{1,2});
+                Files.write(dir.resolve("manifest.json"),manifest.getBytes(StandardCharsets.UTF_8));
+                Files.write(backups.resolve("previous.json"),manifest.getBytes(StandardCharsets.UTF_8));
+            }
             String id = runtime.profiles.create(NAME,"custom","rof2","","");
             require("world1".equals(id), "Unexpected named slot");
             runtime.switchProfile("custom", id);
         }
+        if(!seed)checkStorage(runtime);
         JSONObject state = runtime.nativeState();
         require("world1".equals(state.getString("profile")) && NAME.equals(state.getString("profile_label"))
                 && "custom".equals(state.getString("profile_family")), "Active world or template changed");

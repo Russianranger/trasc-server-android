@@ -127,7 +127,7 @@ function reloadLauncher(){
  try{location.reload();}catch(error){launcherReloading=false;throw error;}
 }
 async function poll(){
- if(polling||launcherReloading)return;polling=true;
+ if(polling||launcherReloading||window.worldStorageBusy)return;polling=true;
  try{await Promise.allSettled([
   (async()=>{let nativeKnown=false;try{
    const n=await api('native_state',{},10000);nativeKnown=true;lastNative=n;if(typeof window.restoreLauncherAppearanceReceipt==='function')window.restoreLauncherAppearanceReceipt(n);if(typeof renderProfile==='function'&&!renderProfile(n))return;$('runtime-status').textContent=n.status;ready('runtime-ready',n.installed);

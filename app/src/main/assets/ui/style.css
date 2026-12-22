@@ -145,3 +145,22 @@ body[data-profile=traditional][data-scene=bots]{--scene-image:url('classic-gamep
 #world-report-body details{padding-inline-start:.75rem}
 #world-report-body .hint{margin:.4rem 0}
 #world-update button[hidden],#world-update[hidden],#world-report[hidden]{display:none!important}
+
+/* Storage uses decimal GB to match Android Settings. */
+#world-storage .storage-sizes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0;color:var(--muted);font-size:.88em}
+#world-storage .storage-sizes>div{padding:8px;border-left:2px solid var(--line)}
+#world-storage strong{color:var(--text);font-variant-numeric:tabular-nums}
+#world-storage .storage-sizes strong{display:block;font-size:1.25em;overflow-wrap:anywhere}
+#world-storage #storage-save{color:var(--green)}
+#world-storage summary{min-height:44px;cursor:pointer;padding:9px 0;color:var(--gold)}
+#world-storage .storage-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;margin:0;border-top:1px solid var(--line);padding:9px 0;min-height:50px}
+#world-storage .storage-row small{display:block;overflow-wrap:anywhere}
+#world-storage .storage-row input{width:21px;height:21px}
+#storage-prompt{border:1px solid var(--red);padding:12px;border-radius:8px}
+#storage-options{margin-top:12px}
+
+#world-storage .panel-summary{display:none}
+#world-storage .storage-row span,#world-storage .storage-row strong{font:600 14px/1.45 system-ui,sans-serif}
+#world-storage .storage-row small{font:400 12px/1.4 system-ui,sans-serif;color:var(--muted);margin-top:2px}
+#world-storage #storage-scan{flex:none}
+#world-storage .section-title{flex-wrap:wrap}

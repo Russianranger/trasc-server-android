@@ -1,6 +1,7 @@
 """One worker job owns preflight, activation, verification and recovery."""
 import json
 import os
+import shutil
 from pathlib import Path
 import tempfile
 import time
@@ -74,7 +75,7 @@ def _transaction(engine, task, action):
     work = engine.work
     progress(engine, 'backup', 'Saving and checking the complete previous world')
     try:
-        point = cp.create(engine)
+        point = cp.create(engine, preserve_progress=action == "restore")
         engine.check_cancel()
     except Exception as error:
         cp.write(work, cp.REPORT, dict(status='stopped', time=time.time(), message=str(error)[:500]))
@@ -336,6 +337,57 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
                 preserved_count=len(plan['preserved']), dll=dll, exported=8, startup='zone registered')
 
 
+def _retire(work, folder):
+    # The Android storage manager can finish an interrupted tree deletion.
+    retired = folder.with_name('.removing-' + folder.name)
+    if retired.exists() or retired.is_symlink() or not folder.is_dir() or folder.is_symlink():
+        raise ValueError('Review retained folders in World storage')
+    if cp.confined(work, cp.PENDING).exists():
+        raise ValueError('World recovery pending')
+    folder.rename(retired)
+    su._fsync_parent(retired.parent)
+    shutil.rmtree(retired)
+    su._fsync_parent(retired.parent)
+
+
+def _cleanup_committed(engine, report, new_build):
+    # Called after the rollback journal is closed. An optional cleanup failure
+    # must never roll back a healthy installation or start a second update.
+    work = engine.work
+    if (report.get('status') != 'verified' or report.get('active') != target.COMMIT
+            or not cp.confined(work, cp.ROOT+'/retain-latest').is_file()
+            or cp.confined(work, cp.PENDING).exists()):
+        return
+    point = cp.read(work, cp.PREVIOUS)
+    if (not point or point.get('id') != report.get('checkpoint') or
+            cp.read(work, cp.LAST) != report or cp.read(work, cp.REPORT) != report or
+            cp.read(work, cp.ACTIVE, {}).get('checkpoint') != point['id']):
+        return
+    saved = cp.location(work, point)
+    if not saved.is_dir() or cp.read(work, cp.ROOT+'/'+point['id']+'/manifest.json') != point:
+        return
+    # Only remove the workspace made from scratch by this very job.
+    # A retained retry, local source tree or independent compiler cache is not ours.
+    if new_build:
+        bundle = cp.confined(work, target.BUNDLE)
+        source = cp.read(bundle, 'sources/current/trasc-source.json', {})
+        if source.get('commit') == target.COMMIT and bundle.parent == work/'builds':
+            _retire(work, bundle)
+            engine.log('World storage · removed verified temporary build')
+    old = cp.read(saved, cp.PREVIOUS)
+    if (not old or old.get('preserve_progress') or old.get('id') == point['id']
+            or old.get('id') != cp.read(saved, cp.LAST, {}).get('checkpoint')):
+        return
+    # Protect the previous installation if anything about the saved copy
+    # changed. The new recovery point was already read back before activation.
+    expired = cp.verify(work, old, engine.check_cancel).parent
+    if set(p.name for p in expired.iterdir()) != {'manifest.json', 'world'}:
+        return
+    if cp.read(work, cp.PREVIOUS) == point:
+        _retire(work, expired)
+        engine.log('World storage · removed superseded restore point')
+
+
 def update(engine, args):
     work = engine.work
     try:
@@ -375,6 +427,7 @@ def update(engine, args):
         _check_exports(engine)
         cp.space(work, 4 * target.GIB + cp.size(work, engine.check_cancel))
         progress(engine, 'source', 'Preparing the compatible Triptych revision and checking Android features')
+        new_build = not cp.confined(work, target.BUNDLE).exists()
         candidate = target.stage_source(engine)
         plan, actions = target.plan_files(engine, candidate)
         dll = target.plan_dll(engine, candidate)
@@ -388,7 +441,12 @@ def update(engine, args):
         incoming = sum(x['bytes'] for x in candidate._world_entries.values())
         incoming += sum(src.stat().st_size for src, _, _ in actions if src is not None)
         cp.space(work, cp.size(work, engine.check_cancel) + incoming + target.GIB)
-        return _transaction(engine, lambda point: _activate(engine, candidate, folder, kind, plan, actions, dll, point), 'update')
+        result = _transaction(engine, lambda point: _activate(engine, candidate, folder, kind, plan, actions, dll, point), 'update')
+        try:
+            _cleanup_committed(engine, result, new_build)
+        except Exception as error:
+            engine.log('World updated. Review remaining storage in Backups & files. ' + str(error)[:200])
+        return result
     except Exception as error:
         report = cp.read(work, cp.REPORT, {})
         if report.get('status') != 'rolled_back' and not (work/cp.PENDING).exists():

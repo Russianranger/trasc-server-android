@@ -21,6 +21,7 @@ function cleanupCell(entry){
  return cell;
 }
 function cleanupControls(){
+ window.refreshWorldStorage?.();
  const count=cleanupSelection.size,blocked=cleanupWorking||!!busy;
  $('cleanup-review').disabled=blocked||!count||!cleanupStopped();
  $('cleanup-select-page').disabled=blocked||!cleanupEntries.some(e=>e.deletable);

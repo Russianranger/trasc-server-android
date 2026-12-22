@@ -28,6 +28,17 @@ const server=http.createServer((req,res)=>{
      result={path:folder,items:all.slice(offset,offset+limit),total:all.length,offset,limit,next_offset:offset+limit<all.length?offset+limit:null};
     }
     else if(op==='pick'&&a.kind==='session-export-all'){result={cancelled:true};}
+    else if(op==='world_storage_scan'){
+     const item=(kind,gb,suggested)=>({kind,bytes:gb*1e9,suggested,created:1797914525000,path:'fixture/'+kind});
+     result={profile:f.profile,token:'storage-receipt',retain:false,can_discard:true,app_bytes:99e9,
+      items:[item('checkpoint',26,true),item('build',14,true),item('restore',25,false),item('database',1,false)]};
+    }
+    else if(op==='world_storage_delete'){
+     if(f.staleStorage)throw Error('Storage changed after review');
+     if(!a.confirmed||a.token!=='storage-receipt')throw Error('Review storage first');
+     result={profile:f.profile,removed:40e9,free_bytes:180e9};
+    }
+    else if(op==='world_storage_retention')result={profile:f.profile,enabled:a.enabled};
     else if(op==='file_delete_preview'){
      if(f.alive||f.client||f.busy||f.installing||f.sessionBusy)throw Error('Stop the client and server runtime before deleting files');
      const paths=[...a.paths].sort();if(paths.some(p=>p.includes('latest')||p==='settings.json'))throw Error('Protected file');
@@ -50,6 +61,32 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.locator('[data-delete-path]:not([disabled])').count(),0,'Essential root entries are protected');
   assert.equal(await page.locator('#file-list button[aria-label^="Why is "]').count(),4,'Protected rows offer a reason');
   await page.getByRole('button',{name:'Why is settings.json protected?'}).click();assert.equal(await page.locator('#notice').textContent(),'Essential fixture file','Protected reason can be read on a touch device');
+  const storageCalls=()=>page.evaluate(()=>fixture.calls.filter(x=>x.op==='world_storage_delete'));
+  const scanStorage=async()=>{await page.click('#storage-scan');await page.waitForSelector('#storage-review',{state:'visible'});};
+  await scanStorage();
+  assert.equal(await page.textContent('#storage-now'),'99.0 GB');
+  assert.equal(await page.textContent('#storage-after'),'59.0 GB');
+  assert.equal(await page.locator('#storage-items input:checked').count(),2);
+  assert(await page.locator('#storage-items input[value="fixture/restore"]').isDisabled());
+  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth+1));
+  if(process.env.TRASC_STORAGE_SCREEN)await page.locator('#world-storage').screenshot({path:process.env.TRASC_STORAGE_SCREEN});
+  await page.click('#storage-review-delete');
+  assert(await page.isDisabled('#storage-remove'));
+  await page.check('#storage-consent');await page.click('#storage-cancel');
+  assert.equal((await storageCalls()).length,0);
+  await page.click('#storage-review-delete');
+  await page.check('#storage-consent');await page.click('#storage-remove');
+  await page.waitForFunction(()=>document.getElementById('storage-note').textContent.includes('Removed 40.0 GB'));
+  assert.deepEqual((await storageCalls())[0].a.paths,['fixture/checkpoint','fixture/build']);
+  await scanStorage();await page.click('#storage-options summary');await page.click('#storage-discard');
+  assert((await page.textContent('#storage-warning')).includes('Restore previous world will be unavailable'));
+  await page.evaluate(()=>fixture.staleStorage=true);
+  await page.check('#storage-consent');await page.click('#storage-remove');
+  await page.waitForFunction(()=>document.getElementById('storage-note').textContent.includes('Storage changed'));
+  assert.deepEqual((await storageCalls())[1].a.paths,['fixture/restore']);
+  assert.equal((await storageCalls())[1].a.discard,'fixture/restore');
+  assert(await page.isHidden('#storage-review'));
+  console.log('PASS measured storage, recommended clean, separate restore consent, stale review and cancellation');
   const checked=()=>page.locator('[data-delete-path]:checked');
   const deleteCalls=()=>page.evaluate(()=>fixture.calls.filter(x=>x.op==='file_delete').length);
   const openBackups=async()=>{await page.locator('#cleanup-backups').click();await page.waitForFunction(()=>document.getElementById('file-results').textContent==='1–200 of 205 entries');};

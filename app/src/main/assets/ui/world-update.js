@@ -5,7 +5,7 @@
  card.className='card';card.id='world-update';card.hidden=true;
  card.innerHTML=`<div class="section-title"><h3>Update world</h3><small id="world-rev"></small></div>
  <p id="world-result" role="status" aria-live="polite"></p>
- <div class="buttons"><button id="world-go">Update world</button><button class="secondary" hidden id="world-open">View last update and backups</button><button class="secondary" hidden id="world-undo">Restore previous world</button></div>
+ <div class="buttons"><button id="world-go">Update world</button><button id="world-storage-link" class="secondary">Manage storage</button><button class="secondary" hidden id="world-open">View last update and backups</button><button class="secondary" hidden id="world-undo">Restore previous world</button></div>
  <small id="world-backup"></small>
  <details id="world-report" hidden><summary>Update details</summary><div id="world-report-body"></div></details>`;
  const tools=document.createElement('details');tools.className='navigation-tools';tools.id='world-tools';
@@ -100,5 +100,6 @@
  Object.assign(operationLabels,{world_update:'Updating world',world_restore:'Restoring previous world'});
  action('world-open',async()=>{if(!lastNative.alive)await api('runtime_start');await poll();});
  action('world-go',()=>run(false));action('world-undo',()=>run(true));
+ $('world-storage-link').addEventListener('click',()=>{tab('files');const panel=$('world-storage');if(panel?.dataset.controllerCardCollapsed==='true')panel.querySelector('h3').click();panel?.scrollIntoView({block:'start'});});
  window.renderWorldUpdate=render;render();
 })();

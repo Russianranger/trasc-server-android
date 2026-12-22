@@ -112,6 +112,59 @@ class World(unittest.TestCase):
             update.restore(self.e, {'checkpoint': old['id'], 'confirmed': True})
         self.assertEqual(self.player.read_text(), 'level 1')
 
+    def retained_pair(self, *, newer=False):
+        self.first = cp.create(self.e, preserve_progress=newer)
+        cp.write(self.w, cp.PREVIOUS, self.first)
+        cp.write(self.w, cp.LAST, {'checkpoint':self.first['id']})
+        self.player.write_text('level 2')
+        def apply(point):
+            cp.write(self.w, cp.ACTIVE, {'checkpoint':point['id']})
+            self.player.write_text('level 3')
+            return {'status':'verified', 'active':target.COMMIT}
+        self.result = update._transaction(self.e, apply, 'update')
+        self.latest = cp.read(self.w, cp.PREVIOUS)
+        self.bundle = self.w/target.BUNDLE
+        cp.write(self.bundle, 'sources/current/trasc-source.json', {'commit':target.COMMIT})
+        self.retain = self.w/cp.ROOT/'retain-latest'
+
+    def test_opt_in_retention_only_after_verified_commit(self):
+        self.retained_pair()
+        update._cleanup_committed(self.e, self.result, True)
+        self.assertTrue(self.bundle.exists())
+        cp.verify(self.w, self.first)
+        self.retain.touch()
+        cp.begin(self.w, self.latest, 'update')
+        update._cleanup_committed(self.e, self.result, True)
+        self.assertTrue(self.bundle.exists())
+        cp.verify(self.w, self.first)
+        cp.finish(self.w)
+        update._cleanup_committed(self.e, dict(self.result, status='review'), True)
+        self.assertTrue(self.bundle.exists())
+        cp.verify(self.w, self.first)
+        update._cleanup_committed(self.e, self.result, True)
+        self.assertFalse(self.bundle.exists())
+        self.assertFalse(cp.location(self.w,self.first).exists())
+        self.assertEqual(self.player.read_text(),'level 3')
+        self.assertEqual((cp.verify(self.w,self.latest)/'database/player').read_text(),'level 2')
+        self.assertEqual(cp.read(self.w,cp.PREVIOUS), self.latest)
+
+    def test_retention_protects_newer_progress_and_existing_cache(self):
+        self.retained_pair(newer=True)
+        self.retain.touch()
+        update._cleanup_committed(self.e,self.result,False)
+        self.assertTrue(self.bundle.exists())
+        cp.verify(self.w,self.latest)
+        cp.verify(self.w,self.first)
+
+    def test_optional_cleanup_failure_cannot_roll_back_update(self):
+        self.rehearse()
+        with mock.patch.object(update,'_cleanup_committed',side_effect=OSError('cannot reclaim')):
+            report = update.update(self.e,{})
+        self.assertEqual(self.player.read_text(),'migrated')
+        self.assertEqual(cp.read(self.w,cp.REPORT)['checkpoint'],report['checkpoint'])
+        self.assertFalse((self.w/cp.PENDING).exists())
+        cp.verify(self.w, cp.read(self.w,cp.PREVIOUS))
+
     def test_prior_world_play_uses_its_own_sql_and_binary_evidence(self):
         prior = target.PREVIOUS
         marker = 'server/bin/build-info.json'

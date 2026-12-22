@@ -185,13 +185,15 @@ def verify(work, record, check=lambda: None, progress=None):
     return root
 
 
-def create(engine):
+def create(engine, *, preserve_progress=False):
     work = engine.work
     quiesce(engine)
     if not all(confined(work, name).exists() for name in REQUIRED):
         raise ValueError('Complete the existing Custom installation before updating')
     space(work, size(work, engine.check_cancel))
     record = dict(format=1, profile='custom', id=secrets.token_hex(16), created=time.time())
+    if preserve_progress:
+        record["preserve_progress"] = True
     dest = location(work, record)
     su._mkdir_durable(dest.parent)
     dest.mkdir(mode=0o700)

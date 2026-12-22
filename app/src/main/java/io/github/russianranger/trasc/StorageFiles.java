@@ -144,9 +144,9 @@ final class StorageFiles {
         return new ArrayList<>(paths);
     }
     private static boolean within(String path,String prefix){return path.equals(prefix)||path.startsWith(prefix+"/");}
-    private static MessageDigest digest(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
-    private static void hash(MessageDigest digest,String value){byte[] bytes=value.getBytes(StandardCharsets.UTF_8);digest.update(Integer.toString(bytes.length).getBytes(StandardCharsets.US_ASCII));digest.update((byte)':');digest.update(bytes);}
-    private static String hex(byte[] bytes){StringBuilder result=new StringBuilder(bytes.length*2);for(byte b:bytes)result.append(String.format(Locale.ROOT,"%02x",b&255));return result.toString();}
+    static MessageDigest digest(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException e){throw new AssertionError(e);}}
+    static void hash(MessageDigest digest,String value){byte[] bytes=value.getBytes(StandardCharsets.UTF_8);digest.update(Integer.toString(bytes.length).getBytes(StandardCharsets.US_ASCII));digest.update((byte)':');digest.update(bytes);}
+    static String hex(byte[] bytes){StringBuilder result=new StringBuilder(bytes.length*2);for(byte b:bytes)result.append(String.format(Locale.ROOT,"%02x",b&255));return result.toString();}
     private static final class Counter {long bytes,files;int nodes;}
     private static final class Node {
         final String path;final BasicFileAttributes attributes;final List<Node> children=new ArrayList<>();
@@ -157,7 +157,7 @@ final class StorageFiles {
         Snapshot(List<Node> roots,String token,Counter count){this.roots=roots;this.token=token;bytes=count.bytes;files=count.files;}
     }
 
-    private static final class Store {
+    static final class Store {
         final Path root;final BasicFileAttributes identity;
         Store(File work)throws IOException {
             if(Files.isSymbolicLink(work.toPath()))throw new IOException("The workspace must not be a symbolic link");
@@ -270,9 +270,9 @@ final class StorageFiles {
                 &&(a.fileKey()!=null||a.creationTime().equals(b.creationTime()));
     }
     private static boolean unchanged(BasicFileAttributes a,BasicFileAttributes b){return sameIdentity(a,b)&&a.size()==b.size()&&a.lastModifiedTime().equals(b.lastModifiedTime());}
-    private static void metadata(MessageDigest digest,String path,BasicFileAttributes a){hash(digest,path);hash(digest,String.valueOf(a.fileKey()));hash(digest,a.creationTime().toString());hash(digest,a.lastModifiedTime().toString());hash(digest,Long.toString(a.size()));hash(digest,a.isDirectory()?"directory":a.isSymbolicLink()?"link":a.isRegularFile()?"file":"special");}
+    static void metadata(MessageDigest digest,String path,BasicFileAttributes a){hash(digest,path);hash(digest,String.valueOf(a.fileKey()));hash(digest,a.creationTime().toString());hash(digest,a.lastModifiedTime().toString());hash(digest,Long.toString(a.size()));hash(digest,a.isDirectory()?"directory":a.isSymbolicLink()?"link":a.isRegularFile()?"file":"special");}
 
-    private static final class Policy {
+    static final class Policy {
         private static final String ACTIVE="Active server, database, maps, source, client or configuration is protected";
         final Store store;final String signature;String block="";
         boolean activePrefix,activeClient,activeRuntime,dllRecords;
@@ -325,6 +325,8 @@ final class StorageFiles {
             return name.equals(active)?"The compiler cache in use is protected":"";
         }
         void controls(MessageDigest digest)throws IOException {
+            if(store.exists("backups/world-update/pending.json")||store.exists("backups/world-update/pending.json.new"))
+                throw new IOException("Finish Update world recovery before deleting files");
             // The outer session journal belongs to this profile and may replace the whole workspace.
             if(Files.exists(store.root.getParent().resolve("session-swap.properties"),LinkOption.NOFOLLOW_LINKS))throw new IOException("Finish profile restore recovery before deleting files");
             for(String name:new String[]{"content-quests.json","content-plugins.json","content-lua_modules.json","content-assets.json","ferry-change.json"})

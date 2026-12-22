@@ -353,6 +353,53 @@ public final class RuntimeManager {
         return new JSONObject().put("path",page.path).put("items",items).put("total",page.total)
             .put("offset",page.offset).put("limit",page.limit).put("next_offset",page.nextOffset==null?JSONObject.NULL:page.nextOffset);
     }
+    // Off the UI thread. Android data bytes already include the cache.
+    private long installedBytes() {
+        try {
+            android.app.usage.StorageStatsManager manager=context.getSystemService(android.app.usage.StorageStatsManager.class);
+            android.os.storage.StorageManager disks=context.getSystemService(android.os.storage.StorageManager.class);
+            android.app.usage.StorageStats stats=manager.queryStatsForUid(
+                disks.getUuidForPath(context.getFilesDir()),android.os.Process.myUid());
+            return Math.addExact(stats.getAppBytes(),stats.getDataBytes());
+        } catch(IOException|RuntimeException unavailable) {return -1;}
+    }
+
+    JSONObject worldStorage(String operation,JSONObject args)throws Exception {
+        requireRecovered();
+        if(!"custom".equals(boundProfile)||!boundProfile.equals(profiles.current())||!boundProfile.equals(args.optString("__profile")))
+            throw new IOException("Switch to the Custom world and scan again");
+        JSONObject result=new JSONObject().put("profile",boundProfile);
+        if(operation.equals("world_storage_retention")) {
+            if(!(args.opt("enabled") instanceof Boolean))throw new IOException("Choose a retention setting");
+            WorldStorage.retention(work,args.getBoolean("enabled"));
+            return result.put("enabled",args.getBoolean("enabled"));
+        }
+        if(operation.equals("world_storage_delete")) {
+            if(!Boolean.TRUE.equals(args.opt("confirmed")))throw new IOException("Confirm permanent deletion");
+            org.json.JSONArray request=args.getJSONArray("paths");
+            if(request.length()<1||request.length()>500)throw new IOException("Select up to 500 copies");
+            List<String> selected=new ArrayList<>();
+            for(int i=0;i<request.length();i++){
+                if(!(request.get(i) instanceof String))throw new IOException("Invalid backup selection");
+                selected.add(request.getString(i));
+            }
+            long removed=WorldStorage.delete(work,selected,args.getString("token"),args.optString("discard",""));
+            context.getSharedPreferences("world-storage",Context.MODE_PRIVATE).edit()
+                .putLong("removed_bytes",removed).putLong("deleted_ms",System.currentTimeMillis()).apply();
+            return result.put("removed",removed).put("free_bytes",home.getUsableSpace());
+        }
+        WorldStorage.Review review=WorldStorage.scan(work);
+        org.json.JSONArray rows=new org.json.JSONArray();
+        for(WorldStorage.Item item:review.items)rows.put(new JSONObject().put("path",item.path).put("kind",item.kind)
+                .put("created",item.created).put("bytes",item.bytes).put("files",item.files).put("suggested",item.suggested));
+        JSONObject totals=new JSONObject();
+        for(WorldStorage.Item item:review.items)totals.put(item.kind,totals.optLong(item.kind)+item.bytes);
+        totals.put("scanned_ms",System.currentTimeMillis()).put("app_bytes",installedBytes()).put("retain_latest",review.retain);
+        context.getSharedPreferences("world-storage",Context.MODE_PRIVATE).edit().putString("scan",totals.toString()).apply();
+        return result.put("items",rows).put("token",review.token).put("retain",review.retain)
+                .put("can_discard",review.canDiscard).put("protected_folders",review.protectedFolders)
+                .put("app_bytes",totals.getLong("app_bytes")).put("free_bytes",home.getUsableSpace());
+    }
     /** MainActivity owns client/runtime monitors and the exclusive profile reservation. */
     JSONObject cleanupFiles(String operation,JSONObject args)throws Exception {
         if(recoveryError!=null)throw new IOException(recoveryError);
@@ -417,6 +464,13 @@ public final class RuntimeManager {
             .put("client",ClientRuntime.get(context).state())
             .put("android_sdk",android.os.Build.VERSION.SDK_INT).put("device",android.os.Build.MODEL);
         metadata.put("log_retention",LogRetention.count(work));
+        if("custom".equals(boundProfile)) {
+            android.content.SharedPreferences storage=context.getSharedPreferences("world-storage",Context.MODE_PRIVATE);
+            metadata.put("app_bytes",installedBytes());
+            if(storage.contains("scan"))metadata.put("last_storage_scan",new JSONObject(storage.getString("scan","{}")));
+            if(storage.contains("deleted_ms"))metadata.put("last_storage_cleanup",new JSONObject()
+                    .put("deleted_ms",storage.getLong("deleted_ms",0)).put("removed_bytes",storage.getLong("removed_bytes",0)));
+        }
         File archive=LocalLogs.export(work,metadata.toString(2));
         return new JSONObject().put("file","exports/"+archive.getName());
     }
