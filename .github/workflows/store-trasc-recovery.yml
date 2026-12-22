@@ -1,0 +1,113 @@
+name: Store encrypted TRASC recovery archive
+on:
+  push:
+    branches: [maintenance/trasc-pipeline-inputs-b0f28dd2]
+    paths: ['.github/workflows/store-trasc-recovery.yml']
+permissions:
+  contents: write
+concurrency:
+  group: trasc-recovery-archive
+  cancel-in-progress: false
+jobs:
+  backup:
+    if: github.repository == 'Russianranger/trasc-server-android' && github.event.head_commit.message == 'Store and verify the encrypted TRASC signing backup in Pipeline inputs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Save a draft release asset and verify the downloaded bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import base64, hashlib, http.client, json, os, re, urllib.parse, urllib.request
+          from urllib.parse import quote
+          repo = 'Russianranger/trasc-server-android'
+          digest = 'b0f28dd21c5e6ecd6ab531e15cc63d0dc3c5954b9e6e278a5bc82c1977754f80'
+          blob = 'ec0a2c9281ea579da00719a1bb238fd2ac215933'
+          name = 'TRASC-Release-Signing-Backup.zip.age'
+          tag = 'pipeline-inputs'
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit(reason)
+          def api(path, method='GET', body=None, upload=False, download=False):
+              host = 'uploads.github.com' if upload else 'api.github.com'
+              conn = http.client.HTTPSConnection(host, timeout=35)
+              headers = {
+                  'User-Agent': 'TRASC-encrypted-backup',
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/octet-stream' if download else 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28'
+              }
+              if body is not None:
+                  headers['Content-Type'] = 'application/octet-stream' if upload else 'application/json'
+                  if not upload:
+                      body = json.dumps(body).encode()
+              conn.request(method, '/repos/'+repo+'/'+path, body, headers)
+              res = conn.getresponse()
+              if download and res.status in (301,302,303,307,308):
+                  link = res.getheader('Location')
+                  require(urllib.parse.urlsplit(link).scheme=='https', 'HTTPS asset location required')
+                  # The signed storage URL is fetched without the repository token.
+                  with urllib.request.urlopen(link, timeout=45) as asset:
+                      return asset.read(8192)
+              require(res.status in (200,201), f'GitHub {method} {path} returned {res.status}')
+              return res.read(8192) if download else json.load(res)
+          def valid(data):
+              require(len(data)==7124 and data.startswith(b'age-encryption.org/v1\n-> X25519 '), 'Expected sealed archive')
+              require(hashlib.sha256(data).hexdigest()==digest, 'Encrypted asset digest mismatch')
+          def pages(resource):
+              for i in range(1,101):
+                  rows=api(resource+f'?per_page=100&page={i}')
+                  yield from rows
+                  if len(rows)<100:
+                      return
+              raise SystemExit('Unexpected number of result pages')
+          def matches(s):
+              return re.sub('[^a-z0-9]', '', (s or '').lower()) in ('pipelineinputs','trascpipelineinputs')
+          def candidates():
+              return [r for r in pages('releases') if matches(r.get('tag_name')) or matches(r.get('name'))]
+          candidates_before=candidates()
+          require(len(candidates_before)<=1, 'Multiple Pipeline inputs releases. No changes made.')
+          def draft(r):
+              require(r.get('draft') is True and not r.get('immutable'), 'Only an editable draft release may be used')
+              return r['id']
+          def assets(rid):
+              matches=[a for a in pages(f'releases/{rid}/assets') if a['name'].lower()==name.lower()]
+              require(len(matches)<=1,'Duplicate names. Refusing to overwrite.')
+              return matches
+          if candidates_before:
+              rel=candidates_before[0]
+              rid=draft(rel)
+              print('Using existing Pipeline inputs draft')
+              existing=assets(rid)
+          else:
+              existing=[]
+              rid=None
+          if not existing:
+              payload=base64.b64decode(api('git/blobs/'+blob)['content'])
+              valid(payload)
+              if rid is None:
+                  rel=api('releases','POST',{
+                      'name':'Pipeline inputs','tag_name':tag,'target_commitish':'main',
+                      'draft':True,'prerelease':True,
+                      'body':('Private recovery inputs for TRASC Android maintainers. Keep this release in draft.\n\n'
+                              'The TRASC signing archive is encrypted with age. Use the separately held private recovery kit offline. '
+                              'Never attach the recovery key, decrypted archive or password to GitHub.\n\n'
+                              'Encrypted archive SHA-256: '+digest+'\n\n'
+                              'Expected Android signer SHA-256: 8fdae4c093c925d0c9573d1a96541150ca4ab80edf31a3209ff1b60bd876422d')
+                  })
+                  rid=draft(rel)
+                  print('Created Pipeline inputs draft')
+              draft(api(f'releases/{rid}'))
+              api(f'releases/{rid}/assets?name='+quote(name),'POST',payload,upload=True)
+          fresh=api(f'releases/{rid}')
+          draft(fresh)
+          found=assets(rid)
+          require(len(found)==1, 'Uploaded archive absent')
+          asset=found[0]
+          require(asset['state']=='uploaded' and asset['size']==7124 and asset['name']==name,'Different asset already present. No overwrites.')
+          if asset.get('digest'):
+              require(asset['digest']=='sha256:'+digest,'GitHub digest mismatch')
+          valid(api('releases/assets/'+str(asset['id']),download=True))
+          print('TRASC_DRAFT_VERIFIED',rid,asset['id'],asset['size'],digest)
+          print('TRASC_DRAFT_LINK',fresh['html_url'])
