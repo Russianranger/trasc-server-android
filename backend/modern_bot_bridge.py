@@ -91,10 +91,10 @@ STRICT_INPUTS = {**GUARDS['custom'], **{'common/dbcore.cpp': 'dd1b8c0ef73690be18
  'zone/main.cpp': 'ce7dd5f270ca0cabdbdfa23c74b85965f089ee6d6a7d96c033670cb6aaa6c321',
  'zone/zone.cpp': '159e43538819547f249f398b0f8d014480098ac80657ed376b89622189f97d16'}}
 STRICT_OUTPUTS = {'common/dbcore.cpp': '628ff105ef6d2a4cceda872a9a0c1c9c8dc711bacd7a752a44f3e7d3800ddb8a',
- 'common/dbcore.h': 'b84d13c95e8865a60f41e6e6022f196c4c350c6c2a4e520e204d83982ff85d76',
+ 'common/dbcore.h': '25ae630153679120b334afe3eaba82ecb01ca20487fb69cbfd6bf965c0245e8b',
  'common/shareddb.cpp': '604f0c172396d67fad3f0a8e093148248a70826a11950e7dac0f8cfdcdf64b18',
  'common/shareddb.h': 'b36bd65940d9726351e21cacaac3e922b0d44cb5d98680ed1fd7344a1e534dc6',
- 'zone/bot.cpp': '54190d64da4cc2b3774c4f86a53f50962b49d1df8ef0f8489e99c596bf98174a',
+ 'zone/bot.cpp': '35e005890f4f103101c872a064e7aafa64547ab476e853b1086cb4d5f31d8963',
  'zone/client.cpp': '65c8a20f4f9c6621dd9fab4f8f0a0ff8c573cca91019d6892b1d4d69067da2bf',
  'zone/client.h': '7c63cfbcb981caa057a80b656a5c0c727d58225854ead24eb289731df616f3b9',
  'zone/main.cpp': 'dc10c86ad1890c3801fb6121c12942b455268168626f3a481d73f1cdbb998e15',
@@ -238,14 +238,14 @@ def _join_bot_transaction(text):
     # the prior bot. Ordinary online saves continue to own their transaction.
     path = 'zone/bot.cpp'
     text = _replace(text, 'if (!database.TransactionBeginStrict().Success()) {',
-        'const bool batch = database.TrascAtomicBatch();\\n'
-        '\\tif (batch && (!database.TransactionStrictActive() || database.TransactionStrictFailed())) return false;\\n'
-        '\\tif (!batch && !database.TransactionBeginStrict().Success()) {', path)
+        'const bool batch = database.TrascAtomicBatch();\n'
+        '\tif (batch && (!database.TransactionStrictActive() || database.TransactionStrictFailed())) return false;\n'
+        '\tif (!batch && !database.TransactionBeginStrict().Success()) {', path)
     text = _replace(text, 'database.TransactionRollbackStrict();',
-        'if (batch) database.TransactionFailStrict();\\n\\t\\telse database.TransactionRollbackStrict();', path)
+        'if (batch) database.TransactionFailStrict();\n\t\telse database.TransactionRollbackStrict();', path)
     return _replace(text, 'if (!database.TransactionCommitStrict().Success()) return fail("commit");',
-        'if (batch) return database.TransactionStrictActive() && !database.TransactionStrictFailed();\\n'
-        '\\tif (!database.TransactionCommitStrict().Success()) return fail("commit");', path)
+        'if (batch) return database.TransactionStrictActive() && !database.TransactionStrictFailed();\n'
+        '\tif (!database.TransactionCommitStrict().Success()) return fail("commit");', path)
 
 
 def output_files(root, profile):
@@ -359,7 +359,7 @@ def output_files(root, profile):
             text = _join_bot_transaction(text)
         if strict and name == 'common/dbcore.h':
             text = _replace(text, 'void SetTrascAtomicBatch(',
-                'bool TrascAtomicBatch() const { return m_trasc_atomic_batch; }\\n    void SetTrascAtomicBatch(', name)
+                'bool TrascAtomicBatch() const { return m_trasc_atomic_batch; }\n    void SetTrascAtomicBatch(', name)
         if strict and name == 'common/dbcore.cpp':
             # SetMySQL sets borrowers to Closed even on a live connection.
             # Never let the owning handle reopen, or a failed borrower retry.
