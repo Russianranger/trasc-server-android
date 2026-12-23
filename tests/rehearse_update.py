@@ -229,5 +229,9 @@ if __name__=='__main__':
         for name in ['operation.log','server-build.log','world-build.log','world-migration.log','world.log']:
             path=work/'logs'/name
             if path.is_file():
+                if name=='world-migration.log':
+                    for line in path.read_text(errors='replace').splitlines():
+                        if 'Fork schema fix [' in line:
+                            print('Schema evidence:',repr(line),flush=True)
                 print(name,path.read_text(errors='replace')[-1800:],flush=True)
         raise

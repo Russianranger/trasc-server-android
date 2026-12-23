@@ -348,9 +348,14 @@ def migration_summary(results, output):
             or counts != [(str(len(REPAIRS)), str(exceptions))]):
         raise ValueError('Native repair totals do not match the verified SQL files. See world-migration.log')
     schema = {}
-    for table in ('merchantlist_temp', 'spell_buckets', 'npc_types'):
+    tables = ('merchantlist_temp', 'spell_buckets', 'npc_types')
+    if sorted(re.findall(r'Fork schema fix \[([^\]\n]+)\]', output)) != sorted(tables):
+        raise ValueError('Unexpected or missing schema results. See world-migration.log')
+    for table in tables:
+        # Native console output has trailing padding. Accept whitespace at
+        # the line ending, but never a partial result such as "applied ...".
         states = re.findall(r'Fork schema fix \[' + table +
-            r'\] (applied|in place|left alone, the table has rows in its old layout\..*)$', output, re.M)
+            r'\] (applied|in place|left alone, the table has rows in its old layout\. See F154 in FORK_FIXES\.md)[ \t\r]*$', output, re.M)
         if len(states) != 1:
             raise ValueError('Missing schema check for ' + table + '. See world-migration.log')
         schema[table] = 'local layout retained' if states[0].startswith('left alone') else states[0]

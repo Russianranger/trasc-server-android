@@ -7,10 +7,14 @@ permissions:
 jobs:
   update:
     if: contains(github.event.head_commit.message, '[rehearse]')
+    strategy:
+      fail-fast: false
+      matrix:
+        baseline: ${{ fromJSON(contains(github.event.head_commit.message, '[both-baselines]') && '["0131","0133"]' || contains(github.event.head_commit.message, '[from-0133]') && '["0133"]' || '["0131"]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 175
     env:
-      PET_BASELINE: ${{ contains(github.event.head_commit.message, '[from-0133]') }}
+      PET_BASELINE: ${{ matrix.baseline == '0133' }}
     steps:
       - uses: actions/checkout@v4
       - name: Prepare the pinned inputs and the archived runtime

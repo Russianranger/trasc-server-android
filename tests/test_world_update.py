@@ -594,7 +594,15 @@ class NativeRepairEvidence(unittest.TestCase):
         result = sql.migration_summary(rows,log)
         self.assertEqual((result['checked'], result['exceptions']), (21,1))
         self.assertEqual(result['schema']['spell_buckets'], 'local layout retained')
+        # World pads each console line after the log message, including
+        # "in place" and "applied". The saved output is the evidence.
+        native = '\n'.join(' World |    Info    | ApplyForkSchemaFixes '+line+' ' for line in lines)
+        self.assertEqual(sql.migration_summary(rows,native), result)
+        self.assertEqual(sql.migration_summary(rows,native.replace(' \n',' \t\r\n')), result)
+        with self.assertRaises(ValueError):
+            sql.migration_summary(rows,native.replace('[npc_types] applied ', '[npc_types] applied with error '))
         for invalid in (log.replace('[21]', '[20]'),log.replace('exceptions [1]', 'exceptions [0]'),
+                        log+'\n'+lines[-2],log+'\nFork schema fix [unrecognized] applied ',
                         log+'\n'+lines[-1],log.replace('npc_types','missing'),log+'\n'+lines[0],
                         log.replace(lines[0],''),log.replace(lines[-1],'')):
             with self.assertRaises(ValueError):

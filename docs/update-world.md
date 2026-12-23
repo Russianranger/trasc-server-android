@@ -81,7 +81,7 @@ python3 tests/world_checkpoint_stress.py
 
 The UI test needs Playwright and Chromium. Heavy archive tests need a temporary filesystem with sufficient space and inodes. Allow at least 6 GiB and 1.3 million available inodes for the Java stress cases. Run the cold checkpoint stress case separately. It creates 200,001 files and does real disk synchronization. It can take several minutes.
 
-The ARM64 rehearsal workflow uses the launcher at `a2e619e` when the branch commit message includes `[rehearse]`. Add `[from-0133]` to exercise `f1e504c` instead. Both start with a disposable December 1 database. The runner imports a synthetic client, checks the actual zone and database offline, repeats the update, restores in both directions and exercises the native bot utility. A separate container uses the same World binary and another seed with no bot tables.
+The ARM64 rehearsal workflow uses the launcher at `a2e619e` when the branch commit message includes `[rehearse]`. Add `[from-0133]` to exercise `f1e504c` instead, or `[both-baselines]` to test both upgrades on separate runners. Both start with a disposable December 1 database. The runner imports a synthetic client, checks the actual zone and database offline, repeats the update, restores in both directions and exercises the native bot utility. A separate container uses the same World binary and another seed with no bot tables.
 
 ## Thor acceptance
 
