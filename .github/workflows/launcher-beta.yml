@@ -149,13 +149,16 @@ jobs:
         timeout-minutes: 6
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
-      - name: Build the signed debug upgrade baseline from TRASC 0.13.1
+      - name: Build the selected signed debug upgrade baseline
         timeout-minutes: 6
+        env:
+          PET_BASELINE: ${{ contains(github.event.head_commit.message, '[from-0133]') }}
         run: |
           baseline=a2e619ecee6e51fb85b6b36329c658796e3c690d
+          if [ "$PET_BASELINE" = true ]; then baseline=f1e504c4acc07a11aa3957823556da7a02845b46; fi
           git fetch --depth=1 origin "$baseline"
-          git worktree add --detach "$RUNNER_TEMP/upgrade-0131" "$baseline"
-          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-0131" assembleDebug
+          git worktree add --detach "$RUNNER_TEMP/upgrade-previous" "$baseline"
+          gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-previous" assembleDebug
       - name: Upgrade the previous profile and check Android WebView focus
         timeout-minutes: 9
         run: |

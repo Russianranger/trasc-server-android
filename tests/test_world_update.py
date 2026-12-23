@@ -277,6 +277,7 @@ class World(unittest.TestCase):
         self.stub(update.setup_workflow, 'scan')
         self.stub(update.setup_workflow, 'load', return_value={'rows':{'server':{'state':'verified'}}})
         self.stub(update.content_baseline, 'inventory', return_value={})
+        self.stub(sql, 'needs_bot_setup', return_value=False)
         self.stub(sql, 'audit_bots', return_value={})
         self.stub(sql, 'ensure_merchant_cache', return_value='existing table retained')
         repairs = {'fix.sql':dict(verified=True, exceptions=0, sha256='a')}
@@ -338,6 +339,22 @@ class World(unittest.TestCase):
         self.e.mysql.return_value='version\n9333\t9055\t536\n'
         with self.assertRaisesRegex(ValueError,'Downgrade refused'):
             sql.protect_groups(self.e)
+
+    def test_new_bot_tables_are_empty_and_read_after_native_setup(self):
+        self.rehearse()
+        sql.needs_bot_setup.return_value = True
+        self.e.mysql.return_value = 'fields\n'
+        result = update.update(self.e, {})
+        self.assertEqual(result['bots']['setup'], 'created offline and verified')
+        reads = [c for c in self.e.mysql.call_args_list if 'FROM bot_data ORDER BY' in c.args[0]]
+        self.assertEqual(len(reads),2)
+
+    def test_new_bot_tables_cannot_introduce_a_bot(self):
+        self.rehearse()
+        sql.needs_bot_setup.return_value = True
+        self.e.mysql.side_effect = lambda q,**kw: 'header\nunexpected\n' if 'FROM bot_data ORDER BY' in q else 'header\n'
+        self.assert_rollback('migration.*bot roster')
+        self.startup.assert_not_called()
 
     def test_legacy_bot_groups_are_preserved(self):
         self.e.mysql.side_effect=['fields\n9333\t9035\t536\n','tables\nbot_groups\n','count\n1\n']

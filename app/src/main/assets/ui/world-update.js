@@ -38,6 +38,7 @@
   for(const [k,table] of Object.entries(report.counts||{}))
    line(body,k.replaceAll('_',' ')+' · '+Object.entries(table).map(([s,n])=>n+' '+s).join(' · '));
   if(report.removed)line(body,report.removed+' obsolete scripts retired');
+  if(report.bots?.setup)line(body,'Bot tables · '+report.bots.setup);
   if(report.migration){
    line(body,'Server checked '+report.migration.checked+' repairs · '+report.migration.exceptions+' with exceptions');
    group('Database schema',Object.entries(report.migration.schema||{}).map(([name,result])=>name+' · '+result));

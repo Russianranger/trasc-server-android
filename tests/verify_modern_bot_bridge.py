@@ -448,7 +448,7 @@ def snapshot(engine):
     for table in sorted(tables):
         query = 'SELECT * FROM ' + bots.ident(table)
         if table == 'character_data':
-            query += ' WHERE id IN (' + str(OWNER_ID) + ',' + str(OWNER_ID + 1) + ',' + str(OWNER_ID + 5) + ')'
+            query += ' WHERE id IN (' + str(OWNER_ID) + ',' + str(OWNER_ID + 1) + ',' + str(OWNER_ID + 2) + ',' + str(OWNER_ID + 5) + ')'
         # Sorting complete CLI rows makes this independent of physical order.
         data = '\n'.join(sorted(engine.mysql(query + ';', timeout=120).splitlines()[1:])).encode()
         result[table] = hashlib.sha256(data).hexdigest()

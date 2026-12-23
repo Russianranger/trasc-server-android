@@ -156,6 +156,24 @@ def rows(engine, sql):
     return engine.mysql(sql, timeout=120).splitlines()[1:]
 
 
+def needs_bot_setup(engine):
+    """Allow F156 only for a clean seed. Never infer an empty roster from a failed read."""
+    versions = rows(engine, 'SELECT bots_version FROM db_version;')
+    if len(versions) != 1 or not versions[0].isdigit():
+        raise ValueError('Cannot establish the bot schema version')
+    # Version 1 is the native bootstrap-in-progress marker. Reentering that
+    # path could drop partially initialized tables before the roster audit.
+    if int(versions[0]) == 1:
+        raise ValueError('Interrupted bot setup. Recover the complete database before updating.')
+    tables = set(rows(engine, "SELECT table_name FROM information_schema.tables "
+                         "WHERE table_schema=DATABASE() AND LEFT(table_name,4)='bot_';"))
+    if 'bot_data' in tables:
+        return False
+    if tables or int(versions[0]) != 0:
+        raise ValueError('Incomplete bot schema. A missing roster cannot be treated as empty.')
+    return True
+
+
 def audit_bots(engine, repair=False):
     # Only forward repair a missing, non-unique lookup index. Never replay
     # historical DDL on a versioned database (9046 retires caster_range).

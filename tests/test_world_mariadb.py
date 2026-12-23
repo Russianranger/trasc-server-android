@@ -75,6 +75,24 @@ INSERT INTO bot_data VALUES(7,'keeper',0);""")
         with self.assertRaisesRegex(ValueError, '1064'):
             self.mysql("show index from bot_data WHERE key_name = 'name;")
 
+    def test_native_bot_setup_only_for_a_pristine_schema(self):
+        self.mysql('CREATE DATABASE empty_world;')
+        self.schema = 'empty_world'
+        self.mysql("CREATE TABLE db_version (bots_version INT);\nINSERT INTO db_version VALUES(0);")
+        self.assertTrue(sql.needs_bot_setup(self))
+        self.mysql('UPDATE db_version SET bots_version=9054;')
+        with self.assertRaisesRegex(ValueError,'Incomplete bot schema'):
+            sql.needs_bot_setup(self)
+        self.mysql('UPDATE db_version SET bots_version=0;\nCREATE TABLE bot_items (bot_id INT);')
+        with self.assertRaisesRegex(ValueError,'Incomplete bot schema'):
+            sql.needs_bot_setup(self)
+        self.mysql('CREATE TABLE bot_data (bot_id INT);\nUPDATE db_version SET bots_version=1;')
+        with self.assertRaisesRegex(ValueError,'Interrupted bot setup'):
+            sql.needs_bot_setup(self)
+        self.mysql('UPDATE db_version SET bots_version=9054;\nINSERT INTO bot_data VALUES(44);')
+        self.assertFalse(sql.needs_bot_setup(self))
+        self.assertEqual(sql.rows(self,'SELECT bot_id FROM bot_data;'),['44'])
+
     def test_absent_merchant_stock_cache_and_idempotent_retry(self):
         self.assertEqual(sql.ensure_merchant_cache(self), 'missing table created and verified')
         self.mysql("INSERT INTO merchantlist_temp (npcid,slot,zone_id,instance_id,itemid) "
@@ -123,6 +141,10 @@ INSERT INTO bot_data VALUES(7,'keeper',0);""")
                             if before[key]['exceptions'] else msg for key,msg in zip(before,messages))
             verified = sql.verify(self, self.server, before, log)
             self.assertEqual(sql.rows(self, spells), ['9'])
+            actual = sql.rows(self,spells.replace('COUNT(DISTINCT s.id) AS resolved','DISTINCT s.id AS spell, n.id AS npc'))
+            expected = {(58,567),(165,547),(295,502),(315,599),(316,582),(317,552),(338,614),(443,625),(3377,550)}
+            self.assertTrue(expected.issubset({tuple(map(int,row.split())) for row in actual}),actual)
+            self.assertTrue(verified['2026_12_22_unused_task_copies.sql']['verified'])
             self.assertTrue(all(v['verified'] for v in verified.values()), verified)
             for key in ('2026_12_21_pet_definitions.sql','2026_12_22_swarm_pet_definitions.sql'):
                 self.assertTrue(verified[key]['applied'])

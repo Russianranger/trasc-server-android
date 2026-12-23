@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 sys.path.insert(0, '/opt/trasc')
-from engine import Engine
+from engine import Engine, VERSION
 import content_baseline
 import client_spellbook
 from test_client_spellbook import synthetic
@@ -60,10 +60,11 @@ def previous():
         (work/'maps'/content_baseline.MAPS_MARKER).unlink(missing_ok=True)
         assert bot_rule(e)==['false']
         r=e.dispatch('world_update', {'native_dinput8':True})
-        assert r['status'] in ('verified','review') and len(r['sql'])==8
+        count = {'0.13.1-beta':8, '0.13.3-beta':20}[VERSION]
+        assert r['status'] in ('verified','review') and len(r['sql'])==count
         assert bot_rule(e)==['false']
-        assert e.mysql("SELECT COUNT(*) FROM pets;").splitlines()[1:]==['0']
-        print('PASS: installed the actual 0.13.1 world with empty pets',flush=True)
+        assert (int(e.mysql('SELECT COUNT(*) FROM pets;').splitlines()[1])>0)==(count==20)
+        print('PASS: installed the actual',VERSION,'world with',count,'repairs',flush=True)
     finally:
         e.shutdown()
 
@@ -74,7 +75,10 @@ def offline():
     e=Engine(work)
     try:
         assert bot_rule(e)==['false']
-        assert cp.active(e)['source_commit']==target.PREVIOUS
+        prior=cp.active(e)['source_commit']
+        assert prior in (target.PREVIOUS,target.PET_RELEASE)
+        pet_baseline = prior==target.PET_RELEASE
+        assert len(cp.active(e)['checks'])==(20 if pet_baseline else 8)
         assert e.start({})['endpoint'].startswith('127.0.0.1:')
         assert e.stop({})['clean_shutdown'] and bot_rule(e)==['false']
         print('PASS: previous revision works offline with new launcher', flush=True)
@@ -96,7 +100,10 @@ def offline():
         assert 'Bot tables found but rule not enabled, enabling' not in log
         assert 'merchantlist_temp' not in log and 'ApplyForkDataFixes' not in log
         for name in ('2026_12_21_pet_definitions.sql','2026_12_22_swarm_pet_definitions.sql'):
-            assert r['sql'][name]['applied'] and r['sql'][name]['verified'], r['sql'][name]
+            assert r['sql'][name]['verified'] and r['sql'][name]['applied'] != pet_baseline, r['sql'][name]
+        if pet_baseline:
+            assert all(item['state']=='verified' for item in r['nms'])
+            assert all(not set(counts).difference({'verified'}) for counts in r['counts'].values())
         pet_rows=e.mysql("SELECT DISTINCT s.id,n.id FROM spells_new s JOIN pets p ON p.type=s.teleport_zone "
                          "AND p.petpower<=0 JOIN npc_types n ON p.npcID=n.id "
                          "WHERE s.id IN (58,165,295,315,316,317,338,443,3377);")
@@ -121,10 +128,10 @@ def offline():
         e.mysql('UPDATE character_data SET level=36 WHERE id=890003;')
         restore()
         compare(35)
-        assert cp.active(e)['source_commit']==target.PREVIOUS
+        assert cp.active(e)['source_commit']==prior
         world_update.guard_start(e)
         world_update.check_database(e,cp.active(e))
-        assert e.mysql("SELECT COUNT(*) FROM pets;").splitlines()[1:]==['0']
+        assert (int(e.mysql('SELECT COUNT(*) FROM pets;').splitlines()[1])>0)==pet_baseline
         restore()
         compare(36)
         world_update.guard_start(e)
@@ -171,11 +178,44 @@ def exercise_bots(e):
     print('PASS: failed second save rolls back batch and retry creates exactly two bots', flush=True)
 
 
+def empty():
+    # Only in a second disposable offline container. The first fixture is read-only.
+    from tempfile import TemporaryDirectory
+    import gameplay_rules
+    assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+    assert cp.read(work,cp.ACTIVE)['source_commit']==target.COMMIT
+    with TemporaryDirectory() as temp:
+        e=Engine(Path(temp))
+        try:
+            shutil.copy2('/fresh/seed.zip',e.work/'incoming/release-peq.zip')
+            e.dispatch('import_database',{'selection':'incoming/release-peq.zip!release-peq.sql'})
+            e.write_config()
+            (e.work/'server/bin').mkdir(exist_ok=True)
+            shutil.copy2(work/'server/bin/world', e.work/'server/bin/world')
+            assert world_sql.needs_bot_setup(e)
+            roster=world_update._players(e,new_bot_schema=True)
+            saved=gameplay_rules._rows(e)
+            repairs,checks,evidence=world_update.migrate(e,work/'sources/current/Release-NMS-Server')
+            assert not world_sql.needs_bot_setup(e)
+            assert evidence['checked']==len(repairs)==21 and '9037' in checks
+            world_update._check_preserved(e,roster,saved,'initialization')
+            print('PASS: F156 created bot tables offline, reached 9054 and preserved saved rules',flush=True)
+        except Exception:
+            path=e.work/'logs/world-migration.log'
+            if path.is_file():
+                print(path.read_text(errors='replace')[-1800:],flush=True)
+            raise
+        finally:
+            e.shutdown()
+
+
 if __name__=='__main__':
     try:
         if sys.argv[1]=='prepare': prepare()
         elif sys.argv[1]=='previous': previous()
-        else: offline()
+        elif sys.argv[1]=='empty': empty()
+        elif sys.argv[1]=='offline': offline()
+        else: raise ValueError('Unknown rehearsal phase')
     except Exception:
         for name in ['operation.log','server-build.log','world-build.log','world-migration.log','world.log']:
             path=work/'logs'/name

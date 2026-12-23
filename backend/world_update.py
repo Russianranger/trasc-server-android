@@ -139,10 +139,11 @@ def restore(engine, args):
     return _transaction(engine, activate, 'restore')
 
 
-def _players(engine):
+def _players(engine, *, new_bot_schema=False):
     # A digest of stable keys, not gameplay counters, distinguishes even
     # equal-sized rosters. No player identifiers enter the public report.
-    return {table: su.identity(world_sql.rows(engine, f'SELECT {cols} FROM {table} ORDER BY 1;'))
+    return {table: su.identity([] if new_bot_schema and table == 'bot_data' else
+                               world_sql.rows(engine, f'SELECT {cols} FROM {table} ORDER BY 1;'))
             for table, cols in (('character_data', 'id,account_id,HEX(name)'),
                                 ('bot_data', 'bot_id,owner_id,HEX(name)'), ('account', 'id'))}
 
@@ -182,8 +183,8 @@ def _check_preserved(engine, roster, rules, stage):
 def launch_migrated(engine):
     """The guarded native CLI has already migrated this world and restored its rules.
 
-    Triptych world_boot.cpp otherwise performs a second pass and persists
-    Bots:Enabled=true when bot_data exists. Suppress only that boot pass.
+    Suppress only the second boot pass. Earlier Triptych versions would
+    also persist Bots:Enabled=true whenever bot_data existed.
     The world process loads the config before opening its TCP endpoint.
     """
     path = cp.confined(engine.work, 'server/eqemu_config.json')
@@ -273,13 +274,19 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
     progress(engine, 'install', 'Installing server, scripts, opcodes and NMS files')
     target.validate_settings(engine)
     engine.ensure_db(existing_only=True)
-    roster, rules = _players(engine), gameplay_rules._rows(engine)
+    # A pristine release has no bot_data to query until World creates it.
+    # Both post-migration checks still read the real roster unconditionally.
+    new_bot_schema = world_sql.needs_bot_setup(engine)
+    roster = _players(engine, new_bot_schema=new_bot_schema)
+    rules = gameplay_rules._rows(engine)
     target.install(engine, candidate, folder, actions, dll)
     if dll == 'install package':
         dll = 'compatible package'
     progress(engine, 'database', 'Applying database updates and verifying each repair')
     repairs, bot_checks, evidence = migrate(engine, engine.source_root()/'Release-NMS-Server')
     _check_preserved(engine, roster, rules, 'migration')
+    if new_bot_schema:
+        bot_checks['setup'] = 'created offline and verified'
     merchants = world_sql.ensure_merchant_cache(engine)
     progress(engine, 'client', 'Regenerating client data and checking the DLL')
     exported = engine.export_client({})

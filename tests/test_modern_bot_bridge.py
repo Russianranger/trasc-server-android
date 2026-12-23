@@ -29,6 +29,26 @@ class ModernBotBridgeTests(unittest.TestCase):
         ctx = {'profile': 'custom', 'deployment': {'bot_creation_bridge': bridge.metadata('custom')}}
         self.assertIs(bots._modern_bridge(ctx), bridge)
 
+    def test_strict_revisions_accept_only_their_own_offline_receipts(self):
+        import world_target
+        self.assertEqual(bridge.PET_REVISION,world_target.PET_RELEASE)
+        self.assertEqual(bridge.STRICT_REVISION,world_target.COMMIT)
+        old=bridge.metadata('custom',strict=True,pet_release=True)
+        new=bridge.metadata('custom',strict=True)
+        self.assertEqual(old['patch_identity'],'e7707aee25a3c6ea2e47520a1b926df1aa8b17b6297b82260d44938c20c0d766')
+        self.assertEqual(bridge.metadata('traditional')['patch_identity'],
+                         '3c254d2d6aaf8eeebfe7489811f8eb67635e232bc37433eaaf4d901ecfeeb188')
+        zone=self.root/'server/bin/zone'
+        zone.parent.mkdir(parents=True)
+        zone.write_bytes(b'zone fixture')
+        for valid,wrong in ((old,new),(new,old)):
+            ctx=dict(profile='custom',deployment=dict(bot_creation_bridge=valid,zone_sha256=bridge.digest(zone)))
+            engine=SimpleNamespace(work=self.root)
+            self.assertEqual(bridge._deployed(engine,ctx),(zone,valid))
+            ctx['deployment']['bot_creation_bridge']=dict(valid,patch_identity=wrong['patch_identity'])
+            with self.assertRaisesRegex(ValueError,'Rebuild'):
+                bridge._deployed(engine,ctx)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
