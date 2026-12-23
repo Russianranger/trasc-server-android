@@ -755,7 +755,7 @@ public final class RuntimeManager {
         if(!Files.exists(target,java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
         if(!Files.isRegularFile(target,java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IOException("Configuration must be a regular file: "+relative);return true;
     }
-    private void validateStagedWorld(File world,String family)throws Exception {
+    void validateStagedWorld(File world,String family,String profile)throws Exception {
         File settingsFile=new File(world,"work/settings.json");
         if(stagedConfiguration(world,"rootfs/etc/trasc-runtime.json")) {
             JSONObject marker=runtimeMarker(new File(world,"rootfs"));
@@ -766,8 +766,23 @@ public final class RuntimeManager {
             JSONObject settings=new JSONObject(new String(Files.readAllBytes(settingsFile.toPath()),StandardCharsets.UTF_8));
             if(!family.equals(settings.optString("profile","custom"))||!settings.getString("database").matches("[A-Za-z0-9_]+"))throw new IOException("World settings do not match "+family);
             for(String key:new String[]{"db_password","root_password"})if(!settings.getString(key).matches("[0-9a-f]{40}"))throw new IOException("Invalid database credentials in "+family);
+            String previous=settings.optString("bot_database_epoch","");
+            settings.remove("world_restore_binding");
             settings.put("bot_database_epoch",java.util.UUID.randomUUID().toString().replace("-",""));
             settings.put("setup_restore_epoch",java.util.UUID.randomUUID().toString()).put("setup_restored_at",System.currentTimeMillis()/1000.0);
+            // Only the staged, verified full profile can request a local recheck.
+            // Never carry a previous request through an imported settings file.
+            String active="work/backups/world-update/active.json";
+            if("custom".equals(profile)&&"custom".equals(family)&&previous.matches("[a-f0-9]{32}")
+                    &&settings.optBoolean("database_imported")&&stagedConfiguration(world,active)
+                    &&!stagedConfiguration(world,"work/backups/world-update/pending.json")
+                    &&Files.isDirectory(world.toPath().resolve("work/database"),java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    &&Files.isDirectory(world.toPath().resolve("work/database/mysql"),java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                settings.put("world_restore_binding",new JSONObject().put("previous",previous)
+                    .put("current",settings.getString("bot_database_epoch"))
+                    .put("restore",settings.getString("setup_restore_epoch"))
+                    .put("sha256",sha256(new File(world,active))));
+            }
             int settingsMode=SessionArchive.mode(settingsFile.toPath());File temp=new File(settingsFile.getParentFile(),"settings.session-new");
             try{try(FileOutputStream out=new FileOutputStream(temp)){out.write(settings.toString(2).getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
                 SessionArchive.chmod(temp.toPath(),settingsMode);Files.move(temp.toPath(),settingsFile.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);AllProfileSwap.syncDirectory(settingsFile.getParentFile());
@@ -783,7 +798,7 @@ public final class RuntimeManager {
             if(alive()){awaitJob("prepare_session_backup");stop();}
             SessionArchive.removeTree(staging);Files.createDirectories(staging.toPath());
             Properties manifest=SessionArchive.restore(archive,staging,sessionProgress("verify"));
-            for(String id:SessionArchive.archiveProfiles(manifest))validateStagedWorld(new File(staging,"worlds/"+id),approved.family(id));
+            for(String id:SessionArchive.archiveProfiles(manifest))validateStagedWorld(new File(staging,"worlds/"+id),approved.family(id),id);
             File preferences=new File(staging,"global/preferences.properties");Properties prefs=checkedPreferences(preferences);preserveOmittedControls(prefs,manifest);prefs.setProperty("activation",java.util.UUID.randomUUID().toString());
             try(FileOutputStream out=new FileOutputStream(preferences)){prefs.store(out,"Restored device settings");out.getFD().sync();}
             checkedPreferences(preferences);
@@ -846,7 +861,7 @@ public final class RuntimeManager {
             TarExtractor.remove(staging);staging.mkdirs();
             status="Checking Single Profile Backup…";
             Properties manifest=SessionArchive.restore(archive,world,sessionProgress("verify"));
-            validateStagedWorld(world,approved.family(approved.selected));
+            validateStagedWorld(world,approved.family(approved.selected),approved.selected);
             approved.validate(manifest,profiles);
             sessionProgress("verify").check();sessionCancellable=false;sessionPhase="activate";
             String recoveryCopy=null;

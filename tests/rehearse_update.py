@@ -79,9 +79,18 @@ def offline():
         assert prior in (target.PREVIOUS,target.PET_RELEASE)
         pet_baseline = prior==target.PET_RELEASE
         assert len(cp.active(e)['checks'])==(20 if pet_baseline else 8)
+        # Android tests exercise the actual archive reader. Reproduce its
+        # staged settings rotation here against the compiled world and DB.
+        epoch=secrets.token_hex(16)
+        restore=secrets.token_hex(16)
+        e.config.update(world_restore_binding=dict(previous=e.config['bot_database_epoch'],
+            current=epoch,restore=restore,sha256=fresh.sha(work/cp.ACTIVE)),
+            bot_database_epoch=epoch,setup_restore_epoch=restore)
+        e.save()
         assert e.start({})['endpoint'].startswith('127.0.0.1:')
+        assert cp.active(e)['database_epoch']==epoch and 'world_restore_binding' not in e.config
         assert e.stop({})['clean_shutdown'] and bot_rule(e)==['false']
-        print('PASS: previous revision works offline with new launcher', flush=True)
+        print('PASS: restored previous revision works offline with new launcher', flush=True)
         def staged(repo, ref, dest):
             assert repo==target.matched_release.TRIPTYCH_REPOSITORY and ref==target.COMMIT
             Path('/fresh/next.zip').rename(dest)

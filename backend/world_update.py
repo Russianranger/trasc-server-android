@@ -1,6 +1,7 @@
 """One worker job owns preflight, activation, verification and recovery."""
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import tempfile
@@ -47,9 +48,58 @@ def progress(engine, phase, message):
     engine.check_cancel()
 
 
+def revalidate_restore(engine):
+    """Bind an intact, restored Custom deployment to its fresh database epoch.
+
+    Android rotates the epoch even for verified full archives to invalidate
+    outstanding bot actions. Raw imports and player restores have no matching
+    request. Recheck the saved revision offline before publishing any change.
+    """
+    cfg = engine.config
+    request = cfg.get('world_restore_binding')
+    if not isinstance(request, dict) or not target.supported(engine):
+        return
+    record = cp.active(engine)
+    epoch = cfg.get('bot_database_epoch')
+    if not record or record.get('database_epoch') == epoch:
+        return
+    active_path = cp.confined(engine.work, cp.ACTIVE)
+    def matches():
+        return (not cp.confined(engine.work, cp.PENDING).exists()
+                and su._digest(active_path, engine.check_cancel) == request.get('sha256')
+                and cp.active(engine) == record)
+    if (not re.fullmatch('[a-f0-9]{32}', str(epoch))
+            or not re.fullmatch('[a-f0-9]{32}', str(request.get('previous')))
+            or request.get('previous') != record.get('database_epoch')
+            or request.get('current') != epoch or not request.get('restore')
+            or request['restore'] != cfg.get('setup_restore_epoch')
+            or not cfg.get('database_imported')
+            or not cp.confined(engine.work, 'database/mysql').is_dir() or not matches()):
+        raise ValueError('Restored world does not match the archived deployment. Run Update World.')
+    engine.log('Verifying restored world files and local database before Play')
+    restored = dict(record, database_epoch=epoch)
+    cp.validate_binding(engine, restored)
+    target.validate_settings(engine)
+    cp.verify_files(engine, restored)
+    if not inventory_bridge.deployed(engine):
+        raise ValueError('Restored server has lost its inventory Move adapter')
+    modern_bot_bridge._deployed(engine, dict(profile='custom', deployment=cp.read(engine.work, 'server/bin/build-info.json')))
+    engine.ensure_db(existing_only=True)
+    check_database(engine, restored)
+    engine.check_cancel()
+    if not matches() or cfg.get('bot_database_epoch') != epoch:
+        raise ValueError('Deployment changed while checking the restored world')
+    cp.write(engine.work, cp.ACTIVE, restored)
+    # If interrupted here, the new epoch already matches and cannot be reused
+    # to endorse a different database or a different record.
+    cfg.pop('world_restore_binding', None)
+    engine.save()
+
+
 def guard_start(engine):
     if cp.confined(engine.work, cp.PENDING).exists():
         raise ValueError('Restart the runtime to finish recovery before playing')
+    revalidate_restore(engine)
     active = cp.active(engine)
     if active:
         cp.validate_binding(engine, active)

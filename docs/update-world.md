@@ -58,7 +58,7 @@ Run **Scan storage** again to check the result. The next log export includes the
 
 ## Evidence and troubleshooting
 
-The selected world's private `backups/world-update` holds `active.json`, `last-verified.json`, `report.json`, `previous.json`, any outstanding `pending.json`, and the checkpoint directories. The activation record is shared by Setup, Updates and Play. A restored profile gets a new database identity and needs fresh validation. The deployed server retains pinned, read-only SQL probes so that gameplay checks do not require a compiler checkout or a network connection.
+The selected world's private `backups/world-update` holds `active.json`, `last-verified.json`, `report.json`, `previous.json`, any outstanding `pending.json`, and the checkpoint directories. The activation record is shared by Setup, Updates and Play. A complete Custom profile restore creates a new database identity to invalidate pending bot actions. The first local Verify or Play checks the restored deployment, managed files, Move and bot helpers, and the saved revision’s SQL against the local database before accepting that identity. It never imports a replacement database. Database-only restores and player imports still require a fresh Update world. The deployed server retains pinned, read-only SQL probes so that gameplay checks do not require a compiler checkout or a network connection.
 
 The Android log export includes the compact current and last verified reports when present. Check `world-migration.log`, `world-build.log`, `world.log` and the normal service logs for failures. The diagnostic export excludes checkpoint data and the large active inventory. A prior successful report is labeled separately when a later attempt stops.
 

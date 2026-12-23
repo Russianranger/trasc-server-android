@@ -582,6 +582,9 @@ def scan(engine, args=None, automatic=False):
         raise ValueError('Invalid setup checks')
     if not isinstance(args.get('allow_database_start', False), bool):
         raise ValueError('Invalid database check option')
+    if not automatic and args.get('allow_database_start') and engine.config.get('world_restore_binding'):
+        import world_update
+        world_update.revalidate_restore(engine)
     with LOCK:
         record = load(engine)
         _split_legacy_check(record)

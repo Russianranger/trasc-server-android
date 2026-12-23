@@ -165,6 +165,86 @@ class World(unittest.TestCase):
         self.assertFalse((self.w/cp.PENDING).exists())
         cp.verify(self.w, cp.read(self.w,cp.PREVIOUS))
 
+    def _full_restore(self):
+        marker = 'server/bin/build-info.json'
+        cp.write(self.w, marker, {'source': {'commit': target.PREVIOUS}})
+        installed = {name: su._digest(self.w/name) for name in
+                     (marker, 'server/bin/world', 'client/current/my.xml')}
+        record = dict(format=1, profile='custom', database=self.e.config['database'],
+                      source_commit=target.PREVIOUS, database_epoch='a'*32,
+                      installed=installed, checks={'test.sql': {'sha256':'1'*64}})
+        cp.write(self.w, cp.ACTIVE, record)
+        self.e.config.update(bot_database_epoch='b'*32, setup_restore_epoch='new-profile',
+            world_restore_binding=dict(previous='a'*32, current='b'*32, restore='new-profile',
+                                       sha256=su._digest(self.w/cp.ACTIVE)))
+        self.e.save()
+        self.e.github_download=mock.Mock(side_effect=AssertionError('Restore must stay offline'))
+        self.stub(update.inventory_bridge, 'deployed', return_value=True)
+        self.stub(update.modern_bot_bridge, '_deployed')
+        return record
+
+    def test_profile_restore_offline_play_after_read_only_checks(self):
+        old = self._full_restore()
+        with self.assertRaisesRegex(ValueError,'changed'):
+            cp.validate_binding(self.e,old)
+        with mock.patch.object(update,'check_database') as proof:
+            update.guard_start(self.e)
+            update.guard_start(self.e)
+            proof.assert_called_once_with(self.e,dict(old,database_epoch='b'*32))
+        self.e.ensure_db.assert_called_once_with(existing_only=True)
+        self.assertEqual(cp.active(self.e),dict(old,database_epoch='b'*32))
+        self.assertNotIn('world_restore_binding',cp.read(self.w,'settings.json'))
+        self.e.config['bot_database_epoch']='c'*32
+        with self.assertRaisesRegex(ValueError,'changed'):
+            update.guard_start(self.e)
+
+    def test_profile_restore_no_passive_activation_and_failed_sql_retries(self):
+        old = self._full_restore()
+        options = dict(checks=['client_files'],allow_database_start=True)
+        with mock.patch.object(update,'check_database',side_effect=ValueError('wrong SQL')):
+            update.setup_workflow.scan(self.e,dict(options,allow_database_start=False))
+            self.e.ensure_db.assert_not_called()
+            with self.assertRaisesRegex(ValueError,'wrong SQL'):
+                update.setup_workflow.scan(self.e,options)
+        self.assertEqual(cp.active(self.e),old)
+        with mock.patch.object(update,'check_database') as proof:
+            update.setup_workflow.scan(self.e,options)
+            proof.assert_called_once()
+        self.assertEqual(cp.active(self.e),dict(old,database_epoch='b'*32))
+
+    def test_profile_restore_rejects_incomplete_and_changed_evidence(self):
+        old = self._full_restore()
+        request = self.e.config['world_restore_binding']
+        for key in ('restore','previous','current','sha256'):
+            with self.subTest(field=key), mock.patch.dict(request, {key:'e'*32}):
+                with self.assertRaisesRegex(ValueError, 'archived deployment'):
+                    update.guard_start(self.e)
+        with mock.patch.dict(self.e.config, bot_database_epoch='d'*32):
+            with self.assertRaisesRegex(ValueError,'archived deployment'):
+                update.guard_start(self.e)
+        with mock.patch.object(update.inventory_bridge,'deployed',return_value=False):
+            with self.assertRaisesRegex(ValueError, 'inventory Move'):
+                update.guard_start(self.e)
+        self.lock.write_text('edited')
+        with self.assertRaisesRegex(ValueError, 'client/current/my.xml'):
+            update.guard_start(self.e)
+        self.lock.write_text('custom')
+        (self.w/'database/mysql').rmdir()
+        with self.assertRaisesRegex(ValueError, 'archived deployment'):
+            update.guard_start(self.e)
+        self.e.ensure_db.assert_not_called()
+        self.assertEqual(cp.active(self.e),old)
+
+    def test_profile_restore_never_blesses_replaced_record(self):
+        old = self._full_restore()
+        new = dict(old,created=1)
+        def swap(engine,record):
+            cp.write(self.w,cp.ACTIVE,new)
+        with mock.patch.object(update,'check_database',side_effect=swap):
+            with self.assertRaisesRegex(ValueError,'changed while checking'):
+                update.guard_start(self.e)
+        self.assertEqual(cp.active(self.e),new)
+
     def test_prior_world_play_uses_its_own_sql_and_binary_evidence(self):
         self._play_prior(target.PREVIOUS, sql.PREVIOUS_REPAIRS)
 

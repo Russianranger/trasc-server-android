@@ -71,6 +71,45 @@ final class WorldUpgradeTest {
         } finally {runtime.switchProfile("custom","world1");}
     }
 
+    private static void checkFullRestore(RuntimeManager runtime,Context context,String version) throws Exception {
+        Path tmp=Files.createTempDirectory(context.getCacheDir().toPath(),"profile-restore");
+        try {
+            Path root=tmp.resolve("seed/rootfs"),work=tmp.resolve("seed/work"),stage=tmp.resolve("restored");
+            Files.createDirectories(root.resolve("etc"));
+            Files.write(root.resolve("etc/trasc-runtime.json"),new JSONObject().put("format",1)
+                .put("architecture","arm64").put("profile","custom").toString().getBytes(StandardCharsets.UTF_8));
+            String previous="abcdefabcdefabcdefabcdefabcdefab";
+            String key=previous+"12345678";
+            JSONObject settings=new JSONObject().put("profile","custom").put("database","peq")
+                .put("database_imported",true).put("db_password",key).put("root_password",key)
+                .put("bot_database_epoch",previous).put("world_restore_binding","stale");
+            Files.createDirectories(work.resolve("database/mysql"));
+            Files.write(work.resolve("database/mysql/db.frm"),new byte[]{1,2,3});
+            Files.write(work.resolve("settings.json"),settings.toString().getBytes(StandardCharsets.UTF_8));
+            Path active=Files.createDirectories(work.resolve("backups/world-update")).resolve("active.json");
+            Files.write(active,new JSONObject().put("database_epoch",previous).toString().getBytes(StandardCharsets.UTF_8));
+            java.io.File archive=tmp.resolve("single.zip").toFile();
+            SessionArchive.create(root.toFile(),work.toFile(),archive,version,s->{});
+            Files.createDirectories(stage);
+            SessionArchive.restore(archive,stage.toFile(),s->{});
+            runtime.validateStagedWorld(stage.toFile(),"custom","custom");
+            Path config=stage.resolve("work/settings.json");
+            JSONObject after=new JSONObject(new String(Files.readAllBytes(config),StandardCharsets.UTF_8));
+            JSONObject binding=after.getJSONObject("world_restore_binding");
+            require(binding.getString("sha256").equals(RuntimeManager.sha256(active.toFile()))
+                &&previous.equals(binding.getString("previous"))&&!previous.equals(binding.getString("current"))
+                &&binding.getString("current").equals(after.getString("bot_database_epoch"))
+                &&binding.getString("restore").equals(after.getString("setup_restore_epoch")),"Full profile restore binding");
+            runtime.validateStagedWorld(stage.toFile(),"custom","world1");
+            require(!new JSONObject(new String(Files.readAllBytes(config),StandardCharsets.UTF_8))
+                .has("world_restore_binding"),"Named profile retained a stale binding");
+            Files.write(stage.resolve("work/backups/world-update/pending.json"),new byte[]{1});
+            runtime.validateStagedWorld(stage.toFile(),"custom","custom");
+            require(!new JSONObject(new String(Files.readAllBytes(config),StandardCharsets.UTF_8))
+                .has("world_restore_binding"),"Pending recovery accepted");
+        } finally { SessionArchive.removeTree(tmp.toFile()); }
+    }
+
     static String run(Instrumentation runner,String phase) throws Exception {
         Context context = runner.getTargetContext();
         String version = context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;
@@ -98,7 +137,10 @@ final class WorldUpgradeTest {
             require("world1".equals(id), "Unexpected named slot");
             runtime.switchProfile("custom", id);
         }
-        if(!seed)checkStorage(runtime);
+        if(!seed) {
+            checkStorage(runtime);
+            checkFullRestore(runtime,context,version);
+        }
         JSONObject state = runtime.nativeState();
         require("world1".equals(state.getString("profile")) && NAME.equals(state.getString("profile_label"))
                 && "custom".equals(state.getString("profile_family")), "Active world or template changed");
