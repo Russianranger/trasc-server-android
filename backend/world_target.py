@@ -18,12 +18,13 @@ import source_updates as su
 import world_checkpoint as cp
 import world_sql
 
-COMMIT = '715176a913f87d38ac147c3f54c14957663de000'
+COMMIT = 'b527d055896428979641ab3d8a36b3d167af0278'
+PET_RELEASE = '715176a913f87d38ac147c3f54c14957663de000'
 PREVIOUS = 'ae16ef07c06e1586ada1188114f30c2a1a9b6773'
-PLAYABLE = (PREVIOUS, COMMIT)
+PLAYABLE = (PREVIOUS, PET_RELEASE, COMMIT)
 BASE = '8dd1cd0cf4ac092cc746348fa0d51a34808b43e7'
 # SHA-256 over path -> SHA-256 after all reviewed Android adaptations.
-TREE = 'e5d8c597a5a0f414d575d5c765dea54d25e0290adaeab4cc68972cbefe4b716d'
+TREE = '1299bca3c28790b316c92414485b9f2eaaf6dda515cf2f245a1ac148d87bbcc6'
 MATCHED_DLL = '537c46d2311043d2afff3f2f21f8dfb03eee2bf9d64d0f7435ebbc7d891d7869'
 BUNDLE = 'builds/world-' + COMMIT[:12]
 GIB = 1024**3
@@ -89,7 +90,7 @@ def stage_source(engine):
     rev = previous.get('source', {}).get('commit') or previous.get('source_commit')
     if not rev and matched.get('installed', {}).get('server/bin/build-info.json') == su._digest(work/'server/bin/build-info.json'):
         rev = matched.get('source_commit')
-    if rev not in (BASE, PREVIOUS, COMMIT):
+    if rev not in (BASE, *PLAYABLE):
         raise ValueError('Unknown or newer deployment. Automatic downgrade refused.')
     for name, digest in previous.get('binaries', {}).items():
         if Path(name).name != name:
@@ -102,10 +103,10 @@ def stage_source(engine):
     if current.exists():
         if (current/'.git').exists():
             raise ValueError('A local Git checkout requires manual source review')
-        if src.get('commit') not in (BASE, PREVIOUS, COMMIT):
+        if src.get('commit') not in (BASE, *PLAYABLE):
             raise ValueError('Imported source has an unrecognized revision. Preserve it in Troubleshooting.')
         entries = su.inventory(current, engine.check_cancel)
-        if src['commit'] in (BASE, PREVIOUS):
+        if src['commit'] in (BASE, PREVIOUS, PET_RELEASE):
             managed = cp.read(work, 'sources/managed-source.json', {})
             if managed.get('entries') != entries or managed.get('source') != src:
                 raise ValueError('Older source contains local changes or has no confirmed baseline')

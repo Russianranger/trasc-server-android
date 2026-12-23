@@ -21,6 +21,11 @@ class BotTransactions(unittest.TestCase):
         fixtures = root.parent/'tools/fork_fixtures'
         extract = runpy.run_path(str(fixtures/'run_fixtures.py'))['extract']
         output = bridge.output_files(root, 'custom')
+        # F158's deletion must retain its own strict transaction byte for byte.
+        method = b'bool Bot::DeleteBot()'
+        self.assertIn(method, output['zone/bot.cpp'])
+        self.assertEqual(output['zone/bot.cpp'].split(method,1)[1],
+                         (root/'zone/bot.cpp').read_bytes().split(method,1)[1])
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
             for path, data in output.items():

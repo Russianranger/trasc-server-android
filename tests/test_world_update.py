@@ -166,10 +166,15 @@ class World(unittest.TestCase):
         cp.verify(self.w, cp.read(self.w,cp.PREVIOUS))
 
     def test_prior_world_play_uses_its_own_sql_and_binary_evidence(self):
-        prior = target.PREVIOUS
+        self._play_prior(target.PREVIOUS, sql.PREVIOUS_REPAIRS)
+
+    def test_pet_release_keeps_offline_play_and_twenty_checks(self):
+        self._play_prior(target.PET_RELEASE, sql.PET_REPAIRS)
+
+    def _play_prior(self, prior, manifest):
         marker = 'server/bin/build-info.json'
         cp.write(self.w, marker, {'source': {'commit':prior}})
-        checks = {name: {'sha256':data[0]} for name,data in sql.PREVIOUS_REPAIRS.items()}
+        checks = {name: {'sha256':data[0]} for name,data in manifest.items()}
         record = dict(format=1, profile='custom', database=self.e.config['database'],
                       source_commit=prior, database_epoch=self.e.config.get('bot_database_epoch'),
                       installed={marker:target.su._digest(self.w/marker)}, checks=checks)
@@ -180,7 +185,7 @@ class World(unittest.TestCase):
         update.guard_start(self.e)
         with mock.patch.object(sql,'probe',return_value=checks) as probe:
             update.check_database(self.e,record)
-            probe.assert_called_once_with(self.e,self.w/'server/.trasc-repairs',previous=True)
+            probe.assert_called_once_with(self.e,self.w/'server/.trasc-repairs',revision=prior)
         with mock.patch.object(sql,'probe',return_value={**checks,'wrong.sql':{}}):
             with self.assertRaisesRegex(ValueError,'Live repair results'):
                 update.check_database(self.e,record)
@@ -276,7 +281,7 @@ class World(unittest.TestCase):
         self.stub(sql, 'ensure_merchant_cache', return_value='existing table retained')
         repairs = {'fix.sql':dict(verified=True, exceptions=0, sha256='a')}
         self.stub(sql, 'probe', return_value=repairs)
-        self.migration = self.stub(update, 'migrate', return_value=(repairs, {}))
+        self.migration = self.stub(update, 'migrate', return_value=(repairs, {}, {'schema':{}}))
         self.startup = self.stub(update, 'smoke')
 
     def test_one_job_repeated_without_second_download_or_build(self):
@@ -477,3 +482,29 @@ class Evidence(unittest.TestCase):
                           ('in place corrupt',0),('in place\nFork data fix [a.sql] in place',0)]:
             with self.assertRaises(ValueError):
                 check(message,n)
+
+
+class NativeRepairEvidence(unittest.TestCase):
+    def test_summary_is_bound_to_exact_files_and_schema(self):
+        rows = {name: dict(exceptions=int(i==0)) for i,name in enumerate(sql.REPAIRS)}
+        lines = ['Fork data fix ['+name+'] in place' for name in rows]
+        lines[0] = 'Fork data fix ['+next(iter(rows))+'] skipped missing or customized content, [1] unresolved rows'
+        lines.extend(['Fork schema fix [merchantlist_temp] in place',
+                      'Fork schema fix [npc_types] applied',
+                      'Fork schema fix [spell_buckets] left alone, the table has rows in its old layout. See F154 in FORK_FIXES.md',
+                      'Checked [21] fork data fixes. Files with exceptions [1]'])
+        log = '\n'.join(lines)
+        result = sql.migration_summary(rows,log)
+        self.assertEqual((result['checked'], result['exceptions']), (21,1))
+        self.assertEqual(result['schema']['spell_buckets'], 'local layout retained')
+        for invalid in (log.replace('[21]', '[20]'),log.replace('exceptions [1]', 'exceptions [0]'),
+                        log+'\n'+lines[-1],log.replace('npc_types','missing'),log+'\n'+lines[0],
+                        log.replace(lines[0],''),log.replace(lines[-1],'')):
+            with self.assertRaises(ValueError):
+                sql.migration_summary(rows,invalid)
+
+    def test_revision_specific_sql(self):
+        self.assertEqual([len(sql._manifest(rev)[0]) for rev in target.PLAYABLE],[8,20,21])
+        self.assertEqual(len({sql._manifest(rev)[1] for rev in target.PLAYABLE}),3)
+        with self.assertRaises(ValueError):
+            sql._manifest('f'*40)

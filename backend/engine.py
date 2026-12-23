@@ -77,7 +77,7 @@ from log_retention import rotate
 import world_checkpoint
 import world_update
 
-VERSION = '0.13.3-beta'
+VERSION = '0.13.4-beta'
 DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')

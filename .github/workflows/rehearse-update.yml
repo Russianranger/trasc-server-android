@@ -1,7 +1,7 @@
 name: Rehearse one-tap update and reversible restore
 on:
   push:
-    branches: [fix/thor-world-0131, fix/thor-world-0132]
+    branches: [fix/thor-world-0131, fix/thor-world-0132, fix/thor-triptych-0134]
 permissions:
   contents: read
 jobs:

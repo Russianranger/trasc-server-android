@@ -86,6 +86,9 @@ def offline():
         r=e.dispatch('world_update', {'native_dinput8':True})
         print('Updated',r['status'],r['build'],r['startup'],len(r['nms']),len(r['sql']),r['bots'],flush=True)
         assert r['status'] in ('verified','review') and len(r['nms'])==44 and set(r['sql'])==set(world_sql.REPAIRS) and r['exported']==8
+        assert r['migration']['checked']==len(world_sql.REPAIRS)==21
+        assert set(r['migration']['schema'])=={'npc_types','spell_buckets','merchantlist_temp'}
+        print('Native migration evidence:', r['migration'],flush=True)
         assert r['startup']=='zone registered' and r['build']=='built'
         assert r['merchant_cache']=='existing table retained'
         assert bot_rule(e)==['false']
@@ -94,7 +97,13 @@ def offline():
         assert 'merchantlist_temp' not in log and 'ApplyForkDataFixes' not in log
         for name in ('2026_12_21_pet_definitions.sql','2026_12_22_swarm_pet_definitions.sql'):
             assert r['sql'][name]['applied'] and r['sql'][name]['verified'], r['sql'][name]
-        print('PASS: both pet repairs applied to the versioned database',flush=True)
+        pet_rows=e.mysql("SELECT DISTINCT s.id,n.id FROM spells_new s JOIN pets p ON p.type=s.teleport_zone "
+                         "AND p.petpower<=0 JOIN npc_types n ON p.npcID=n.id "
+                         "WHERE s.id IN (58,165,295,315,316,317,338,443,3377);")
+        expected={(58,567),(165,547),(295,502),(315,599),(316,582),(317,552),(338,614),(443,625),(3377,550)}
+        assert expected.issubset({tuple(map(int,row.split())) for row in pet_rows.splitlines()[1:]}),pet_rows
+        assert r['sql']['2026_12_22_unused_task_copies.sql']['verified']
+        print('PASS: both pet repairs and all nine pet NPCs verified, unused tasks checked',flush=True)
         repeat=e.dispatch('world_update', {'native_dinput8': True})
         assert repeat['status'] in ('current','review') and ('rebuild' in repeat['message'] or 'Up to date' in repeat['message'])
         def compare(level):
@@ -121,6 +130,8 @@ def offline():
         world_update.guard_start(e)
         assert cp.active(e)['source_commit']==target.COMMIT
         exercise_bots(e)
+        from verify_modern_bot_bridge import verify_updated_world
+        verify_updated_world(e,Path('/fresh/evidence'))
         print('PASS: versioned update, no-op, recovery and newer character progress',flush=True)
     finally:
         e.shutdown()

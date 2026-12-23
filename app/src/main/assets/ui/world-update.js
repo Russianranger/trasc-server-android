@@ -38,6 +38,10 @@
   for(const [k,table] of Object.entries(report.counts||{}))
    line(body,k.replaceAll('_',' ')+' · '+Object.entries(table).map(([s,n])=>n+' '+s).join(' · '));
   if(report.removed)line(body,report.removed+' obsolete scripts retired');
+  if(report.migration){
+   line(body,'Server checked '+report.migration.checked+' repairs · '+report.migration.exceptions+' with exceptions');
+   group('Database schema',Object.entries(report.migration.schema||{}).map(([name,result])=>name+' · '+result));
+  }
   const petChecks=Object.entries(report.sql||{}).filter(([f])=>f.endsWith('_pet_definitions.sql'));
   for(const [f,v] of petChecks)line(body,(f.includes('_swarm_')?'Temporary pets and AA ranks':'Summoned pets and warders')+' · '+(v.result||'unverified'));
   group('Database repairs',Object.entries(report.sql||{}).map(([f,v])=>f+' · '+(v.included?'included · ':'')+(v.result||'unverified')+(v.changed_rows>0?' · '+v.changed_rows+' rows changed':'')+(v.exceptions?' · '+v.exceptions+' exceptions':'')));
@@ -77,7 +81,7 @@
     lastClientNative?.alive?'Exit the game to update this world.':
     s?.running?'Updating will save zones and stop the server. Exit any connected games first.':
     !n.alive?'Open the runtime automatically, back up this world and update the server, database and client.':
-    upgrade&&['current','verified','review'].includes(r.status)?'Pet and AA repairs available. Play offline now or update when connected. Allow about 1 GB for the download and time for a server build.':
+    upgrade&&['current','verified','review'].includes(r.status)?'Triptych update available for pets, bots, quests and zone saves. Play offline now or update when connected. Allow about 1 GB for the download and time for a server build.':
     r.message||'Back up and update the server, database, scripts and client together.');
   $('world-backup').textContent=data?.previous?'Recovery point · '+new Date(data.created*1000).toLocaleString():'A verified backup is required before any files are replaced.';
   details(r);

@@ -41,8 +41,8 @@ PREVIOUS_REPAIRS = {
 
 
 PREVIOUS_VERIFIER = 'ba52ac6605e9d00072cc7c646f8ce0d29f035b09af36baae52ed113730149f64'
-VERIFIER = '8e980e252b0089010670e392b6826687b2c007ff8b1dab2c5ec448afc1944fb8'
-REPAIRS = {
+PET_VERIFIER = '8e980e252b0089010670e392b6826687b2c007ff8b1dab2c5ec448afc1944fb8'
+PET_REPAIRS = {
     '2026_12_16_item_script_ids.sql': (
         'c284246a0c9ca66426324f9bb9d61d491de0a39d5f9a5499da53fc372033a80d',
         PREVIOUS_REPAIRS['2026_12_16_item_script_ids.sql'][1]),
@@ -104,6 +104,25 @@ REPAIRS = {
         'd4c87f88967523c60353a9567ca9d29c5eef8f9b8c77fcccadcac637c7f91eda',
         'npc_types WHERE id IN (480250,481260,482460,483150,485260,485261)'),
 }
+
+VERIFIER = '2a8478f5268e1bdeb4ebdd2c03358b88af0902bea470fec390919531ab910720'
+REPAIRS = {
+    **PET_REPAIRS,
+    '2026_12_22_unused_task_copies.sql': (
+        '17f7ab41b544c7c935eacf31401e298742365bf195ee54aaf95db34c7779a57a',
+        'tasks WHERE id IN (920175,920181,920221)'),
+}
+
+
+def _manifest(revision):
+    import world_target
+    if revision is None or revision == world_target.COMMIT:
+        return REPAIRS, VERIFIER
+    if revision == world_target.PET_RELEASE:
+        return PET_REPAIRS, PET_VERIFIER
+    if revision == world_target.PREVIOUS:
+        return PREVIOUS_REPAIRS, PREVIOUS_VERIFIER
+    raise ValueError('Unknown SQL deployment revision')
 
 
 def digest(data):
@@ -209,11 +228,11 @@ def protect_groups(engine):
                 raise ValueError('Preserve legacy bot groups before migrating ' + name)
 
 
-def checks(server, *, previous=False):
-    manifest = PREVIOUS_REPAIRS if previous else REPAIRS
+def checks(server, *, revision=None):
+    manifest, verifier = _manifest(revision)
     # The complete target digest binds fork_verify.sql to the embedded C++ include.
     root = server / 'utils/sql'
-    if digest((root/'fork_verify.sql').read_bytes()) != (PREVIOUS_VERIFIER if previous else VERIFIER):
+    if digest((root/'fork_verify.sql').read_bytes()) != verifier:
         raise ValueError('The reviewed read-only SQL checks have changed')
     fields = re.split(r'^-- (2026_[a-z0-9_]+\.sql)\s*$', (root/'fork_verify.sql').read_text(), flags=re.M)
     items = list(zip(fields[1::2], fields[2::2]))
@@ -228,9 +247,9 @@ def checks(server, *, previous=False):
     return result
 
 
-def probe(engine, server, *, previous=False):
-    manifest = PREVIOUS_REPAIRS if previous else REPAIRS
-    entries = checks(server, previous=previous)
+def probe(engine, server, *, revision=None):
+    manifest, _ = _manifest(revision)
+    entries = checks(server, revision=revision)
     query = 'SELECT ' + ','.join('EXISTS(SELECT 1 FROM ' + manifest[k][1] + ')' for k, _, _ in entries)
     presence = rows(engine, query + ';')
     if len(presence) != 1 or len(presence[0].split('\t')) != len(entries):
@@ -265,7 +284,7 @@ def verify_record(engine, record):
     if revision not in world_target.PLAYABLE:
         raise ValueError('Unknown SQL deployment revision')
     actual = probe(engine, confined(engine.work, 'server/.trasc-repairs'),
-                   previous=revision == world_target.PREVIOUS)
+                   revision=revision)
     if (actual.keys() != record['checks'].keys() or
             any(any(record['checks'][name].get(k) != value for k, value in row.items())
                 for name, row in actual.items())):
@@ -274,7 +293,7 @@ def verify_record(engine, record):
 
 
 def verify(engine, server, before, output):
-    if re.search(r'MySQL Erro|\|\s*Error\s*\||Fork data fix .*failed|Required database update failed',
+    if re.search(r'MySQL Erro|\|\s*Error\s*\||Fork (?:data fix|schema fix|schema check|check) .*failed|Required database update failed',
                  output, re.I):
         raise ValueError('Migration reported a SQL error. See world-migration.log')
     result = probe(engine, server)
@@ -300,3 +319,21 @@ def verify(engine, server, before, output):
                           'local exception' if not item['verified'] else
                           'applied and verified' if item['applied'] else 'already verified')
     return result
+
+
+def migration_summary(results, output):
+    """Cross-check the pinned native run against the independent per-file probes."""
+    counts = re.findall(r'Checked \[(\d+)\] fork data fixes\. Files with exceptions \[(\d+)\]\s*$', output, re.M)
+    exceptions = sum(row['exceptions'] > 0 for row in results.values())
+    files = re.findall(r'Fork data fix \[([^\]\n]+)\]', output)
+    if (sorted(files) != sorted(REPAIRS) or set(results) != set(REPAIRS)
+            or counts != [(str(len(REPAIRS)), str(exceptions))]):
+        raise ValueError('Native repair totals do not match the verified SQL files. See world-migration.log')
+    schema = {}
+    for table in ('merchantlist_temp', 'spell_buckets', 'npc_types'):
+        states = re.findall(r'Fork schema fix \[' + table +
+            r'\] (applied|in place|left alone, the table has rows in its old layout\..*)$', output, re.M)
+        if len(states) != 1:
+            raise ValueError('Missing schema check for ' + table + '. See world-migration.log')
+        schema[table] = 'local layout retained' if states[0].startswith('left alone') else states[0]
+    return dict(checked=len(results), exceptions=exceptions, schema=schema)

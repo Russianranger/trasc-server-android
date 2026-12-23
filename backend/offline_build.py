@@ -24,12 +24,15 @@ KNOWN_INPUTS = {
     'traditional': 'fac993388af5b5cd66347f8761412f6de188faa4eb03f030370d8e30c41c0a75',
 }
 
-# Triptych ae16ef07, before and after the reviewed Android adapters.
-# Keep the previous matched release valid for offline restores.
+# Exact pristine and adapted Triptych builds, including older offline restores.
 UPDATE_WORLD_INPUTS = frozenset({
-    # 715176a9, pristine and after the bot, Move, ferry and SQL adaptations.
+    # b527d055
+    'b8a2a3b212e3310a26e29ba64d54d55bf38237519ac639104419e2b852b2a6bd',
+    'f8d4b3156d4c52eb063f89b6a50b66881468a306ee2d8fcd9cb98f51c2e6c2cd',
+    # 715176a9
     '28865dae816a3c3ba87b02d1d7b5cc9f41f9d4b1a8cdc881a423d29a03779cb8',
     'ea0ee0b9cf3bdfa4acc9d2d95a724a7e71a51b2f9ea221fc6ff1e043596423f3',
+    # ae16ef07
     '4deb052f3e7c071c493315de4bf869fa13619db2deda79802969fc53f9957f80',
     '3158dbe6bf447eb64fa60ba5e12929538bab5c3ccbb9cca87507bf4741daaf54',
 })

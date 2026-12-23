@@ -1,7 +1,7 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/one-tap-world, fix/thor-world-0131, fix/thor-world-0132, fix/thor-storage-0133]
+    branches: [feature/one-tap-world, fix/thor-world-0131, fix/thor-world-0132, fix/thor-storage-0133, fix/thor-triptych-0134]
 permissions:
   contents: read
 concurrency:
@@ -100,11 +100,11 @@ jobs:
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.13.3-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.13.4-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='108' versionName='0.13.3-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='109' versionName='0.13.4-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -193,7 +193,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Russianranger/Triptych-Triumvirate
-          ref: 715176a913f87d38ac147c3f54c14957663de000
+          ref: b527d055896428979641ab3d8a36b3d167af0278
           path: triptych
           sparse-checkout-cone-mode: false
           sparse-checkout: |

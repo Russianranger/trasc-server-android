@@ -499,6 +499,47 @@ def draft(name, cls=1, race=1, gender=0):
     return {'name': name, 'class': cls, 'race': race, 'gender': gender}
 
 
+def verify_updated_world(engine, evidence):
+    """Reuse the exact zone and disposable database installed by the ARM64 rehearsal."""
+    import world_target
+    import world_checkpoint
+    require(platform.machine() in ('aarch64', 'arm64') and engine.work == Path('/fresh/work')
+            and {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+            and not engine.server_running(), 'Requires the isolated ARM64 upgrade fixture')
+    record = world_checkpoint.active(engine)
+    require(record['source_commit'] == world_target.COMMIT == bridge.STRICT_REVISION,
+            'Expected the selected revision on the migrated fixture')
+    world_checkpoint.validate_binding(engine, record)
+    require(bridge.capabilities(engine, bots.context(engine)).get('offline_create'),
+            'Updated server lacks the offline bot helper')
+    checks = {}
+    owner = 890003
+    payload = request(engine, [draft('Fixtureone')], owner)
+    rejected(engine, payload, evidence, 'name-already-taken', checks)
+    for label, setup, undo in (
+        ('missing-stance-table','RENAME TABLE bot_stances TO withheld_stances',
+         'RENAME TABLE withheld_stances TO bot_stances'),
+        ('nontransactional-stance-table','ALTER TABLE bot_stances ENGINE=MyISAM',
+         'ALTER TABLE bot_stances ENGINE=InnoDB'),
+        ('failed-stance-save', "CREATE TRIGGER reject_stance BEFORE INSERT ON bot_stances "
+         "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture failure'",
+         'DROP TRIGGER reject_stance')):
+        payload = request(engine, [draft('Failstance')], owner)
+        before = snapshot(engine)
+        engine.mysql(setup+';')
+        try:
+            rejected(engine,payload,evidence,label,checks)
+        finally:
+            engine.mysql(undo+';')
+        require(before == snapshot(engine), label + ': fixture failed to restore')
+    payload = request(engine, [draft('Retryguard'),draft('Retryhealer',2)], owner)
+    result = native(engine,payload,evidence,'recover-two')
+    require(len(result['bots']) == 2 and not result['reused'], 'Expected two newly loaded bots')
+    require(native(engine,payload,evidence,'recover-repeat')['reused'], 'Repeat lost its receipt')
+    atomic_json(evidence/'upgrade-bots.json', checks)
+    print('PASS: ARM64 zone rejected', sorted(checks), 'with unchanged rows, then created and loaded two bots',flush=True)
+
+
 def qualify(args):
     require(platform.machine() in ('aarch64', 'arm64'), 'Native modern bot qualification requires ARM64')
     if args.profile == 'traditional':

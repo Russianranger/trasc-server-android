@@ -158,9 +158,11 @@ def migrate(engine, server):
         gameplay_rules.migrate(engine, include_bots=True)
     finally:
         engine.command_log = old
-    results = world_sql.verify(engine, server, before, log.read_text(errors='replace'))
+    output = log.read_text(errors='replace')
+    results = world_sql.verify(engine, server, before, output)
+    evidence = world_sql.migration_summary(results, output)
     bot_checks = world_sql.audit_bots(engine, repair=True)
-    return results, bot_checks
+    return results, bot_checks, evidence
 
 
 def _check_preserved(engine, roster, rules, stage):
@@ -276,7 +278,7 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
     if dll == 'install package':
         dll = 'compatible package'
     progress(engine, 'database', 'Applying database updates and verifying each repair')
-    repairs, bot_checks = migrate(engine, engine.source_root()/'Release-NMS-Server')
+    repairs, bot_checks, evidence = migrate(engine, engine.source_root()/'Release-NMS-Server')
     _check_preserved(engine, roster, rules, 'migration')
     merchants = world_sql.ensure_merchant_cache(engine)
     progress(engine, 'client', 'Regenerating client data and checking the DLL')
@@ -301,7 +303,7 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
         plan['installed'][dest.relative_to(work).as_posix()] = expected
     record = dict(plan, format=1, profile='custom', source_commit=target.COMMIT,
                   database=engine.config['database'], database_epoch=engine.config.get('bot_database_epoch'),
-                  database_versions=world_sql.VERSIONS, checks=repairs, bot_checks=bot_checks,
+                  database_versions=world_sql.VERSIONS, checks=repairs, bot_checks=bot_checks, migration=evidence,
                   merchant_cache=merchants,
                   dll=dll, dll_sha256=dll_sha, export=exported.get('database_fingerprint'),
                   checkpoint=point['id'], created=time.time())
@@ -327,12 +329,12 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
     cp.quiesce(engine)
     cp.flush_installed(engine, record, [dest for src, dest, _ in actions if src is None])
     exceptions = [name for name, r in repairs.items() if not r['verified']]
-    review = exceptions or plan['preserved'] or bot_checks.get('preserved_legacy_objects')
+    review = exceptions or 'local layout retained' in evidence['schema'].values() or plan['preserved'] or bot_checks.get('preserved_legacy_objects')
     return dict(status='review' if review else 'verified',
                 message='World started and verified.' + (' See details for preserved differences.' if review else ''),
                 active=target.COMMIT, build=build_kind, merchant_cache=merchants,
                 preservation='Accounts, character and bot rosters and saved rule values verified',
-                features={'bots': 'utility verified', 'move': 'zone adapter verified'}, sql=repairs, bots=bot_checks, nms=plan['nms'],
+                features={'bots': 'utility verified', 'move': 'zone adapter verified'}, migration=evidence, sql=repairs, bots=bot_checks, nms=plan['nms'],
                 counts=plan['counts'], removed=plan['removed'], preserved=plan['preserved'][:100],
                 preserved_count=len(plan['preserved']), dll=dll, exported=8, startup='zone registered')
 
@@ -416,6 +418,7 @@ def update(engine, args):
                 _verify_live(engine, record)
                 check_database(engine, record)
                 review = bool(record.get('preserved') or record['bot_checks'].get('preserved_legacy_objects')
+                              or 'local layout retained' in record.get('migration', {}).get('schema', {}).values()
                               or any(not v['verified'] for v in record['checks'].values()))
                 result = dict(cp.read(work, cp.LAST, {}), status='review' if review else 'current',
                               time=time.time(), active=target.COMMIT, sql=record['checks'],

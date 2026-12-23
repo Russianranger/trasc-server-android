@@ -8,8 +8,8 @@ android {
         applicationId 'io.github.russianranger.trasc.release'
         minSdk 26
         targetSdk 35
-        versionCode 108
-        versionName '0.13.3-beta'
+        versionCode 109
+        versionName '0.13.4-beta'
         testInstrumentationRunner 'io.github.russianranger.trasc.FocusInstrumentation'
         ndk { abiFilters 'arm64-v8a' }
     }

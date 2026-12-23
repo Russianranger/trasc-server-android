@@ -77,7 +77,7 @@ final class WorldUpgradeTest {
         RuntimeManager runtime = RuntimeManager.get(context);
         boolean seed = "seed".equals(phase);
         require(seed || "verify".equals(phase), "Supply upgrade test phase");
-        require((seed ? "0.13.1-beta" : "0.13.3-beta").equals(version), "Unexpected installed version " + version);
+        require((seed ? "0.13.1-beta" : "0.13.4-beta").equals(version), "Unexpected installed version " + version);
         Path customFile = runtime.profiles.home("custom").toPath().resolve("work/backups/original-world.sql");
         byte[] customBytes = "Triptych upgrade baseline\n".getBytes(StandardCharsets.UTF_8);
         if(seed) {
