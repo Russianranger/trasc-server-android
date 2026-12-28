@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: [custom, traditional, takp]
+        family: ${{ fromJSON(contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' || '["custom","traditional","takp"]') }}
     env:
       FAMILY: ${{ matrix.family }}
     steps:

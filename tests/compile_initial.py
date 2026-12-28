@@ -19,15 +19,27 @@ def isolated(family):
     return Engine('/work',family)
 
 
+def source(e):
+    cold.import_zip(e,cold.FIXTURES/'server.zip','import_source')
+    if e.profile=='custom':
+        # Offline archive provenance is nested under prepared_source.
+        # Reproduce the download receipt only after checking that origin.
+        path=e.source_root()/'trasc-source.json'
+        meta=json.loads(path.read_text())
+        origin=meta['prepared_source']
+        assert origin['commit']==world_target.COMMIT
+        meta.update(commit=origin['commit'],ref=origin['commit'],repo=origin['repo'],type='github')
+        path.write_text(json.dumps(meta))
+        e._world_entries=world_target.qualify(e.source_root(),e.check_cancel)
+        e._world_target=world_target.TREE
+
+
 if __name__=='__main__':
     e = isolated(sys.argv[1])
     try:
         e.config.update(workers=1,jobs=2 if e.profile=='traditional' else 3)
         e.save()
-        cold.import_zip(e,cold.FIXTURES/'server.zip','import_source')
-        if e.profile=='custom':
-            e._world_entries = world_target.qualify(e.source_root(),e.check_cancel)
-            e._world_target = world_target.TREE
+        source(e)
         e.build({'jobs':e.config['jobs']})
         staged=e.work/'server/bin.staged'
         if e.profile=='custom':
