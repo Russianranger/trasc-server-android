@@ -71,7 +71,7 @@ final class WorldUpgradeTest {
         } finally {runtime.switchProfile("custom","world1");}
     }
 
-    private static void checkIndependentProfile(RuntimeManager runtime,String id) throws Exception {
+    private static void checkIndependentProfile(RuntimeManager runtime,Context context,String id) throws Exception {
         runtime.switchProfile("world1",id);
         try {
             JSONObject args=new JSONObject().put("__profile",id);
@@ -86,6 +86,14 @@ final class WorldUpgradeTest {
             args.put("confirmed",true).put("token",review.getString("token")).put("paths",new org.json.JSONArray().put(old));
             runtime.worldStorage("world_storage_delete",args);
             require(!Files.exists(root.resolve(old))&&Files.exists(player),"Backup cleanup touched live profile");
+            android.content.SharedPreferences receipts=context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE);
+            android.content.SharedPreferences controls=context.getSharedPreferences("client-controls",Context.MODE_PRIVATE);
+            String key=id+".clear-test",sibling="world1.clear-test";
+            JSONObject rows=new JSONObject().put(id,new JSONObject().put("state","verified"));
+            if(id.equals("traditional"))rows.put("world1",new JSONObject().put("state","retained"));
+            JSONObject last=new JSONObject().put("selected",id).put("profiles",rows);
+            require(receipts.edit().putString("last_restore",last.toString()).commit(),"Seed restore receipt");
+            require(controls.edit().putInt(key,1).putInt(sibling,2).commit(),"Seed profiles");
             args=new JSONObject().put("__profile",id);
             try(WorldProfiles.Lease lease=runtime.profiles.enter(id)){
                 runtime.profiles.beginSessionMaintenance();
@@ -95,6 +103,13 @@ final class WorldUpgradeTest {
                     args.put("confirmed",true).put("typed","CLEAR").put("token",review.getString("token"));
                     require(runtime.profileData("profile_clear",args).getBoolean("cleared"),"Reset failed");
                     require(!Files.exists(player)&&runtime.profiles.current().equals(id),"Expected fresh profile");
+                    require(!controls.contains(key)&&controls.getInt(sibling,0)==2,"Profile control isolation");
+                    if(id.equals("traditional")){
+                        JSONObject saved=new JSONObject(receipts.getString("last_restore","{}"));
+                        require(!saved.has("selected")&&saved.getJSONObject("profiles").has("world1")&&
+                            !saved.getJSONObject("profiles").has(id),"Preserve other restore results");
+                    } else require(!receipts.contains("last_restore"),"Stale restore outcome");
+                    controls.edit().remove(sibling).commit();
                 } finally {runtime.profiles.endMaintenance();}
             }
         } finally {runtime.switchProfile(id,"world1");}
@@ -169,8 +184,8 @@ final class WorldUpgradeTest {
         if(!seed) {
             checkStorage(runtime);
             checkFullRestore(runtime,context,version);
-            checkIndependentProfile(runtime,"traditional");
-            checkIndependentProfile(runtime,"takp");
+            checkIndependentProfile(runtime,context,"traditional");
+            checkIndependentProfile(runtime,context,"takp");
         }
         JSONObject state = runtime.nativeState();
         require("world1".equals(state.getString("profile")) && NAME.equals(state.getString("profile_label"))

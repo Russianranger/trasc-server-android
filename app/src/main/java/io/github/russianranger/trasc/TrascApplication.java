@@ -16,6 +16,10 @@ public final class TrascApplication extends Application {
         Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
             if(recording.compareAndSet(false,true))try{
                 WorldProfiles profiles=new WorldProfiles(getFilesDir());
+                // A crash during a clear must not recreate a detached home
+                // before recovery can atomically move the original back.
+                if(new File(getFilesDir(),".clear-"+profiles.current()).exists())
+                    throw new IOException("Profile recovery owns the log folder");
                 File work=new File(profiles.home(profiles.current()),"work");
                 Path path=LocalLogs.checked(work.toPath(),"logs/android-crash.log");Files.createDirectories(path.getParent());
                 // Do not acquire runtime/log-rotation locks in a dying process.

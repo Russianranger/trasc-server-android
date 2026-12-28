@@ -375,6 +375,18 @@ public final class RuntimeManager {
             for(String key:prefs.getAll().keySet())if(key.startsWith(id+"."))edit.remove(key);
             if(!edit.commit())throw new IOException("Could not reset this world's controls");
         }
+        // A retained "checks passed" row could otherwise appear to describe
+        // an empty profile. Keep all other rows and global launcher settings.
+        android.content.SharedPreferences receipts=context.getSharedPreferences("session-restoration",Context.MODE_PRIVATE);
+        JSONObject last=lastRestore(receipts),rows=last.optJSONObject("profiles");
+        if(rows!=null&&rows.has(id)){
+            rows.remove(id);
+            if(id.equals(last.optString("selected")))last.remove("selected");
+            android.content.SharedPreferences.Editor edit=receipts.edit();
+            if(rows.length()==0)edit.remove("last_restore");
+            else edit.putString("last_restore",last.toString());
+            if(!edit.commit())throw new IOException("Could not reset the selected restore result");
+        }
         if(!context.getSharedPreferences("client-compatibility-warnings",Context.MODE_PRIVATE)
                 .edit().remove(id+".enabled").commit()||!context.getSharedPreferences(storagePrefs(id),Context.MODE_PRIVATE)
                 .edit().clear().commit())throw new IOException("Could not reset the selected world's preferences");
