@@ -26,7 +26,7 @@ const server = http.createServer((req,res)=>{
         const name=profile==='traditional'?'Traditional EQEmu':'TAKP';
         window.Trasc={call(id,op,input){setTimeout(()=>{
           const args=JSON.parse(input);f.calls.push({op,args});let result={};
-          if(op==='native_state')result={profile,profile_label:name,installed:true,alive:f.alive,free_bytes:50e9};
+          if(op==='native_state')result={profile,app_version:'0.14.0-beta',profile_label:name,installed:true,alive:f.alive,free_bytes:50e9};
           if(op==='runtime_start')f.alive=true;
           if(op==='runtime_stop')f.alive=false;
           if(op==='native_files'||op==='files')result={path:'.',items:[],total:0,offset:0,limit:200,next_offset:null};
@@ -69,7 +69,11 @@ const server = http.createServer((req,res)=>{
       const del=(await requests('world_storage_delete'))[0];
       assert(del.__profile===family&&del.token==='backups'&&del.confirmed);
       assert.deepStrictEqual(del.paths,['old']);
+      assert((await page.textContent('#launcher-version')).includes('0.14.0-beta'));
       await page.click('#profile-clear-panel > summary');
+      await page.click('#profile-clear-panel [data-guide-topic=clear-profile]');
+      assert((await page.textContent('#user-guide-body')).includes('Single Profile Backup'));
+      await page.click('#user-guide-close');
       await page.click('#profile-clear-review');await idle();
       const title=family==='traditional'?'Traditional EQEmu':'TAKP';
       assert(dialogs[0].includes(title));

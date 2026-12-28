@@ -230,6 +230,7 @@ public final class RuntimeManager {
             .put("restored_activation",restoration.getString("activation",null)).put("launcher_preferences",launcher)
             .put("last_restore",lastRestore(restoration))
             .put("setup_profiles",setupSnapshots()).put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
+            .put("app_version",BuildConfig.VERSION_NAME)
             .put("profile",profiles.current()).put("profile_label",profiles.displayName(profiles.current()))
             .put("profile_family",profiles.activeFamily()).put("profile_client",profiles.clientKind(profiles.current()))
             .put("world_profiles",worldCatalog())

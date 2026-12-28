@@ -72,6 +72,7 @@ function renderClientActivity(s){
  if(typeof renderImprovedUi==='function')renderImprovedUi();
 }
 function renderSessionControls(){
+ if(lastNative?.app_version)$('launcher-version').textContent='TRASC · '+lastNative.app_version;
  window.renderWorldUpdate?.();
  window.renderOfflineBuild?.();
  if(lifecycleErrors.profile!==activeProfile)lifecycleErrors={profile:activeProfile,runtime:'',server:'',client:''};

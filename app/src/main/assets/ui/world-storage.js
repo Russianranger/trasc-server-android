@@ -25,6 +25,7 @@
  <details id="profile-clear-panel">
   <summary>Clear profile data</summary>
   <p id="profile-clear-description"></p>
+  <button type="button" class="guide-link" data-guide-topic="clear-profile">What will be deleted?</button>
   <button type="button" id="profile-clear-review" class="secondary">Review profile data</button>
   <div id="profile-clear-check" hidden>
    <p id="profile-clear-summary" role="status"></p>

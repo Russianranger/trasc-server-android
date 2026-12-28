@@ -53,12 +53,20 @@
    trouble:'A checksum mismatch means the file differs from the required revision. Download the exact revision listed here and import it again, or use Prepare dependencies online.'
   },
   'update-world':{
-   title:'Build or update an existing world',group:'Build and deploy',keywords:'first build imported source incremental update existing world inventory move swap bags second screen compile',
-   steps:['Select your existing world and open Manage → Updates & builds. To rebuild the revision already installed, use the Offline build check and then Build imported source. This is also the path for enabling second-screen inventory moves on a supported Triptych or Traditional revision.',
-    'For a newer source revision, open Updates and choose Check source update. Review the revision and changed files, then choose Apply reviewed source update.',
-    'Check offline readiness for the applied revision. Choose Build updated source and wait for a staged result. Deploy updated binaries activates that update.'],
-   success:'The displayed staged or deployed revision matches the revision you chose. A successful compile stages binaries until you deploy them.',
-   trouble:'If review reports local source edits, preserve them before applying an update. If a build fails, your previously deployed server remains available.'
+   title:'Build or update an existing world',group:'Build and deploy',keywords:'first build imported source incremental update existing world inventory move swap bags second screen compile one tap EQEmu TAKP Triptych',
+   steps:['Select your installed Triptych Custom, Traditional EQEmu or TAKP world and exit the game. Open Manage → Updates & builds and tap Update world. Stay connected for any missing files.',
+    'The launcher checks the supported revision and verifies a recovery point before replacing live data. Open Update details to see the database checks, files updated and local edits kept.',
+    'To go back, choose Restore previous world. The launcher saves your newer progress in a separate recovery point before restoring the selected one.'],
+   success:'Look for the verified update or up-to-date message. Check preserved files if a review is suggested. You can play the installed world offline.',
+   trouble:'If space is low, open Manage storage. If the launcher was interrupted, reopen the runtime to finish recovery. For individual checks, rebuilding imported source or deploying a staged build, expand Troubleshooting · individual update tools.'
+  },
+  'clear-profile':{
+   title:'Delete backups or clear one profile',group:'Backups and recovery',keywords:'world storage reclaim free space prune remove reset data start over wipe',
+   steps:['Select the world and exit the game. Open Manage → Backups & files → World storage.',
+    'To free space and keep playing, scan storage and review only the copies you want to delete. The current restore point is protected during ordinary cleanup.',
+    'To start over, first save a Single Profile Backup outside the app if you want a way back. Open Clear profile data → Review profile data. Check the world name and size, then type CLEAR and choose Clear profile permanently.'],
+   success:'The cleared profile remains in the switcher, ready for setup. Its characters, bots, settings, client, server, downloads and internal backups are gone. Other worlds and exported backups outside this profile are kept.',
+   trouble:'Cancel until you are sure. After a clear, Restore previous world is unavailable for that profile. Use Restore a backup with an external ZIP to recover it.'
   },
   deploy:{
    title:'Deploy a successful build',group:'Build and deploy',keywords:'deploy staged binaries zone rollback previous build start failed inventory',
@@ -190,7 +198,7 @@
   if(/offline|dependencies not prepared/i.test(message)&&/build|source|dependency/i.test(message))return ['offline-build','How do I prepare an offline build?'];
   if(/^(build-server|source-update-(build|fresh))$/.test(id)||/compiler|cmake|ninja|server-build\.log/i.test(message))return ['build-logs','Where do I find the build log?'];
   if(/^(deploy-build|source-update-deploy)$/.test(id))return ['deploy','How do I check deployment?'];
-  if(/^source-update-/.test(id))return ['update-world','How do I update this world?'];
+  if(/^(source-update-|world-go|world-undo)/.test(id))return ['update-world','How do I update this world?'];
   if(/^source-(git|zip)$/.test(id))return ['source-archive','How do I prepare the source?'];
   return null;
  }
