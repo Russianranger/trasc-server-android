@@ -20,9 +20,12 @@ import update_checklist
 import world_checkpoint as cp
 import world_sql
 import world_target as target
+import independent_update as independent
 
 
 def status(engine):
+    if independent.supported(engine):
+        return independent.status(engine)
     if not target.supported(engine):
         return None
     try:
@@ -160,13 +163,14 @@ def _transaction(engine, task, action):
 
 
 def restore(engine, args):
-    if not target.supported(engine):
-        raise ValueError('Select the Triptych Custom world before restoring')
+    if not (target.supported(engine) or independent.supported(engine)):
+        raise ValueError('Select the matching built-in world before restoring')
     if cp.confined(engine.work, cp.PENDING).exists():
         raise ValueError('Recovery is already pending')
     previous = cp.read(engine.work, cp.PREVIOUS)
     if not previous or args.get('checkpoint') != previous['id'] or args.get('confirmed') is not True:
         raise ValueError('Confirm the selected recovery point again')
+    cp.require_profile(previous, engine.profile)
     cp.verify(engine.work, previous, engine.check_cancel,
               cp.transfer_progress(engine, 'restore', 'Checking selected recovery point'))
     cp.space(engine.work, max(cp.size(cp.location(engine.work, previous), engine.check_cancel),
@@ -177,7 +181,9 @@ def restore(engine, args):
         cp.replace(engine.work, previous)
         _reload(engine)
         engine.ensure_db(existing_only=True)
-        if not world_sql.rows(engine, 'SELECT version FROM db_version;'):
+        if independent.supported(engine):
+            independent.validate_restored(engine)
+        elif not world_sql.rows(engine, 'SELECT version FROM db_version;'):
             raise ValueError('Restored database did not pass its readiness check')
         cp.quiesce(engine)
         active = cp.active(engine)
@@ -413,7 +419,8 @@ def _cleanup_committed(engine, report, new_build):
     # Called after the rollback journal is closed. An optional cleanup failure
     # must never roll back a healthy installation or start a second update.
     work = engine.work
-    if (report.get('status') != 'verified' or report.get('active') != target.COMMIT
+    revision = independent.revision(engine) if independent.supported(engine) else target.COMMIT
+    if (report.get('status') != 'verified' or report.get('active') != revision
             or not cp.confined(work, cp.ROOT+'/retain-latest').is_file()
             or cp.confined(work, cp.PENDING).exists()):
         return
@@ -427,7 +434,7 @@ def _cleanup_committed(engine, report, new_build):
         return
     # Only remove the workspace made from scratch by this very job.
     # A retained retry, local source tree or independent compiler cache is not ours.
-    if new_build:
+    if new_build and engine.profile == 'custom':
         bundle = cp.confined(work, target.BUNDLE)
         source = cp.read(bundle, 'sources/current/trasc-source.json', {})
         if source.get('commit') == target.COMMIT and bundle.parent == work/'builds':
@@ -439,6 +446,7 @@ def _cleanup_committed(engine, report, new_build):
         return
     # Protect the previous installation if anything about the saved copy
     # changed. The new recovery point was already read back before activation.
+    cp.require_profile(old, engine.profile)
     expired = cp.verify(work, old, engine.check_cancel).parent
     if set(p.name for p in expired.iterdir()) != {'manifest.json', 'world'}:
         return
@@ -448,6 +456,8 @@ def _cleanup_committed(engine, report, new_build):
 
 
 def update(engine, args):
+    if independent.supported(engine):
+        return independent.update(engine, args)
     work = engine.work
     try:
         if cp.confined(work, cp.PENDING).exists():

@@ -77,7 +77,7 @@ from log_retention import rotate
 import world_checkpoint
 import world_update
 
-VERSION = '0.13.4-beta'
+VERSION = '0.14.0-beta'
 DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -242,9 +242,9 @@ class Engine(ManagedContent):
                 raise ValueError('The TAKP template requires its qualified source and database revision')
             default_repo, default_ref = profile_source(source_repo, source_ref or '')
         self.work = Path(work).resolve()
-        if profile == 'custom' and self.instance == 'custom':
+        if self.instance == profile:
             # Resolve any interrupted write before loading settings or starting MariaDB.
-            world_checkpoint.recover(self.work)
+            world_checkpoint.recover(self.work, profile)
         self.template_requirements = template_inputs.read(self, template_requirements)
         self.config_path = self.work / 'settings.json'
         existing = json.loads(self.config_path.read_text()) if self.config_path.exists() else None
@@ -1297,11 +1297,11 @@ class Engine(ManagedContent):
         result = self.mysql(query, timeout=120)
         return {'output': result[:200000], 'truncated': len(result)>200000}
 
-    def export_client(self, args):
+    def export_client(self, args, *, prepared=None):
         if self.profile == 'takp':
             import takp_client
             client = self._local_client(required=False)
-            result = self._export_client_data()
+            result = prepared if prepared is not None else self._export_client_data()
             if client:
                 result = takp_client.install_export(self, client, result)
             else:
@@ -1314,7 +1314,7 @@ class Engine(ManagedContent):
         client = self._local_client(required=False)
         require_export_ready(self.work, client)
         changes = self._client_data_changes(client) if client else None
-        result = self._export_client_data()
+        result = prepared if prepared is not None else self._export_client_data()
         if client:
             backup = install_export(self.work, client, lambda: self._apply_client_changes(client, changes))
             result.update(local_client_synced=True, copied_files=8, backup=backup,

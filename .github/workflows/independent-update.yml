@@ -1,0 +1,34 @@
+name: Traditional and TAKP offline updates
+on:
+  push:
+    branches: [feature/world-tools-0140]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[worlds]')
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [traditional, takp]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 135
+    env:
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acquire pinned archives and prepare server inputs
+        run: |
+          python3 scripts/offline-world-fixtures.py "$FAMILY"
+          docker import offline-ci/runtime.tar.gz offline-runtime:qualified
+          rm offline-ci/runtime.tar.gz
+          if test "$FAMILY" = traditional; then
+            curl -fsSL --retry 3 https://codeload.github.com/ProjectEQ/projecteqquests/zip/9ba36e4641b695b0120d08357808a683fb3e3995 -o offline-ci/fixtures/next-quests.zip
+          else
+            cp offline-ci/fixtures/quests.zip offline-ci/fixtures/next-quests.zip
+          fi
+          docker run --rm -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/fixtures:/fixtures" offline-runtime:qualified python3 -u /tests/qualify_offline_world.py prepare "$FAMILY"
+      - name: Compile and deploy, then update, repeat and restore the built-in world twice
+        run: |
+          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/fixtures:/fixtures:ro" offline-runtime:qualified python3 -u /tests/rehearse_independent.py "$FAMILY"

@@ -30,9 +30,22 @@ ROOTS = ('database', 'server', 'client/current', 'client/addon-locks.json',
          'logs/matched-release.json', 'logs/matched-client-source-manifest.json',
          'logs/client-dll-deploy.json', 'logs/client-data-sync.json',
          'logs/client-spell-export.json', 'logs/client-spell-test.json',
-         'backups/gameplay-rules-pending.json', PREVIOUS)
+         'backups/gameplay-rules-pending.json', PREVIOUS,
+         'run/traditional-deploy.json', 'run/traditional-stage.json',
+         'run/takp-binaries-swap.json', 'run/takp-assets-swap.json')
 MARGIN = 512 * 1024**2
 REQUIRED = ('settings.json', 'database/mysql', 'server/bin/world', 'client/current')
+PROFILES = ('custom', 'traditional', 'takp')
+
+
+def require_profile(record, profile):
+    if profile not in PROFILES or not isinstance(record, dict) or record.get('profile') != profile:
+        raise ValueError('Recovery point belongs to a different world')
+
+
+def required(record):
+    # An independent server can be set up before importing the game client.
+    return REQUIRED if record['profile'] == 'custom' or record.get('client', True) else REQUIRED[:-1]
 
 
 def confined(work, relative):
@@ -169,7 +182,7 @@ def stream(root, destination=None, check=lambda: None, progress=None):
 
 def location(work, record):
     ident = record.get('id', '')
-    if not re.fullmatch('[a-f0-9]{32}', ident) or record.get('profile') != 'custom' or record.get('format') != 1:
+    if not re.fullmatch('[a-f0-9]{32}', ident) or record.get('profile') not in PROFILES or record.get('format') != 1:
         raise ValueError('Invalid recovery point')
     return confined(work, ROOT + '/' + ident + '/world')
 
@@ -178,8 +191,12 @@ def verify(work, record, check=lambda: None, progress=None):
     root = location(work, record)
     if not root.is_dir() or read(work, ROOT+'/'+record['id']+'/manifest.json') != record:
         raise ValueError('World backup manifest missing or changed')
-    if not all(confined(root, name).exists() for name in REQUIRED):
+    if not all(confined(root, name).exists() for name in required(record)):
         raise ValueError('Incomplete world checkpoint')
+    if record['profile'] != 'custom':
+        cfg = read(root, 'settings.json')
+        if cfg.get('profile') != record['profile'] or cfg.get('instance', record['profile']) != record['profile']:
+            raise ValueError('Saved settings belong to another world')
     if stream(root, check=check, progress=progress) != record['inventory']:
         raise ValueError('World backup failed read-back verification')
     return root
@@ -187,11 +204,16 @@ def verify(work, record, check=lambda: None, progress=None):
 
 def create(engine, *, preserve_progress=False):
     work = engine.work
+    profile = engine.profile
+    if profile not in PROFILES or getattr(engine, 'instance', profile) != profile:
+        raise ValueError('Select a built-in world first')
+    record = dict(format=1, profile=profile, id=secrets.token_hex(16), created=time.time())
+    if profile != 'custom':
+        record['client'] = confined(work, 'client/current').exists()
     quiesce(engine)
-    if not all(confined(work, name).exists() for name in REQUIRED):
-        raise ValueError('Complete the existing Custom installation before updating')
+    if not all(confined(work, name).exists() for name in required(record)):
+        raise ValueError('Complete the existing installation before updating')
     space(work, size(work, engine.check_cancel))
-    record = dict(format=1, profile='custom', id=secrets.token_hex(16), created=time.time())
     if preserve_progress:
         record["preserve_progress"] = True
     dest = location(work, record)
@@ -242,7 +264,7 @@ def replace(work, record):
         raise ValueError('World restoration incomplete. Recovery is still pending.')
 
 
-def recover(work):
+def recover(work, profile='custom'):
     pending = read(work, PENDING)
     if pending is None:
         report = read(work, REPORT, {})
@@ -250,6 +272,7 @@ def recover(work):
             write(work, REPORT, dict(status='paused', time=time.time(),
                   message='Interrupted before activation. Tap Update world to reuse verified work.'))
         return False
+    require_profile(pending['point'], profile)
     replace(work, pending['point'])
     write(work, REPORT, {'status': 'recovered', 'time': time.time(),
                          'message': 'Interrupted operation reversed. Previous world verified.',
