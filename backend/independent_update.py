@@ -111,6 +111,11 @@ def _binary(e, directory='server/bin'):
         return (info.get('recipe_sha256') == tk.digest(tk.__file__)
                 and info.get('source_tree_sha256') == tk.SOURCE_TREE_SHA256)
     info = peq._record(e,directory)
+    # Deployment checks the source import identity as well as the bytes.
+    # A staged receipt from another import must not send Resume straight
+    # into a deploy that can never pass the source check.
+    if directory == 'server/bin.staged' and not eq.status(e)['staged_valid']:
+        return False
     return (info.get('recipe_identity') == eq._recipe_identity() and info.get('input_sha256') == EQ_INPUT
             and info.get('bot_creation_bridge') == modern_bot_bridge.metadata('traditional')
             and info.get('inventory_bridge') == inventory_bridge.metadata('traditional'))

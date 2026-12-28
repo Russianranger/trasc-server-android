@@ -52,6 +52,22 @@ def exercise(e):
             return
         staged=e.work/'server/bin.staged'
         shutil.copytree(Path('/fixtures/bin.staged'),staged)
+        if family=='traditional':
+            info=cp.read(staged,'build-info.json')
+            eq=initial.independent.eq
+            source=cp.read(e.work,'sources/current/trasc-source.json')
+            # This fixture imports the exact same archived input twice. Verify
+            # that the later timestamp makes the old build ineligible, then
+            # reconstruct the original import from the cold build's receipt.
+            assert not initial.independent._binary(e,'server/bin.staged')
+            assert info['input_sha256']==eq._source_sha_cached(e,e.source_root())
+            assert info['source']['type']==source['type']=='archive'
+            assert info['source']['archive_sha256']==source['archive_sha256']
+            source['imported']=info['source']['imported']
+            cp.write(e.work,'sources/current/trasc-source.json',source)
+            initial.su.remember(e)
+            assert initial.independent._binary(e,'server/bin.staged')
+            print('PASS Traditional stale import rejected, original receipt and binaries verified',flush=True)
         if family=='custom':
             # Test-only relocation between two Docker imports of the same
             # pinned rootfs. The production runtime fingerprint includes
