@@ -9,7 +9,7 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   <div id="initial-primary">
    <div id="initial-input">
     <strong id="initial-client-type"></strong>
-    <p>Choose a game folder or ZIP from your SD card or device. TRASC installs a private copy in internal storage. Your original stays unchanged.</p>
+    <p id="initial-origin">Choose from your SD card or device. TRASC keeps a private copy in internal storage.</p>
     <div class="buttons"><button class="secondary" id="initial-folder">Choose game folder</button>
      <button class="secondary" id="initial-zip">Choose client ZIP</button></div>
    </div>
@@ -27,14 +27,14 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
     <div class="buttons"><button id="initial-license-open" class="secondary">Read Microsoft license</button>
      <button id="initial-accept">Accept terms and download</button><button id="initial-decline" class="secondary">Cancel</button></div>
    </div>
-   <details><summary>What gets installed?</summary><p id="initial-ingredients"></p>
-    <p>Setup tests local startup and verifies your first recovery point. Keep your device charging and online during setup. You can play offline afterward.</p>
-   </details>
    <p id="initial-status" role="status" aria-live="polite"></p>
    <progress id="initial-progress" aria-label="World installation" hidden></progress>
    <div class="buttons"><button id="initial-build">Build Initial World</button>
     <button class="secondary" id="initial-pause" hidden>Pause after this step</button>
     <button class="secondary" id="initial-cancel" hidden>Cancel copy</button></div>
+   <details><summary>What gets installed?</summary><p id="initial-ingredients"></p>
+    <p>Setup tests local startup and verifies your first recovery point. Your original files stay unchanged. Keep the launcher open, charging and online during setup. You can play offline afterward.</p>
+   </details>
   </div>
   <button class="secondary" id="initial-manual">Troubleshoot or set up manually</button>`;
  root.append(panel);
@@ -65,17 +65,18 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   $('initial-manual').textContent=manual?'Back to Build Initial World':'Troubleshoot or set up manually';
   $('initial-primary').hidden=manual;
   if(manual)return;
-  $('setup-title').textContent=(resume?'Resume setup':'Build Initial World')+' · '+family[0];
+  $('setup-title').textContent=resume?'Resume setup':'Build Initial World';
+  $('initial-origin').hidden=!!selection;
   $('initial-client-type').textContent=family[1];
   $('initial-ingredients').textContent=family[2];
   $('initial-input').hidden=resume||blocked;
   $('initial-dll').hidden=profile!=='custom'||blocked;
   $('initial-login').hidden=profile!=='takp'||s.account===true||blocked;
-  if(s.state==='resume'&&typeof s.compile==='boolean')$('initial-compile').checked=s.compile;
-  $('initial-compile').disabled=disabled||s.state==='resume';
+  if(s.state==='resume'&&typeof s.compile==='boolean'&&s.phase!=='compiler')$('initial-compile').checked=s.compile;
+  $('initial-compile').disabled=disabled||(s.state==='resume'&&s.phase!=='compiler');
   for(const id of ['folder','zip','user','password'])$('initial-'+id).disabled=disabled;
   $('initial-selection').textContent=resume?'Client copied. Continue from the last saved step.':selection?
-    selection.name+' · '+selection.files.toLocaleString()+' files · '+bytes(selection.bytes)+' unpacked. Allow '+bytes(selection.needed)+' including recovery. '+bytes(lastNative.free_bytes)+' available.':
+    selection.name+' · '+selection.files.toLocaleString()+' files · '+bytes(selection.bytes)+'. Internal space including backup · '+bytes(selection.needed)+' needed, '+bytes(lastNative.free_bytes)+' free.':
     blocked?'Setup needs review.':'Internal storage available · '+bytes(lastNative.free_bytes);
   $('initial-selection').classList.toggle('error',!!short);
   $('initial-status').classList.toggle('error',error||blocked);
@@ -92,7 +93,10 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   work(async()=>{
    const original=profile;
    const check=()=>{if(original!==activeProfile)throw Error('The selected world changed. Reopen Setup.');};
-   try{await action(check);}catch(e){tell(e.message,true);throw e;}
+   try{await action(check);}catch(e){
+    if(info()?.state==='empty'&&local.startsWith('Copying'))selection=null;
+    tell(e.message,true);throw e;
+   }
    finally{waiting=false;stop=false;}
   });
  }
@@ -103,7 +107,7 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   check();
   if(picked.cancelled){tell('Selection cancelled.');return;}
   if(!picked.token||picked.profile!==profile)throw Error('Select the client for this profile again.');
-  selection=picked;tell('');
+  selection=picked;tell('');$('initial-build').scrollIntoView({block:'nearest'});
  });
  $('initial-pause').onclick=async()=>{
   try{stop=true;tell((await api('initial_pause')).message);}
@@ -165,7 +169,7 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
    if(!/^[A-Za-z0-9_]{1,19}$/.test(login)||!/^[!-~]{1,19}$/.test(password))
     throw Error('Enter a local TAKP name using letters, numbers or underscores and a password without spaces. Use 1–19 ASCII characters each.');
   };
-  if(profile==='takp'&&!info().account&&lastNative.alive)checkLogin();
+  if(profile==='takp'&&!info().account&&(lastNative.alive||info().state!=='resume'))checkLogin();
   tell('Preparing the server runtime…');await openRuntime(true);check();
   let current=state().initial;
   if(!['empty','staged','resume'].includes(current?.state))
@@ -179,7 +183,7 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   check();
   if(current.state==='empty'){
    const receipt=await copy();check();args.token=receipt.token;selection=null;
-   lastState=await api('state');
+   lastState=await api('state');check();
   }
   tell('Installing the client runtime and DirectX helpers…');
   await installHelpers();check();

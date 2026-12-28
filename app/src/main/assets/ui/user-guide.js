@@ -3,12 +3,14 @@
 (()=>{
  const topics={
   'first-setup':{
-   title:'Choose a setup path',group:'World setup',keywords:'first visit new setup existing files verify interrupted restore',
+   title:'Choose a setup path',group:'World setup',keywords:'first visit new setup existing files verify interrupted restore Build Initial World SD card folder ZIP dinput8',
    steps:['Choose your world on Play. For another copy of a world, open Worlds → Add world, enter a name, and choose its server template and client.',
     'In Manage → Setup, choose New setup for a fresh installation. Choose Use existing files for a world already on this device, or Restore a backup for a complete TRASC session ZIP.',
-    'In New setup, choose the files listed for this world, then review the proposed tasks. For an existing world, choose Verify this world to check the installed files.'],
+    'For an empty built-in world, choose your client ZIP or the folder containing eqgame.exe. In the Android picker, open the side menu to find your SD card. TRASC copies the client into internal storage and leaves the original untouched.',
+    'For TAKP, enter a local name and password. For Triptych, choose whether to compile dinput8.dll or use the matching package. Review Microsoft’s terms if you download the compiler.',
+    'Tap Build Initial World. Keep the device online, charging and the launcher open until startup and the first backup are verified. For manual imports and named worlds, review the proposed setup tasks. For installed worlds, use Verify this world.'],
    success:'Play shows the verified world or points to a specific unfinished check.',
-   trouble:'If setup was interrupted, open Use existing files and Review & resume. Review the remaining work before confirming it.'
+   trouble:'If interrupted, tap Resume build. Reselect the source if copying was interrupted. For manual setup, open Use existing files and Review & resume.'
   },
   'world-template':{
    title:'Prepare a world from a template',group:'World setup',keywords:'requirements template named world checksum SHA-256 client build database maps quests dependency ZIP maintainer',

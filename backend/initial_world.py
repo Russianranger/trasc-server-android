@@ -399,6 +399,8 @@ def run(e,args):
         r=dict(format=1,token=s['token'],pins=pins(e),profile=e.profile,state='running',
                compile=e.profile=='custom' and args.get('compile') is True,created=time.time())
         cp.write(e.work,JOURNAL,r)
+    if e.profile=='custom' and r.get('phase')=='compiler' and args.get('compile') is False:
+        r['compile']=False
     try:
         if 'verified' not in r:
             phase(e,r,'client','Checking the private client and local login settings')

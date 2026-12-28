@@ -72,6 +72,12 @@
   if(c.alive)return c.display_ready
    ?result('return',c.launch?.mode==='desktop'?'Return to desktop':'Return to game','The client is already open. Return without restarting it.')
    :result('working','Opening display…','The client is running. Waiting for its display.',{disabled:true});
+  const initial=s?.initial||n.initial;
+  if(['staged','resume','blocked'].includes(initial?.state)){
+   const task=s?.jobs?.find(j=>j.operation==='initial_world'&&['queued','running'].includes(j.status));
+   return result('setup',task?'View build progress':initial.state==='blocked'?'Review initial setup':'Resume build',
+    task?.progress?.message||initial.message||'Finish your first verified recovery point before playing.',{mode:'new'});
+  }
   if(e.checking)return result('working','Verifying installation…','TRASC is checking the files on this device.',{disabled:true});
   if(g.resumable)return result('setup','Resume setup','Continue the saved tasks after checking completed work.',{mode:'new'});
   if(!n.installed)return result('setup','Set up '+world,'Select your files or restore a backup to get started.',{mode:'new'});

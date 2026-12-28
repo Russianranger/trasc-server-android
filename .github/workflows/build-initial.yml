@@ -12,9 +12,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: ${{ fromJSON(contains(github.event.head_commit.message, '[custom-takp]') && '["custom","takp"]' || contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' || contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' || contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' || '["custom","traditional","takp"]') }}
+        family: ${{ fromJSON(contains(github.event.head_commit.message, '[cold-custom]') && '["custom","custom-cold"]' || contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' || contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' || contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' || '["custom","traditional","takp"]') }}
     env:
-      FAMILY: ${{ matrix.family }}
+      FAMILY: ${{ matrix.family == 'custom-cold' && 'custom' || matrix.family }}
     steps:
       - uses: actions/checkout@v4
       - name: Fetch and check the locked runtime and disposable inputs
@@ -27,8 +27,8 @@ jobs:
         id: programs
         with:
           path: offline-ci/programs
-          restore-keys: initial-v1-${{ matrix.family }}-
-          key: initial-v1-${{ matrix.family }}-${{ hashFiles('backend/*_build.py','backend/world_target.py','backend/world_sql.py','backend/inventory_bridge.py','backend/modern_bot_bridge.py','app/src/main/assets/server-runtime-lock.json') }}
+          restore-keys: initial-v1-${{ env.FAMILY }}-
+          key: initial-v1-${{ env.FAMILY }}-${{ hashFiles('backend/*_build.py','backend/world_target.py','backend/world_sql.py','backend/inventory_bridge.py','backend/modern_bot_bridge.py','app/src/main/assets/server-runtime-lock.json') }}
       - name: Prepare qualified source archives
         if: steps.programs.outputs.cache-matched-key == ''
         run: |
@@ -56,4 +56,4 @@ jobs:
       - name: Build Initial World offline, check recovery and launch again
         if: contains(github.event.head_commit.message, '[install]')
         run: |
-          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/programs:/fixtures:ro" -v "$PWD/offline-ci/fixtures:/inputs:ro" qualified python3 -u /tests/rehearse_initial.py "$FAMILY"
+          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/programs:/fixtures:ro" -v "$PWD/offline-ci/fixtures:/inputs:ro" qualified python3 -u /tests/rehearse_initial.py "$FAMILY" "${{ matrix.family == 'custom-cold' && 'cold' || 'cached' }}"

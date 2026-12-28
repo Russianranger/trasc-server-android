@@ -14,6 +14,7 @@ from test_takp_client import pe32
 
 assets=Path('/inputs')
 family=sys.argv[1]
+cold_build='cold' in sys.argv[2:]
 
 
 def client(e):
@@ -41,7 +42,26 @@ def exercise(e):
     def source(options):
         assert options['ref']==initial.pins(e)['source']
         fixture.source(e)
-        shutil.copytree(Path('/fixtures/bin.staged'),e.work/'server/bin.staged')
+        if cold_build:
+            return
+        staged=e.work/'server/bin.staged'
+        shutil.copytree(Path('/fixtures/bin.staged'),staged)
+        if family=='custom':
+            # Test-only relocation between two Docker imports of the same
+            # pinned rootfs. The production runtime fingerprint includes
+            # per-container inode, device and ctime. Reject the stale copy,
+            # then bind the disposable copy to this container and require
+            # every source, feature and binary hash to pass. A second,
+            # cold rehearsal exercises the unmodified on-device build path.
+            target=initial.triptych
+            if not target.ready_build(e,staged):
+                info=cp.read(staged,'build-info.json')
+                identity=initial.su.custom_runtime_identity(e)
+                assert info['runtime_identity']!=identity
+                info['runtime_identity']=identity
+                cp.write(staged,'build-info.json',info)
+                assert target.ready_build(e,staged)
+                print('PASS stale Docker instance rejected and fixture copy verified',flush=True)
     # The prepared archive is reimported using the original method, with
     # the same bytes and recipe as the independent cold build.
     def import_fixture(options):
@@ -69,7 +89,12 @@ def exercise(e):
         e.download=download
     def no_build(*args,**kwargs):
         raise AssertionError('A qualified staged server should not be compiled twice')
-    e.build=no_build
+    if not cold_build:
+        e.build=no_build
+    else:
+        assert family=='custom'
+        e.config['jobs']=3
+        e.save()
     assert e.state()['initial']['state']=='staged'
     try:
         work=e.enqueue('initial_world',dict(args))
@@ -83,6 +108,9 @@ def exercise(e):
                 print('Review',name,row['state'],row['detail'][:260])
         raise
     assert result['state']=='complete',result
+    if cold_build:
+        assert cp.read(e.work,cp.REPORT)['build']=='built'
+        e.build=no_build
     point=cp.read(e.work,cp.PREVIOUS)
     cp.verify(e.work,point)
     report=cp.read(e.work,cp.REPORT)
@@ -107,7 +135,7 @@ def exercise(e):
 
 
 if __name__=='__main__':
-    if len(sys.argv)>2:
+    if 'acquire' in sys.argv[2:]:
         initial._fetch_seed(type('Seed',(),dict(profile=family,check_cancel=lambda self:None))(),assets/'checked-seed.zip')
     else:
         e=fixture.isolated(family)
