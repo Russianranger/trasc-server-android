@@ -3,9 +3,9 @@
 // workspace. Never open a picker or begin a write as a side effect of a reload.
 (()=>{
  const worlds={
-  custom:['Triptych','Choose a RoF2 folder or ZIP on your device or SD card. TRASC supplies the Triptych database.'],
-  traditional:['Traditional','Choose a clean RoF2 folder or ZIP on your device or SD card. TRASC supplies the PEQ database.'],
-  takp:['TAKP','Choose a Windows TAKP 2.1 or 2.2 folder or ZIP. The database is included.']
+  custom:['Triptych','Choose a RoF2 folder or ZIP on your device or SD card.'],
+  traditional:['Traditional','Choose a clean RoF2 folder or ZIP on your device or SD card.'],
+  takp:['TAKP','Choose a Windows TAKP 2.1 or 2.2 folder or ZIP.']
  };
  const panels={'profile-drawer':'world-toggle','manual-drawer':'controls-toggle'};
  const cardGroup=document.querySelector('#welcome .world-cards');

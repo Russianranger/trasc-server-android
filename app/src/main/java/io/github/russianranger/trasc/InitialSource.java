@@ -35,7 +35,11 @@ final class InitialSource {
         if(folder){
             SafLonImport.Provider docs=new SafLonImport.Provider(resolver,uri,true,false);
             InitialClient plan=InitialClient.folder(profile,docs,docs.root());
-            if(output!=null)copy(plan,output,docs::open);
+            if(output!=null){
+                copy(plan,output,docs::open);
+                if(cancelled||!stamp.equals(InitialClient.folder(profile,docs,docs.root()).stamp()))
+                    throw new IOException("Game folder changed or the copy was cancelled. Choose the folder again.");
+            }
             return plan;
         }
         try(ParcelFileDescriptor fd=resolver.openFileDescriptor(uri,"r")){
@@ -89,6 +93,7 @@ final class InitialSource {
                 Files.createFile(tmp.resolve(".owned"));
                 copied=0;cancelled=false;
                 InitialClient plan=open(resolver,tmp.resolve("game"));
+                if(cancelled)throw new InterruptedIOException("Client copy cancelled");
                 JSONObject receipt=new JSONObject().put("format",1).put("profile",profile).put("token",token)
                     .put("files",plan.count()).put("bytes",plan.bytes).put("stamp",stamp);
                 Files.write(tmp.resolve("input.json"),receipt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8),

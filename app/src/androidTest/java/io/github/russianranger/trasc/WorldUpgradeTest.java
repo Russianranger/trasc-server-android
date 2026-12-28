@@ -158,7 +158,7 @@ final class WorldUpgradeTest {
         Path source=Files.createTempFile(context.getCacheDir().toPath(),"client",".zip");
         try{
             try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(Files.newOutputStream(source))){
-                for(String entry:new String[]{"game/eqgame.exe","game/maps/test.map"}){
+                for(String entry:new String[]{"game/eqgame.exe","game/test.eqg"}){
                     z.putNextEntry(new java.util.zip.ZipEntry(entry));
                     z.write(new byte[]{1,2,3});z.closeEntry();
                 }
@@ -206,6 +206,7 @@ final class WorldUpgradeTest {
         }
         if(!seed) {
             verifyInitialSource(context);
+            InitialFolderTest.verify(context);
             checkStorage(runtime);
             checkFullRestore(runtime,context,version);
             checkIndependentProfile(runtime,context,"traditional");

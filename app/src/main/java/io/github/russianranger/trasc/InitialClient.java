@@ -92,9 +92,17 @@ final class InitialClient {
         return plan;
     }
     private void validate()throws IOException {
-        boolean mac=names.containsKey("eqmac.exe");
+        HashSet<String> root=new HashSet<>();
+        for(Map.Entry<String,Entry> f:files.entrySet()){
+            if(f.getValue().size>0&&!f.getKey().contains("/"))root.add(f.getKey().toLowerCase(Locale.ROOT));
+        }
+        boolean mac=root.contains("eqmac.exe");
         if(mac!=profile.equals("takp"))throw new IOException(mac?"Select TAKP for this client.":"Choose a TAKP 2.1 or 2.2 client with eqmac.exe.");
-        if(!names.containsKey("eqgame.exe")||bytes==0)throw new IOException("Incomplete game folder");
+        if(!root.contains("eqgame.exe")||root.stream().noneMatch(n->n.endsWith(".s3d")||!mac&&n.endsWith(".eqg")))
+            throw new IOException("Choose the full game folder with eqgame.exe and its zone and model files.");
+        if(mac&&(!root.containsAll(Arrays.asList("eqmain.dll","eqgfx_dx8.dll","eqstr_en.txt"))
+                ||!root.contains("spells_en.txt")&&!root.contains("spells_us.txt")))
+            throw new IOException("Select the complete Windows TAKP 2.1 or 2.2 game folder with its DLLs and spell data.");
         if(names.containsKey("trasc-client.json"))throw new IOException("Choose the original game files. For a saved world use Restore a backup.");
     }
     long required(){return 2*bytes+(profile.equals("custom")?14:10)*GIB;}

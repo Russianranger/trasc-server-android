@@ -479,7 +479,10 @@ def _activate(e,point,have_source,live,plan, *, initial=False):
     checks = ['server','database','scripts','opcodes','bots','rules']
     if client:
         checks.append('client_data')
-    setup_workflow.scan(e,dict(checks=checks,allow_database_start=True),automatic=True)
+    # The first installer performs the complete Setup scan after activating
+    # this record. Avoid hashing the same quest and server files twice.
+    if not initial:
+        setup_workflow.scan(e,dict(checks=checks,allow_database_start=True),automatic=True)
     cp.quiesce(e)
     # Modified scripts must be durable too, but have their own baseline
     # for future comparisons and remain editable between updates.

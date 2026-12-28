@@ -228,6 +228,9 @@ def _content(e):
             if not (e.work/'server/assets').exists():
                 # The qualified checkout already supplies all patch and login opcodes.
                 archive=cp.confined(e.work,'incoming/initial-assets.zip')
+                # This generated archive was reserved at the empty-world gate.
+                # A process death during its creation can leave a partial ZIP.
+                archive.unlink(missing_ok=True)
                 try:
                     with zipfile.ZipFile(archive,'x') as z:
                         for folder in ('utils/patches','loginserver/login_util'):

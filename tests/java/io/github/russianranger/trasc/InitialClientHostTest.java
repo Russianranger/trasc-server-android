@@ -33,9 +33,9 @@ public final class InitialClientHostTest {
     public static void main(String[] args)throws Exception{
         Path dir=Files.createTempDirectory("client-test");
         try{
-            try(ZipFile z=zip(dir,"EQ/eqgame.exe","EQ/maps/a.dat","elsewhere.txt")){
+            try(ZipFile z=zip(dir,"EQ/eqgame.exe","EQ/maps/a.dat","EQ/poknowledge.eqg","elsewhere.txt")){
                 InitialClient c=InitialClient.archive("custom",z);
-                check(c.count()==2&&c.bytes==6&&c.required()==14*InitialClient.GIB+12);
+                check(c.count()==3&&c.bytes==9&&c.required()==14*InitialClient.GIB+18);
                 Path out=dir.resolve("game");
                 c.copy(out,e->z.getInputStream(z.getEntry(e.id)),true,n->{});
                 check(Files.size(out.resolve("maps/a.dat"))==3&&!Files.exists(out.resolve("elsewhere.txt")));
@@ -44,12 +44,12 @@ public final class InitialClientHostTest {
                 reject(()->InitialClient.archive("takp",z));
                 check(c.stamp().equals(InitialClient.archive("custom",z).stamp()));
             }
-            try(ZipFile z=zip(dir,"eqgame.exe","EQMac.exe")){
-                check(InitialClient.archive("takp",z).count()==2);
+            try(ZipFile z=zip(dir,"eqgame.exe","EQMac.exe","eqmain.dll","eqgfx_dx8.dll","eqstr_en.txt","spells_us.txt","global_chr.s3d")){
+                check(InitialClient.archive("takp",z).count()==7);
                 reject(()->InitialClient.archive("traditional",z));
             }
             for(String bad:new String[]{"../save","other/eqgame.exe","EQGAME.exe","/absolute","files\\data","trasc-client.json","x:mode","a//b","eqgame.exe/data"}){
-                try(ZipFile z=zip(dir,"eqgame.exe",bad)){reject(()->InitialClient.archive("custom",z));}
+                try(ZipFile z=zip(dir,"eqgame.exe","global_chr.s3d",bad)){reject(()->InitialClient.archive("custom",z));}
             }
             Entry game=f("EqGame.exe",3);
             Provider docs=new Provider(game,f("zone.s3d",3));
@@ -63,7 +63,7 @@ public final class InitialClientHostTest {
             Provider large=new Provider(game,f("huge.s3d",6*InitialClient.GIB));
             InitialClient b=InitialClient.folder("traditional",large,root);
             check(b.required()==22*InitialClient.GIB+6&&!b.stamp().equals(a.stamp()));
-            for(Provider bad:new Provider[]{new Provider(),new Provider(game,root),new Provider(game,f("aux",-1)),
+            for(Provider bad:new Provider[]{new Provider(),new Provider(game),new Provider(game,root),new Provider(game,f("aux",-1)),
                  new Provider(game,f("../save",3)),new Provider(game,f("Eqgame.EXE",4)),
                  new Provider(game,f("big",MAX_BYTES))})reject(()->InitialClient.folder("traditional",bad,root));
             System.out.println("Initial client ZIP, folder, size, cancellation and damaged input checks passed");
