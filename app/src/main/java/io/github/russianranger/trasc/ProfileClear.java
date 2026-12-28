@@ -29,7 +29,7 @@ final class ProfileClear {
         // Keep this order stable across versions for interrupted transactions.
         if("custom".equals(id)) {
             for(String name:new String[]{"work","rootfs","backend","rootfs-previous","rootfs-install",
-                    "work-session-previous","rootfs-session-previous","session-stage"})roots.add(home.resolve(name));
+                    "work-session-previous","rootfs-session-previous","session-stage","client-backend","client-runtime-install"})roots.add(home.resolve(name));
         } else roots.add(home);
         roots.add(new ClientTransientPaths(profiles.base,id).tmp.toPath());
         roots.add(new ClientTransientPaths(profiles.base,id,true).tmp.toPath());
@@ -76,7 +76,10 @@ final class ProfileClear {
         Path home=profiles.home(id).toPath();
         for(String marker:new String[]{"session-swap.properties","work/backups/world-update/pending.json",
                 "work/backups/world-update/pending.json.new","work/run/traditional-deploy.json",
-                "work/run/takp-binaries-swap.json","work/backups/gameplay-rules-pending.json"}){
+                "work/run/traditional-stage.json","work/run/source-update.json","work/run/takp-binaries-swap.json",
+                "work/run/takp-assets-swap.json","work/run/takp-maps-swap.json","work/run/takp-quests-swap.json",
+                "work/backups/custom-deployment/journal.json","work/backups/custom-deployment/journal.events",
+                "work/backups/matched-update/pending.json","work/backups/gameplay-rules-pending.json"}){
             Path current=home;
             for(String part:marker.split("/")){
                 current=current.resolve(part);

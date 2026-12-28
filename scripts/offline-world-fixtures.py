@@ -4,14 +4,22 @@ import json
 import subprocess
 import sys
 import urllib.request
+import time
 import zipfile
 from pathlib import Path
 import shutil
 
 
 def fetch(url, target, digest=None):
-    with urllib.request.urlopen(url, timeout=180) as src, target.open('wb') as dst:
-        shutil.copyfileobj(src, dst, 1024*1024)
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(url, timeout=180) as src, target.open('wb') as dst:
+                shutil.copyfileobj(src, dst, 1024*1024)
+            break
+        except urllib.error.HTTPError as error:
+            if attempt == 4 or error.code not in (429,500,502,503,504):
+                raise
+            time.sleep(3 * 2**attempt)
     if digest:
         with target.open('rb') as src:
             assert hashlib.file_digest(src, 'sha256').hexdigest() == digest, target.name

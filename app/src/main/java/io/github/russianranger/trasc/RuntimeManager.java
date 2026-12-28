@@ -368,10 +368,13 @@ public final class RuntimeManager {
     private String storagePrefs(String id){return "custom".equals(id)?"world-storage":"world-storage-"+id;}
 
     private void clearPreferences(String id)throws IOException {
-        android.content.SharedPreferences controls=context.getSharedPreferences("client-controls",Context.MODE_PRIVATE);
-        android.content.SharedPreferences.Editor edit=controls.edit();
-        for(String key:controls.getAll().keySet())if(key.startsWith(id+"."))edit.remove(key);
-        if(!edit.commit()||!context.getSharedPreferences("client-compatibility-warnings",Context.MODE_PRIVATE)
+        for(String group:new String[]{"client-controls","companion-crops"}){
+            android.content.SharedPreferences prefs=context.getSharedPreferences(group,Context.MODE_PRIVATE);
+            android.content.SharedPreferences.Editor edit=prefs.edit();
+            for(String key:prefs.getAll().keySet())if(key.startsWith(id+"."))edit.remove(key);
+            if(!edit.commit())throw new IOException("Could not reset this world's controls");
+        }
+        if(!context.getSharedPreferences("client-compatibility-warnings",Context.MODE_PRIVATE)
                 .edit().remove(id+".enabled").commit()||!context.getSharedPreferences(storagePrefs(id),Context.MODE_PRIVATE)
                 .edit().clear().commit())throw new IOException("Could not reset the selected world's preferences");
     }

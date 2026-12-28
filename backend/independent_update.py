@@ -5,6 +5,7 @@ Keep the existing adapters as the authority for each server and client.
 """
 from pathlib import Path
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -12,7 +13,6 @@ import time
 import client_addons
 import content_baseline as baseline
 import custom_deployment as files
-import gameplay_rules
 import inventory_bridge
 import modern_bot_bridge
 import setup_workflow
@@ -154,19 +154,54 @@ def _roster(e):
             for t,fields in cols.items()}
 
 
+def _rules(e):
+    # TAKP requires notes on insert. Preserve the distinction between NULL
+    # and an empty note, including tabs, quotes and newlines in user text.
+    have_notes = len(e.mysql("SHOW COLUMNS FROM rule_values LIKE 'notes';").splitlines()) > 1
+    notes = ',HEX(notes)' if have_notes else ''
+    result = e.mysql('SELECT ruleset_id,HEX(rule_name),HEX(rule_value)'+notes+
+                     ' FROM rule_values ORDER BY ruleset_id,rule_name;',timeout=120)
+    rows = set()
+    for line in result.splitlines()[1:]:
+        row = tuple(line.split('\t'))
+        if (len(row) != (4 if have_notes else 3) or not re.fullmatch(r'[0-9]+',row[0])
+                or not re.fullmatch(r'(?:[A-F0-9]{2})+',row[1])
+                or any(v != 'NULL' and not re.fullmatch(r'(?:[A-F0-9]{2})*',v) for v in row[2:])):
+            raise ValueError('Invalid saved gameplay rule')
+        rows.add(row)
+    if not rows:
+        raise ValueError('No saved gameplay rules found')
+    return rows
+
+
+def _restore_rules(e,missing):
+    # Only use the validated hex rows captured in memory from this database.
+    rows = sorted(missing)
+    have_notes = len(rows[0]) == 4
+    columns = 'ruleset_id,rule_name,rule_value' + (',notes' if have_notes else '')
+    fields = 'rule_value=VALUES(rule_value)' + (',notes=VALUES(notes)' if have_notes else '')
+    for pos in range(0,len(rows),100):
+        tuples = []
+        for row in rows[pos:pos+100]:
+            encoded = ['NULL' if v == 'NULL' else "UNHEX('"+v+"')" for v in row[1:]]
+            tuples.append('('+','.join([row[0],*encoded])+')')
+        e.mysql('INSERT INTO rule_values ('+columns+') VALUES '+','.join(tuples)+
+                ' ON DUPLICATE KEY UPDATE '+fields+';',timeout=120)
+
+
 def _preserved(e, before, rules, *, after_boot=False):
     after = _roster(e)
     if any(after.get(k) != digest for k,digest in before.items()):
         raise ValueError('Character, account or bot roster changed unexpectedly')
-    missing = rules.difference(map(tuple,gameplay_rules._rows(e)))
+    missing = rules.difference(_rules(e))
     if missing:
         if not after_boot:
             raise ValueError('Saved rule values changed unexpectedly')
         # World removes orphan rules during boot, even on a fully versioned
         # database. Keep the user's exact values after stopping the test
         # server, leave newly introduced rules alone, and read everything back.
-        gameplay_rules.restore(e,dict(rules=[list(row) for row in sorted(missing)]))
-        if rules.difference(map(tuple,gameplay_rules._rows(e))):
+        _restore_rules(e,missing)
+        if rules.difference(_rules(e)):
             raise ValueError('Saved gameplay rules could not be verified after startup')
     return len(missing)
 
@@ -389,7 +424,7 @@ def _activate(e,point,have_source,live,plan):
     quests_hash = _install_quests(e,plan)
     e.ensure_db(existing_only=True)
     roster = _roster(e)
-    rules = set(map(tuple,gameplay_rules._rows(e)))
+    rules = _rules(e)
     build = 'reused deployment'
     if not live:
         try:

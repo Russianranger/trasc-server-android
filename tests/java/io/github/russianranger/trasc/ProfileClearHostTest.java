@@ -54,6 +54,7 @@ public final class ProfileClearHostTest {
             worlds.put(id,player);write(player,id);write(home.resolve("work/client/current/eqgame.exe"),id);
             write(home.resolve("rootfs/etc/marker"),id);write(home.resolve("work/backups/local.zip"),id);
             write(home.resolve("work/builds/objects"),id);write(home.resolve("work/exports/profile.zip"),id);
+            write(home.resolve("client-backend/client.py"),id);write(home.resolve("client-runtime-install/stage"),id);
             write(home.resolve("backend/engine.py"),id);write(cache.toPath().resolve(id+"-client/zip"),id);
             write(new ClientTransientPaths(base,id).tmp.toPath().resolve("wine"),id);
         }
@@ -91,6 +92,7 @@ public final class ProfileClearHostTest {
             ProfileClear clear=new ProfileClear(p,cache,id);
             ProfileClear.Review info=clear.review();
             clear.clear(info,info.token,"CLEAR",preferences::add,i->{});
+            require(!Files.exists(p.home(id).toPath().resolve("client-backend"))&&!Files.exists(p.home(id).toPath().resolve("client-runtime-install")),"Detached client runtime files");
             require(!Files.exists(worlds.get(id))&&Files.readString(player).equals("new setup"),"Clear is profile-local");
         }
         require(new WorldProfiles(base).displayName(named).equals("Old friends")&&Files.readString(shared).equals("untouched"),"Registry and common recovery kept");

@@ -31,7 +31,7 @@ ROOTS = ('database', 'server', 'client/current', 'client/addon-locks.json',
          'logs/client-dll-deploy.json', 'logs/client-data-sync.json',
          'logs/client-spell-export.json', 'logs/client-spell-test.json',
          'backups/gameplay-rules-pending.json', PREVIOUS,
-         'run/traditional-deploy.json', 'run/traditional-stage.json',
+         'run/traditional-deploy.json', 'run/traditional-stage.json', 'run/traditional-bot-schema.json',
          'run/takp-binaries-swap.json', 'run/takp-assets-swap.json')
 MARGIN = 512 * 1024**2
 REQUIRED = ('settings.json', 'database/mysql', 'server/bin/world', 'client/current')

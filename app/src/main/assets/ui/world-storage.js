@@ -156,6 +156,9 @@
    for(const key of ['setup-mode','staged-setup','setup-follow']){
     try{localStorage.removeItem('trasc.'+key+'.'+r.profile);}catch{}
    }
+   try{
+    for(const key of Object.keys(localStorage))if(key.startsWith('trasc.panels.'+r.profile+'.'))localStorage.removeItem(key);
+   }catch{}
    reloadLauncher();
   });
  };
