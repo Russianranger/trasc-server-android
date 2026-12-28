@@ -15,7 +15,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
-/** Runs against 0.13.1 or 0.13.3, then against the upgraded package in the same Android sandbox. */
+/** Runs against 0.13.4, then against the upgraded package in the same Android sandbox. */
 final class WorldUpgradeTest {
     private WorldUpgradeTest() {}
     private static final String NAME = "Frost Keep";
@@ -71,6 +71,35 @@ final class WorldUpgradeTest {
         } finally {runtime.switchProfile("custom","world1");}
     }
 
+    private static void checkIndependentProfile(RuntimeManager runtime,String id) throws Exception {
+        runtime.switchProfile("world1",id);
+        try {
+            JSONObject args=new JSONObject().put("__profile",id);
+            String old="backups/database-20261222-142610-14fa.sql.gz";
+            Path root=runtime.work.toPath(), player=root.resolve("database/mysql/characters");
+            Files.createDirectories(player.getParent());
+            Files.write(player,new byte[]{12,34});
+            Files.createDirectories(root.resolve("backups"));
+            Files.write(root.resolve(old),new byte[]{55,66});
+            JSONObject review=runtime.worldStorage("world_storage_scan",args);
+            require(review.getJSONArray("items").length()==1,"Expected one backup for "+id);
+            args.put("confirmed",true).put("token",review.getString("token")).put("paths",new org.json.JSONArray().put(old));
+            runtime.worldStorage("world_storage_delete",args);
+            require(!Files.exists(root.resolve(old))&&Files.exists(player),"Backup cleanup touched live profile");
+            args=new JSONObject().put("__profile",id);
+            try(WorldProfiles.Lease lease=runtime.profiles.enter(id)){
+                runtime.profiles.beginSessionMaintenance();
+                try{
+                    review=runtime.profileData("profile_clear_review",args);
+                    require(review.getLong("files")>0,"Empty profile review");
+                    args.put("confirmed",true).put("typed","CLEAR").put("token",review.getString("token"));
+                    require(runtime.profileData("profile_clear",args).getBoolean("cleared"),"Reset failed");
+                    require(!Files.exists(player)&&runtime.profiles.current().equals(id),"Expected fresh profile");
+                } finally {runtime.profiles.endMaintenance();}
+            }
+        } finally {runtime.switchProfile(id,"world1");}
+    }
+
     private static void checkFullRestore(RuntimeManager runtime,Context context,String version) throws Exception {
         Path tmp=Files.createTempDirectory(context.getCacheDir().toPath(),"profile-restore");
         try {
@@ -116,7 +145,7 @@ final class WorldUpgradeTest {
         RuntimeManager runtime = RuntimeManager.get(context);
         boolean seed = "seed".equals(phase);
         require(seed || "verify".equals(phase), "Supply upgrade test phase");
-        require(seed ? ("0.13.1-beta".equals(version) || "0.13.3-beta".equals(version)) : "0.13.4-beta".equals(version), "Unexpected installed version " + version);
+        require(seed ? "0.13.4-beta".equals(version) : "0.14.0-beta".equals(version), "Unexpected installed version " + version);
         Path customFile = runtime.profiles.home("custom").toPath().resolve("work/backups/original-world.sql");
         byte[] customBytes = "Triptych upgrade baseline\n".getBytes(StandardCharsets.UTF_8);
         if(seed) {
@@ -140,6 +169,8 @@ final class WorldUpgradeTest {
         if(!seed) {
             checkStorage(runtime);
             checkFullRestore(runtime,context,version);
+            checkIndependentProfile(runtime,"traditional");
+            checkIndependentProfile(runtime,"takp");
         }
         JSONObject state = runtime.nativeState();
         require("world1".equals(state.getString("profile")) && NAME.equals(state.getString("profile_label"))

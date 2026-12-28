@@ -31,6 +31,7 @@ public final class RuntimeManager {
     volatile boolean sessionBusy;
     private volatile Process process;
     private String token;
+    private volatile ProfileClear.Review clearReview;
     private volatile String recoveryError;
     private volatile String sessionRecoveryError;
     void requireRecovered()throws IOException {if(sessionRecoveryError!=null)throw new IOException(sessionRecoveryError);if(recoveryError!=null)throw new IOException(recoveryError);}
@@ -40,7 +41,7 @@ public final class RuntimeManager {
     private RuntimeManager(Context c) {
         context=c;profiles=new WorldProfiles(c.getFilesDir());
         home=c.getFilesDir();work=new File(home,"work");rootfs=new File(home,"rootfs");
-        try {AllProfileSwap.recover(c.getFilesDir());profiles.reload();applyAllPreferences();bindProfile(profiles.current());} catch(IOException e){recoveryError="Profile recovery failed: "+e.getMessage();status=recoveryError;}
+        try {AllProfileSwap.recover(c.getFilesDir());profiles.reload();applyAllPreferences();ProfileClear.recoverAll(profiles,context.getCacheDir(),this::clearPreferences);bindProfile(profiles.current());} catch(IOException e){recoveryError="Profile recovery failed: "+e.getMessage();status=recoveryError;}
         logMaintenance.schedule(new TimerTask(){@Override public void run(){
             synchronized(RuntimeManager.this){
                 if(sessionBusy)return;
@@ -50,7 +51,7 @@ public final class RuntimeManager {
     }
     private void bindProfile(String id)throws IOException {
         if (!profiles.ids().contains(id)) throw new IOException("Create this world first");
-        boundProfile=id;home=profiles.home(id);work=new File(home,"work");rootfs=new File(home,"rootfs");
+        clearReview=null;boundProfile=id;home=profiles.home(id);work=new File(home,"work");rootfs=new File(home,"rootfs");
         if(sessionRecoveryError==null)recoveryError=null;token=null;process=null;
         recoverSessionSwap();
         File previous=new File(home,"rootfs-previous");
@@ -364,14 +365,58 @@ public final class RuntimeManager {
         } catch(IOException|RuntimeException unavailable) {return -1;}
     }
 
+    private String storagePrefs(String id){return "custom".equals(id)?"world-storage":"world-storage-"+id;}
+
+    private void clearPreferences(String id)throws IOException {
+        android.content.SharedPreferences controls=context.getSharedPreferences("client-controls",Context.MODE_PRIVATE);
+        android.content.SharedPreferences.Editor edit=controls.edit();
+        for(String key:controls.getAll().keySet())if(key.startsWith(id+"."))edit.remove(key);
+        if(!edit.commit()||!context.getSharedPreferences("client-compatibility-warnings",Context.MODE_PRIVATE)
+                .edit().remove(id+".enabled").commit()||!context.getSharedPreferences(storagePrefs(id),Context.MODE_PRIVATE)
+                .edit().clear().commit())throw new IOException("Could not reset the selected world's preferences");
+    }
+
+    JSONObject profileData(String operation,JSONObject args)throws Exception {
+        requireRecovered();
+        ClientRuntime client=ClientRuntime.get(context);
+        synchronized(client){synchronized(this) {
+            String id=boundProfile;
+            if(!id.equals(args.optString("__profile"))||!id.equals(profiles.current()))
+                throw new IOException("Active profile changed. Review this world again.");
+            if(alive()||installing||archiveBusy||sessionBusy||client.alive()||client.busy)
+                throw new IOException("Stop the client and server runtime and finish transfers before clearing a world");
+            client.releaseIdleResources();
+            ProfileClear target=new ProfileClear(profiles,context.getCacheDir(),id);
+            JSONObject result=new JSONObject().put("profile",id).put("name",profiles.displayName(id));
+            if("profile_clear_review".equals(operation)){
+                clearReview=target.review();
+                return result.put("token",clearReview.token).put("bytes",clearReview.bytes).put("files",clearReview.files);
+            }
+            ProfileClear.Review prior=clearReview;
+            clearReview=null;
+            if(!"profile_clear".equals(operation)||!Boolean.TRUE.equals(args.opt("confirmed")))
+                throw new IOException("Confirm removal of this profile's data");
+            try{
+                target.clear(prior,args.getString("token"),args.getString("typed"),this::clearPreferences,index->{});
+                bindProfile(id);
+                client.bindProfile(id);
+                return result.put("cleared",true).put("free_bytes",home.getUsableSpace());
+            }catch(Exception failure){
+                if(new File(profiles.base,".clear-"+id).exists())
+                    recoveryError="Profile clear interrupted. Reopen the app to finish recovery.";
+                throw failure;
+            }
+        }}
+    }
+
     JSONObject worldStorage(String operation,JSONObject args)throws Exception {
         requireRecovered();
-        if(!"custom".equals(boundProfile)||!boundProfile.equals(profiles.current())||!boundProfile.equals(args.optString("__profile")))
-            throw new IOException("Switch to the Custom world and scan again");
+        if(WorldProfiles.isAdditional(boundProfile)||!boundProfile.equals(profiles.current())||!boundProfile.equals(args.optString("__profile")))
+            throw new IOException("Choose the active built-in world and scan again");
         JSONObject result=new JSONObject().put("profile",boundProfile);
         if(operation.equals("world_storage_retention")) {
             if(!(args.opt("enabled") instanceof Boolean))throw new IOException("Choose a retention setting");
-            WorldStorage.retention(work,args.getBoolean("enabled"));
+            WorldStorage.retention(work,boundProfile,args.getBoolean("enabled"));
             return result.put("enabled",args.getBoolean("enabled"));
         }
         if(operation.equals("world_storage_delete")) {
@@ -383,19 +428,19 @@ public final class RuntimeManager {
                 if(!(request.get(i) instanceof String))throw new IOException("Invalid backup selection");
                 selected.add(request.getString(i));
             }
-            long removed=WorldStorage.delete(work,selected,args.getString("token"),args.optString("discard",""));
-            context.getSharedPreferences("world-storage",Context.MODE_PRIVATE).edit()
+            long removed=WorldStorage.delete(work,boundProfile,selected,args.getString("token"),args.optString("discard",""));
+            context.getSharedPreferences(storagePrefs(boundProfile),Context.MODE_PRIVATE).edit()
                 .putLong("removed_bytes",removed).putLong("deleted_ms",System.currentTimeMillis()).apply();
             return result.put("removed",removed).put("free_bytes",home.getUsableSpace());
         }
-        WorldStorage.Review review=WorldStorage.scan(work);
+        WorldStorage.Review review=WorldStorage.scan(work,boundProfile);
         org.json.JSONArray rows=new org.json.JSONArray();
         for(WorldStorage.Item item:review.items)rows.put(new JSONObject().put("path",item.path).put("kind",item.kind)
                 .put("created",item.created).put("bytes",item.bytes).put("files",item.files).put("suggested",item.suggested));
         JSONObject totals=new JSONObject();
         for(WorldStorage.Item item:review.items)totals.put(item.kind,totals.optLong(item.kind)+item.bytes);
         totals.put("scanned_ms",System.currentTimeMillis()).put("app_bytes",installedBytes()).put("retain_latest",review.retain);
-        context.getSharedPreferences("world-storage",Context.MODE_PRIVATE).edit().putString("scan",totals.toString()).apply();
+        context.getSharedPreferences(storagePrefs(boundProfile),Context.MODE_PRIVATE).edit().putString("scan",totals.toString()).apply();
         return result.put("items",rows).put("token",review.token).put("retain",review.retain)
                 .put("can_discard",review.canDiscard).put("protected_folders",review.protectedFolders)
                 .put("app_bytes",totals.getLong("app_bytes")).put("free_bytes",home.getUsableSpace());
@@ -464,8 +509,8 @@ public final class RuntimeManager {
             .put("client",ClientRuntime.get(context).state())
             .put("android_sdk",android.os.Build.VERSION.SDK_INT).put("device",android.os.Build.MODEL);
         metadata.put("log_retention",LogRetention.count(work));
-        if("custom".equals(boundProfile)) {
-            android.content.SharedPreferences storage=context.getSharedPreferences("world-storage",Context.MODE_PRIVATE);
+        if(!WorldProfiles.isAdditional(boundProfile)) {
+            android.content.SharedPreferences storage=context.getSharedPreferences(storagePrefs(boundProfile),Context.MODE_PRIVATE);
             metadata.put("app_bytes",installedBytes());
             if(storage.contains("scan"))metadata.put("last_storage_scan",new JSONObject(storage.getString("scan","{}")));
             if(storage.contains("deleted_ms"))metadata.put("last_storage_cleanup",new JSONObject()

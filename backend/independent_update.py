@@ -221,7 +221,12 @@ def _quest_plan(e):
         base = files.read(e,root/baseline.NAME)['entries']
     if metadata.get('repo') and metadata['repo'].rstrip('/').removesuffix('.git').lower() != repo.lower():
         raise ValueError('This world uses a different quest repository. Your scripts were left intact.')
-    folder,desired = _quest_target(e,live)
+    # The signed-off content tree is already known, even when a player
+    # added or edited local scripts. No download is needed to keep them.
+    if base and files.identity(base) == expected:
+        folder,desired = None,base
+    else:
+        folder,desired = _quest_target(e,live)
     counts = {}
     retained = []
     changes = {}
@@ -345,7 +350,12 @@ def _current(e, record):
         return False
     if _asset_digest(e) != record.get('assets'):
         return False
-    cp.verify_files(e,record)
+    try:
+        cp.verify_files(e,record)
+    except ValueError:
+        # Re-evaluate against the actual deployment and export receipts.
+        # The copy step still refuses unmanaged edits and locked files.
+        return False
     e.ensure_db(existing_only=True)
     if record.get('schema') != _database(e):
         return False
@@ -429,8 +439,26 @@ def _activate(e,point,have_source,live,plan):
     restored_rules = _preserved(e,roster,rules,after_boot=True)
     if not _current(e,record) or not _live(e):
         raise ValueError('Server or client verification changed during startup')
+    checks = ['server','database','scripts','opcodes','bots','rules']
+    if client:
+        checks.append('client_data')
+    setup_workflow.scan(e,dict(checks=checks,allow_database_start=True),automatic=True)
     cp.quiesce(e)
-    cp.flush_installed(e,record,[])
+    # Modified scripts must be durable too, but have their own baseline
+    # for future comparisons and remain editable between updates.
+    changed = dict(installed)
+    removed = []
+    for name,new in plan['changes'].items():
+        path = cp.confined(plan['root'],name)
+        if new:
+            changed[path.relative_to(e.work).as_posix()] = new['sha256']
+        else:
+            removed.append(path)
+    if plan['changes']:
+        for name in (baseline.NAME,plan['marker']):
+            path = cp.confined(plan['root'],name)
+            changed[path.relative_to(e.work).as_posix()] = su._digest(path,e.check_cancel)
+    cp.flush_installed(e,dict(installed=changed),removed)
     cp.write(e.work,cp.ACTIVE,record)
     retained = plan['retained']
     return dict(status='review' if retained else 'verified',active=revision(e),build=build,

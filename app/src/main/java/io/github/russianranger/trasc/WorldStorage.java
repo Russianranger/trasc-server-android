@@ -43,18 +43,25 @@ final class WorldStorage {
         final Map<String,Object> previous;
         final String previousId;
         boolean found;
-        Controls(File work)throws IOException {
+        final String profile;
+        Controls(File work,String profile)throws IOException {
+            if(!Arrays.asList("custom","traditional","takp").contains(profile))
+                throw new IOException("Choose a built-in world to manage its backups");
+            this.profile=profile;
             store=new StorageFiles.Store(work);
             policy=new StorageFiles.Policy(store);
             policy.requireReady();
             for(String marker:new String[]{PREVIOUS+".new",ROOT+"/pending.json",ROOT+"/pending.json.new",
                     "backups/gameplay-rules-pending.json","backups/matched-update/pending.json",
-                    "backups/custom-deployment/journal.json","backups/custom-deployment/journal.events","run/source-update.json"}) {
+                    "backups/custom-deployment/journal.json","backups/custom-deployment/journal.events","run/source-update.json",
+                    "run/traditional-stage.json","run/traditional-deploy.json","run/takp-binaries-swap.json",
+                    "run/takp-quests-swap.json","run/takp-assets-swap.json","run/takp-maps-swap.json"}) {
                 if(store.exists(marker))throw new IOException("Finish pending recovery before cleaning up this world");
             }
             if(store.exists(ROOT))store.requireDirectory(store.resolve(ROOT));
             StorageFiles.hash(digest,"TRASC world storage v1");
             StorageFiles.hash(digest,store.root.toString());
+            StorageFiles.hash(digest,profile);
             StorageFiles.hash(digest,policy.signature);
             StorageFiles.hash(digest,String.valueOf(store.identity.fileKey()));
             if(store.exists(RETAIN)&&!store.realFile(RETAIN))throw new IOException("Invalid retention setting");
@@ -75,9 +82,9 @@ final class WorldStorage {
             }
             StorageFiles.hash(digest,Boolean.toString(review.canDiscard));
         }
-        private static String id(Map<String,Object> manifest)throws IOException {
+        private String id(Map<String,Object> manifest)throws IOException {
             Object value=manifest.get("id"),stamp=manifest.get("created"),inventory=manifest.get("inventory");
-            if(!Long.valueOf(1).equals(manifest.get("format"))||!"custom".equals(manifest.get("profile"))||
+            if(!Long.valueOf(1).equals(manifest.get("format"))||!profile.equals(manifest.get("profile"))||
                     !(value instanceof String)||!((String)value).matches(ID)||!(stamp instanceof Number)
                     ||!Double.isFinite(((Number)stamp).doubleValue())||((Number)stamp).doubleValue()<=0
                     ||!(inventory instanceof Map))throw new IOException("Invalid world recovery record. Cleanup blocked.");
@@ -173,8 +180,9 @@ final class WorldStorage {
         }
     }
 
-    static Review scan(File work)throws IOException {
-        Controls controls=new Controls(work);
+    static Review scan(File work)throws IOException {return scan(work,"custom");}
+    static Review scan(File work,String profile)throws IOException {
+        Controls controls=new Controls(work,profile);
         controls.collect(ROOT);
         if(!controls.previousId.isEmpty()&&!controls.found)throw new IOException("Restore point missing. Cleanup blocked.");
         controls.collect("builds");
@@ -185,8 +193,9 @@ final class WorldStorage {
         return controls.review;
     }
 
-    static void retention(File work,boolean enabled)throws IOException {
-        Controls controls=new Controls(work);
+    static void retention(File work,boolean enabled)throws IOException {retention(work,"custom",enabled);}
+    static void retention(File work,String profile,boolean enabled)throws IOException {
+        Controls controls=new Controls(work,profile);
         StorageFiles.Store store=controls.store;
         if(controls.review.retain==enabled)return;
         if(enabled) {
@@ -198,9 +207,12 @@ final class WorldStorage {
     }
 
     static long delete(File work,List<String> paths,String token,String discard)throws IOException {
+        return delete(work,"custom",paths,token,discard);
+    }
+    static long delete(File work,String profile,List<String> paths,String token,String discard)throws IOException {
         if(paths.isEmpty()||paths.size()>500||token==null||!token.matches("[a-f0-9]{64}"))
             throw new IOException("Review the selected backups first");
-        Review fresh=scan(work);
+        Review fresh=scan(work,profile);
         if(!fresh.token.equals(token))throw new IOException("Backups changed. Scan and review them again.");
         Set<String> wanted=new HashSet<>(paths);
         if(wanted.size()!=paths.size())throw new IOException("Duplicate storage selection");
@@ -211,7 +223,7 @@ final class WorldStorage {
             selected.add(item);
         }
         if(!wanted.isEmpty())throw new IOException("Only reviewed backup and cache entries may be removed");
-        Controls guard=new Controls(work);
+        Controls guard=new Controls(work,profile);
         long removed=0;
         for(Item item:selected) {
             StorageFiles.Store store=guard.store;

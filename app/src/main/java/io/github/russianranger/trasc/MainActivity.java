@@ -374,17 +374,22 @@ public final class MainActivity extends Activity {
                             runOnUiThread(()->pick(id,"template-save",profile,template,false));return;
                         }
                         case "native_files": result=runtime.browseFiles(args);break;
+                        case "profile_clear_review": case "profile_clear":
                         case "world_storage_scan": case "world_storage_delete": case "world_storage_retention":
                             // Drain outstanding requests without holding lifecycle monitors.
                             // The exclusive profile lease keeps writers out during long walks.
                             runtime.profiles.beginSessionMaintenance();
                             try {
                                 synchronized(clientRuntime) {synchronized(runtime) {
-                                    if(runtime.alive()||runtime.installing||runtime.sessionBusy||clientRuntime.alive()||clientRuntime.busy)
+                                    if(runtime.alive()||runtime.installing||runtime.archiveBusy||runtime.sessionBusy||clientRuntime.alive()||clientRuntime.busy)
                                         throw new IOException("Stop the game and server runtime before managing storage");
                                     service();
                                 }}
-                                result=runtime.worldStorage(operation,args);
+                                if(operation.startsWith("profile_clear")) {
+                                    result=runtime.profileData(operation,args);
+                                    if(operation.equals("profile_clear"))
+                                        runOnUiThread(()->{if(!isDestroyed()){controller.close();controller=createController();}});
+                                } else result=runtime.worldStorage(operation,args);
                             } finally {
                                 runtime.profiles.endMaintenance();
                                 if(!runtime.alive()&&!clientRuntime.alive())stopService(new Intent(MainActivity.this,ServerService.class));
@@ -392,7 +397,7 @@ public final class MainActivity extends Activity {
                             break;
                         case "file_delete_preview": case "file_delete":
                             synchronized(clientRuntime) {synchronized(runtime) {
-                                if(runtime.alive()||runtime.installing||runtime.sessionBusy||clientRuntime.alive()||clientRuntime.busy)
+                                if(runtime.alive()||runtime.installing||runtime.archiveBusy||runtime.sessionBusy||clientRuntime.alive()||clientRuntime.busy)
                                     throw new IOException("Stop the client and server runtime before deleting files");
                                 runtime.profiles.beginMaintenance();
                                 try {service();result=runtime.cleanupFiles(operation,args);}

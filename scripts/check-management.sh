@@ -44,7 +44,7 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     tests/java/io/github/russianranger/trasc/NamedWorldProfilesHostTest.java \
     tests/java/io/github/russianranger/trasc/WorldProfilesHostTest.java \
     tests/java/io/github/russianranger/trasc/SessionGateHostTest.java \
-    app/src/main/java/io/github/russianranger/trasc/StorageFiles.java app/src/main/java/io/github/russianranger/trasc/WorldStorage.java tests/java/io/github/russianranger/trasc/WorldStorageTest.java \
+    app/src/main/java/io/github/russianranger/trasc/StorageFiles.java app/src/main/java/io/github/russianranger/trasc/WorldStorage.java app/src/main/java/io/github/russianranger/trasc/ProfileClear.java tests/java/io/github/russianranger/trasc/ProfileClearHostTest.java tests/java/io/github/russianranger/trasc/WorldStorageTest.java \
     tests/java/io/github/russianranger/trasc/StorageFilesTest.java \
     app/src/main/java/io/github/russianranger/trasc/LocalLogs.java \
     app/src/main/java/io/github/russianranger/trasc/LogCatalog.java \
@@ -107,6 +107,7 @@ java -cp "$classes" io.github.russianranger.trasc.ServerRuntimeIdentityHostTest
 java -cp "$classes" io.github.russianranger.trasc.ServerRuntimeArchiveHostTest
 java -cp "$classes" io.github.russianranger.trasc.StorageFilesTest
 java -Xmx48m -cp "$classes" io.github.russianranger.trasc.WorldStorageTest
+java -Xmx48m -cp "$classes" io.github.russianranger.trasc.ProfileClearHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientProfilePolicyHostTest
 java -cp "$classes" io.github.russianranger.trasc.ClientTransientPathsHostTest

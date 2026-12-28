@@ -11,6 +11,7 @@
  const tools=document.createElement('details');tools.className='navigation-tools';tools.id='world-tools';
  tools.innerHTML='<summary>Troubleshooting · individual update tools</summary><div class="navigation-tools-body"></div>';
  root.prepend(card);
+ const labels={custom:'Triptych',traditional:'Traditional EQEmu',takp:'TAKP'};
  let last='',visible=false;
  function details(report){
   const key=JSON.stringify(report);if(last===key)return;last=key;
@@ -27,6 +28,10 @@
   if(report.active)line(body,'Installed revision · '+report.active.slice(0,12));
   if(report.build)line(body,'Server · '+report.build+' · '+report.startup);
   if(report.features)line(body,'Offline bots · '+report.features.bots+' · Inventory Move · '+report.features.move);
+  if(report.quest_commit)line(body,'Quest revision · '+report.quest_commit.slice(0,12));
+  if(report.schema)group('Database verification',Object.entries(report.schema).map(([k,v])=>k.replaceAll('_',' ')+' · '+v));
+  if(report.opcodes)line(body,'Server opcode and patch files · '+report.opcodes+' checked');
+  if(report.server_only)line(body,'No local client was installed. Client files were skipped.');
   if(report.nms?.length){
    const preserved=report.nms.filter(v=>['locked','local edit'].includes(v.state)).length;
    line(body,'NMS client files · '+(report.nms.length-preserved)+' of '+report.nms.length+' match the target'+(preserved?' · '+preserved+' preserved':''));
@@ -51,8 +56,8 @@
   group('Preserved local files',(report.preserved||[]));
  }
  function render(){
-  const n=lastNative,s=lastState?.profile==='custom'?lastState:null,data=s?.world_update;
-  const show=activeProfile==='custom'&&n?.installed&&(!n.alive||!!data);
+  const n=lastNative,s=lastState?.profile===activeProfile?lastState:null,data=s?.world_update;
+  const show=!!labels[activeProfile]&&n?.profile===activeProfile&&n?.installed&&(!n.alive||!!data);
   if(visible!==!!show){
    visible=!!show;card.hidden=!visible;
    // Setup temporarily borrows cards and leaves comment anchors. Move
@@ -76,30 +81,31 @@
   $('world-undo').hidden=!data?.previous;
   $('world-undo').disabled=waiting;
   const upgrade=data?.installed&&data.installed!==data.target;
-  $('world-rev').textContent=upgrade?data.installed.slice(0,8)+' → '+data.target.slice(0,8):data?.target?'Triptych · '+data.target.slice(0,8):'TRASC Custom · RoF2';
+  $('world-rev').textContent=upgrade?data.installed.slice(0,8)+' → '+data.target.slice(0,8):data?.target?labels[activeProfile]+' · '+data.target.slice(0,8):labels[activeProfile];
   $('world-result').textContent=job?.progress?.message||(
-    data?.pending&&!job?'Restart the runtime to complete recovery.':
+    data?.pending&&!job?data.message||'Restart the runtime to complete recovery.':
     lastClientNative?.alive?'Exit the game to update this world.':
     s?.running?'Updating will save zones and stop the server. Exit any connected games first.':
     !n.alive?'Open the runtime automatically, back up this world and update the server, database and client.':
-    upgrade&&['current','verified','review'].includes(r.status)?'Triptych update available for pets, bots, quests and zone saves. Play offline now or update when connected. Allow about 1 GB for the download and time for a server build.':
+    activeProfile==='custom'&&upgrade&&['current','verified','review'].includes(r.status)?'Triptych update available for pets, bots, quests and zone saves. Play offline now or update when connected. Allow about 1 GB for the download and time for a server build.':
     r.message||'Back up and update the server, database, scripts and client together.');
   $('world-backup').textContent=data?.previous?'Recovery point · '+new Date(data.created*1000).toLocaleString():'A verified backup is required before any files are replaced.';
   details(r);
  }
  async function run(restore){
-  if(activeProfile!=='custom')throw Error('Select TRASC Custom.');
+  const selected=activeProfile;
+  if(!labels[selected]||lastNative?.profile!==selected)throw Error('Choose the active built-in world.');
   if(!lastNative.alive)await api('runtime_start');
   const s=await api('state');
-  if(activeProfile!=='custom'||s.profile!=='custom'||!s.world_update)throw Error('This update requires the stock Triptych world.');
-  const args={__profile:'custom'};
+  if(activeProfile!==selected||s.profile!==selected||!s.world_update||s.world_update.pending)throw Error('World changed or recovery is pending. Reopen Updates.');
+  const args={__profile:selected};
   if(restore){
    const id=s.world_update.previous;
    if(!id||id!==lastState?.world_update?.previous)throw Error('The recovery point changed. Refresh and try again.');
-   if(!confirm('Restore the world saved '+new Date(s.world_update.created*1000).toLocaleString()+'? Your current progress will be backed up separately before restoring.'))return;
+   if(!confirm('Restore '+labels[selected]+' saved '+new Date(s.world_update.created*1000).toLocaleString()+'? Your current progress will be backed up separately before restoring.'))return;
    Object.assign(args,{checkpoint:id,confirmed:true});
   }
-  if(!restore)args.native_dinput8=$('client-native-dll')?.checked!==false;
+  if(!restore&&selected==='custom')args.native_dinput8=$('client-native-dll')?.checked!==false;
   await job(restore?'world_restore':'world_update',args);
  }
  Object.assign(operationLabels,{world_update:'Updating world',world_restore:'Restoring previous world'});

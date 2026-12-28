@@ -42,7 +42,7 @@ def rehearse(e):
     assert 'global/local-script.txt' in result['preserved'] and protected.read_text()=='retained'
     previous=update.status(e)['previous']
     assert e.dispatch('world_update',{})['checkpoint']==previous
-    assert len(requests)==1
+    assert len(requests)==(0 if e.profile=='takp' else 1), requests
     print('PASS repeated offline check reused deployment, client export and recovery point',flush=True)
     e.ensure_db(existing_only=True)
     e.mysql('UPDATE fixture_progress SET id=36;')

@@ -18,11 +18,30 @@
   </div>
   <details id="storage-options"><summary>Future updates and restore point</summary>
    <label class="check"><input type="checkbox" id="storage-keep"> Clean up after successful updates</label>
-   <small>Keep the new restore point. Remove the one it replaces and the temporary build created by that update. Restores and failed updates keep their safety copies.</small>
+   <small>Keep the new restore point. Remove the one it replaces and eligible temporary build files. Restores and failed updates keep their safety copies.</small>
    <div id="storage-last" hidden><p>This removes your one-tap way back. Keep a separate profile backup first.</p><button id="storage-discard" class="danger">Review removing restore point</button></div>
   </details>
- </div>`;
+ </div>
+ <details id="profile-clear-panel">
+  <summary>Clear profile data</summary>
+  <p id="profile-clear-description"></p>
+  <button type="button" id="profile-clear-review" class="secondary">Review profile data</button>
+  <div id="profile-clear-check" hidden>
+   <p id="profile-clear-summary" role="status"></p>
+   <label>Type CLEAR to confirm<input id="profile-clear-word" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="5"></label>
+   <div class="buttons">
+    <button type="button" id="profile-clear-cancel" class="secondary">Cancel</button>
+    <button type="button" id="profile-clear-submit" class="danger" disabled>Clear profile permanently</button>
+   </div>
+  </div>
+ </details>`;
  $('files-session-backup').before(card);
+ const builtIn=()=>['custom','traditional','takp'].includes(activeProfile);
+ let clearReview=null;
+ function forgetClear(){
+  clearReview=null;$('profile-clear-check').hidden=true;$('profile-clear-word').value='';
+  $('profile-clear-submit').disabled=true;
+ }
  let review=null,working=false,selected=new Set(),confirmation=null;
  const types={partial:'Incomplete world backup',progress:'Newer progress saved before a restore',checkpoint:'Older world backup',build:'Update build cache',database:'Database backup',players:'Player backup',restore:'Restore previous world',interrupted:'Unfinished cleanup'};
  const size=n=>n==null||n<0?'Unavailable':n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?(n/1e6).toFixed(1)+' MB':Math.ceil(n/1000)+' KB';
@@ -43,14 +62,22 @@
   controls();
  }
  function controls(){
-  card.hidden=activeProfile!=='custom';
+  card.hidden=!activeProfile||activeProfile!==lastNative?.profile;
+  $('storage-scan').hidden=!builtIn();
   const n=lastNative,c=lastClientNative;
-  if(!working&&review&&(card.hidden||!cleanupStopped())){reset();$('storage-note').textContent='Scan again with the game closed.';}
+  if(!working&&review&&(card.hidden||!builtIn()||review.profile!==activeProfile||!cleanupStopped())){reset();$('storage-note').textContent='Scan again with the game closed.';}
   const blocked=working||!!busy;
   $('storage-scan').textContent=working?'Working…':n?.alive?'Stop runtime & scan':'Scan storage';
   $('storage-scan').disabled=blocked||!n||!c||n.installing||n.session_busy||c.alive||c.busy||lastState?.jobs?.some(j=>['queued','running'].includes(j.status));
+  const label=n?.profile_label||worldRecord()?.name||'this profile';
+  $('profile-clear-description').textContent='Clear all app data for '+label+', including characters, accounts, bots, settings, server, client, imports and internal backups. The profile stays available for a fresh setup. Other worlds and backups saved outside this profile are kept.';
+  if(clearReview&&(clearReview.profile!==activeProfile||!cleanupStopped()))forgetClear();
+  $('profile-clear-review').disabled=$('storage-scan').disabled||!!clearReview;
+  $('profile-clear-submit').disabled=blocked||!clearReview||!cleanupStopped()||$('profile-clear-word').value!=='CLEAR';
+  $('profile-clear-cancel').disabled=working;
   if(!working&&!review){
    if(c?.alive||c?.busy){delete $('storage-note').dataset.result;$('storage-note').textContent='Exit the game to scan its backups.';}
+   else if(!builtIn())$('storage-note').textContent='Manage this saved profile.';
    else if(!$('storage-note').dataset.result)$('storage-note').textContent='Check full world backups, build caches and database saves. Your live game stays untouched.';
   }
   const locked=blocked||!review||!cleanupStopped();
@@ -93,14 +120,48 @@
   suggest();
  }
  async function task(label,fn){
-  if(working||busy||activeProfile!=='custom')return;
+  if(working||busy||!activeProfile||activeProfile!==lastNative?.profile)return;
   working=window.worldStorageBusy=true;busy++;controls();renderSessionControls();
   $('storage-note').textContent=label;$('storage-note').dataset.result='yes';
   try{await fn();}
   catch(e){reset();$('storage-note').textContent=e.message+' Scan again to check remaining files.';notice(e.message,true);}
   finally{working=window.worldStorageBusy=false;busy--;renderSessionControls();controls();poll().catch(()=>{});}
  }
+ $('profile-clear-word').oninput=controls;
+ $('profile-clear-cancel').onclick=()=>{forgetClear();controls();$('storage-note').textContent='Cancelled. Your profile is unchanged.';};
+ $('profile-clear-panel').ontoggle=()=>{if(!$('profile-clear-panel').open){forgetClear();controls();}};
+ $('profile-clear-review').onclick=async()=>{
+  const id=activeProfile;
+  if(lastNative?.alive&&!confirm('Save and stop the server and runtime to review this profile? Exit connected games first.'))return;
+  reset();forgetClear();
+  await task('Measuring the selected profile…',async()=>{
+   if(lastNative?.alive){await api('runtime_stop');lastNative=await api('native_state');}
+   if(!cleanupStopped()||id!==activeProfile)throw Error('Wait for this world and the game to stop.');
+   const r=await api('profile_clear_review');
+   if(!r.token||r.profile!==id||id!==activeProfile)throw Error('World changed. Review it again.');
+   clearReview=r;
+   $('storage-note').textContent='Review the selected profile before clearing it.';
+   $('profile-clear-summary').textContent=r.name+' · '+size(r.bytes)+' across '+r.files.toLocaleString()+' files. This includes every internal restore point for this world. Save a Single Profile Backup elsewhere first if you want to keep your progress.';
+   $('profile-clear-check').hidden=false;
+   $('profile-clear-word').scrollIntoView({block:'nearest'});
+  });
+ };
+ $('profile-clear-submit').onclick=async()=>{
+  const r=clearReview,typed=$('profile-clear-word').value;
+  if(!r||r.profile!==activeProfile||typed!=='CLEAR'||!cleanupStopped())return;
+  forgetClear();
+  await task('Clearing '+r.name+'…',async()=>{
+   const result=await api('profile_clear',{token:r.token,typed,confirmed:true});
+   if(result.profile!==r.profile||!result.cleared)throw Error('Could not confirm the reset.');
+   for(const key of ['setup-mode','staged-setup','setup-follow']){
+    try{localStorage.removeItem('trasc.'+key+'.'+r.profile);}catch{}
+   }
+   reloadLauncher();
+  });
+ };
  $('storage-scan').onclick=async()=>{
+  if(!builtIn())return;
+  forgetClear();
   if(lastNative?.alive&&!confirm('Save and stop the local server and runtime to measure backups? Exit all connected clients first.'))return;
   if(card.dataset.controllerCardCollapsed==='true')card.querySelector('h3').click();
   reset();
@@ -140,7 +201,7 @@
  };
  $('storage-keep').onchange=async()=>{
   clearPrompt();const enabled=$('storage-keep').checked;
-  if(enabled&&!confirm('After each verified update, permanently remove the restore point it replaces and that update’s new build cache? This leaves the new restore point in place.')){$('storage-keep').checked=false;return;}
+  if(enabled&&!confirm('After each verified update, permanently remove the restore point it replaces and eligible temporary build files? This leaves the new restore point in place.')){$('storage-keep').checked=false;return;}
   await task('Saving cleanup preference…',async()=>{
    await api('world_storage_retention',{enabled});
    reset();$('storage-note').textContent=enabled?'Cleanup enabled for future verified updates. No files were deleted.':'Automatic cleanup off. Your backups are unchanged.';

@@ -164,3 +164,8 @@ body[data-profile=traditional][data-scene=bots]{--scene-image:url('classic-gamep
 #world-storage .storage-row small{font:400 12px/1.4 system-ui,sans-serif;color:var(--muted);margin-top:2px}
 #world-storage #storage-scan{flex:none}
 #world-storage .section-title{flex-wrap:wrap}
+
+#profile-clear-panel{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}
+#world-storage #profile-clear-panel summary{color:var(--red,#efab96)}
+#profile-clear-check{padding:12px;border-left:3px solid var(--red,#efab96);overflow-wrap:anywhere}
+#profile-clear-word{max-width:180px;display:block;letter-spacing:.13em;margin:7px 0 12px}

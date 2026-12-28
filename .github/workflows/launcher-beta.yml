@@ -1,11 +1,11 @@
 name: Verify and package launcher beta
 on:
   push:
-    branches: [feature/one-tap-world, fix/thor-world-0131, fix/thor-world-0132, fix/thor-storage-0133, fix/thor-triptych-0134]
+    branches: [feature/one-tap-world, fix/thor-world-0131, fix/thor-world-0132, fix/thor-storage-0133, fix/thor-triptych-0134, feature/world-tools-0140]
 permissions:
   contents: read
 concurrency:
-  group: launcher-beta
+  group: launcher-beta-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   regression:
@@ -100,11 +100,11 @@ jobs:
         run: |
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleRelease
           python3 scripts/reuse-launcher-native.py verify --apk app/build/outputs/apk/release/app-release-unsigned.apk --receipt dist/native-reuse.json
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.13.4-unsigned.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/trasc-server-android-beta-0.14.0-unsigned.apk
           cp backend/matched-release.json dist/
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" dist/
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging dist/*.apk > dist/apk-badging.txt
-          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='109' versionName='0.13.4-beta'" dist/apk-badging.txt
+          grep -F "package: name='io.github.russianranger.trasc.release' versionCode='110' versionName='0.14.0-beta'" dist/apk-badging.txt
           grep -F "native-code: 'arm64-v8a'" dist/apk-badging.txt
           git rev-parse HEAD > dist/launcher-commit.txt
           (cd dist && sha256sum *.apk apksigner.jar > SHA256SUMS)
@@ -151,11 +151,8 @@ jobs:
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --no-daemon --max-workers=2 assembleDebug assembleDebugAndroidTest
       - name: Build the selected signed debug upgrade baseline
         timeout-minutes: 6
-        env:
-          PET_BASELINE: ${{ contains(github.event.head_commit.message, '[from-0133]') }}
         run: |
-          baseline=a2e619ecee6e51fb85b6b36329c658796e3c690d
-          if [ "$PET_BASELINE" = true ]; then baseline=f1e504c4acc07a11aa3957823556da7a02845b46; fi
+          baseline=d769e621f28f1d981900c4a04593a06bd36cb08b
           git fetch --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/upgrade-previous" "$baseline"
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-previous" assembleDebug

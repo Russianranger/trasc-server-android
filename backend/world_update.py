@@ -47,7 +47,7 @@ def progress(engine, phase, message):
     if engine.current_job is not None:
         engine.current_job['progress'] = dict(phase=phase, message=message)
     cp.write(engine.work, cp.REPORT, dict(status='working', phase=phase, message=message,
-                                          target=target.COMMIT, time=time.time()))
+                                          target=independent.revision(engine) if independent.supported(engine) else target.COMMIT, time=time.time()))
     engine.check_cancel()
 
 
@@ -165,6 +165,8 @@ def _transaction(engine, task, action):
 def restore(engine, args):
     if not (target.supported(engine) or independent.supported(engine)):
         raise ValueError('Select the matching built-in world before restoring')
+    if args.get('__profile',engine.profile) != engine.profile:
+        raise ValueError('Profile changed. Reopen Updates.')
     if cp.confined(engine.work, cp.PENDING).exists():
         raise ValueError('Recovery is already pending')
     previous = cp.read(engine.work, cp.PREVIOUS)
@@ -190,6 +192,8 @@ def restore(engine, args):
         if active:
             cp.validate_binding(engine, active)
             cp.verify_files(engine, active)
+        elif independent.supported(engine):
+            active = independent._record(engine) or None
         return {'status': 'restored', 'message': 'Previous world restored. Your newer progress is saved separately.',
                 'restored': previous['id'], 'active': active and active.get('source_commit')}
     return _transaction(engine, activate, 'restore')
