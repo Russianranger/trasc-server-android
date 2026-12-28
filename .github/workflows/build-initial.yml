@@ -1,0 +1,44 @@
+name: Initial world ARM64
+on:
+  push:
+    branches: [feature/build-initial-0150]
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    if: contains(github.event.head_commit.message, '[initial]')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 145
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [custom, traditional, takp]
+    env:
+      FAMILY: ${{ matrix.family }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and check the locked runtime and disposable inputs
+        run: |
+          python3 scripts/offline-world-fixtures.py "$FAMILY"
+          docker import offline-ci/runtime.tar.gz qualified
+          rm offline-ci/runtime.tar.gz
+          mkdir -p offline-ci/programs
+      - uses: actions/cache/restore@v4
+        id: programs
+        with:
+          path: offline-ci/programs
+          key: initial-v1-${{ matrix.family }}-${{ hashFiles('backend/*_build.py','backend/world_target.py','backend/world_sql.py','backend/inventory_bridge.py','backend/modern_bot_bridge.py','app/src/main/assets/server-runtime-lock.json') }}
+      - name: Prepare qualified source archives
+        if: steps.programs.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/programs:/fixtures" qualified python3 -u /tests/qualify_offline_world.py prepare "$FAMILY"
+      - name: Cold compile the server without network
+        if: steps.programs.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm --network none -v "$PWD/backend:/opt/trasc:ro" -v "$PWD/tests:/tests:ro" -v "$PWD/offline-ci/programs:/fixtures" qualified python3 -u /tests/compile_initial.py "$FAMILY"
+          sudo chown -R "$(id -u):$(id -g)" offline-ci/programs
+      - uses: actions/cache/save@v4
+        if: steps.programs.outputs.cache-hit != 'true'
+        with:
+          path: offline-ci/programs
+          key: ${{ steps.programs.outputs.cache-primary-key }}
