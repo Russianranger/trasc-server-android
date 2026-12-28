@@ -31,7 +31,7 @@
  try{restored=!!sessionStorage.getItem('trasc.open-restored-setup');}catch{}
  const checkCount=12;
  const oldOpcodeWarning=r=>r.id==='scripts'&&(r.recheck_with_opcodes||/duplicate source support filename|server support files|(?:patch_|opcodes).*\.conf/i.test(r.detail||''));
- let opcodes;
+ let opcodes,initial;
  const followed=new Set();let followJob=null;
  const docks=new Map(),renderOriginal=window.renderReadiness;
  const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -400,6 +400,7 @@
   for(const [scope,label]of [['world_entry','I confirmed world entry'],['companion_summon','I confirmed companion summoning']])confirm.append(button('setup-confirm-'+scope,label,()=>work(async()=>{await api('setup_confirm',{scope,confirmed:true});})));
   confirm.append(named('p','setup-device-checks'));$('setup-body-final').append(confirm);
   const history=node('details');history.dataset.persistPanel='setup-history';history.append(node('summary','Activity & verification history'),named('ol','setup-events'),follow);
+  initial=window.createInitialWorld({root,work,openRuntime,installHelpers,locked,state,rememberMode,render});
   root.append(bar,planWrap,list,history,profileList);
   const update=named('article','installation-verification',undefined,'card');update.append(node('h3','Installed profile verification'),node('p','Completed operations refresh affected checks. Source update availability is separate.','hint'));
   const status=named('p','installation-verification-summary');status.setAttribute('role','status');update.append(status,button('installation-recheck','Verify installed profile',()=>window.openGuidedSetup('existing',true).catch(()=>{})));$('update-checklist').before(update);
@@ -452,7 +453,7 @@
     staged=JSON.parse(localStorage.getItem('trasc.staged-setup.'+profile)||'{}')||{};
    }catch{}
    if(typeof staged!=='object'||Array.isArray(staged))staged={};
-   mode=forcedMode||(fresh?'new':previous==='new'&&!evidence().ready?'new':'existing');
+   mode=forcedMode||(['staged','resume'].includes(lastNative?.initial?.state)||fresh?'new':previous==='new'&&!evidence().ready?'new':'existing');
   }
   const g=status(),e=g.evidence,s=state(),rows=e.rows||[],isHistorical=g.historical;
   if(s?.client?.imported&&staged.client){delete staged.client;saveFiles();}
@@ -571,6 +572,7 @@
   const summaries=$('setup-profile-summary');const ps=lastNative?.setup_profiles||{};const text=worldList.map(({id,name})=>{const p=ps[id],r=p?.saved?.rows||{};return name+': '+(p?.configured?Object.values(r).filter(v=>v.state==='verified').length+' saved checks verified':p?'Not configured':'Not inspected');}).join(' · ');if(summaries.textContent!==text)summaries.textContent=text;
   const events=$('setup-events'),eventText=JSON.stringify(e.events||[]);if(events.dataset.signature!==eventText){events.dataset.signature=eventText;events.replaceChildren();for(const v of [...(e.events||[])].reverse())events.append(node('li',new Date(v.at*1000).toLocaleTimeString()+' · '+v.text));}
   renderPlan();
+  initial.render(mode);
   if(typeof window.refreshCollapsiblePanels==='function')window.refreshCollapsiblePanels();
  }
  window.renderReadiness=function(){renderOriginal();render();};

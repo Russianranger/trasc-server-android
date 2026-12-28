@@ -67,9 +67,10 @@ final class SafLonImport {
         if(stages==null)return;
         for(File stage:stages){check();if(!Files.isSymbolicLink(stage.toPath())&&Files.isRegularFile(new File(stage,".incomplete").toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))LonInputTransfer.remove(stage);}
     }
-    private static final class Provider implements LonInputTransfer.Documents {
-        private final ContentResolver resolver;private final Uri uri;private final boolean folder;
-        Provider(ContentResolver resolver,Uri uri,boolean folder){this.resolver=resolver;this.uri=uri;this.folder=folder;}
+    static final class Provider implements LonInputTransfer.Documents {
+        private final ContentResolver resolver;private final Uri uri;private final boolean folder,monitor;
+        Provider(ContentResolver resolver,Uri uri,boolean folder){this(resolver,uri,folder,true);}
+        Provider(ContentResolver resolver,Uri uri,boolean folder,boolean monitor){this.resolver=resolver;this.uri=uri;this.folder=folder;this.monitor=monitor;}
         LonInputTransfer.Entry root()throws IOException {
             try{Uri document=DocumentsContract.buildDocumentUriUsingTree(uri,DocumentsContract.getTreeDocumentId(uri));return metadata(document);}
             catch(RuntimeException e){throw new IOException("Cannot open the selected document folder",e);}
@@ -91,15 +92,15 @@ final class SafLonImport {
             return new LonInputTransfer.Entry(id,name,DocumentsContract.Document.MIME_TYPE_DIR.equals(cursor.getString(2)),cursor.isNull(3)?-1:cursor.getLong(3),cursor.isNull(4)?0:cursor.getLong(4));
         }
         public List<LonInputTransfer.Entry> children(LonInputTransfer.Entry parent)throws IOException {
-            check();List<LonInputTransfer.Entry> result=new ArrayList<>();
+            if(monitor)check();List<LonInputTransfer.Entry> result=new ArrayList<>();
             try(Cursor cursor=resolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(uri,parent.id),COLUMNS,null,null,null)) {
                 if(cursor==null)throw new IOException("Cannot list "+parent.name);
-                while(cursor.moveToNext()){check();if(result.size()>=LonInputTransfer.MAX_FILES)throw new IOException("Too many documents in "+parent.name);result.add(entry(cursor));}
+                while(cursor.moveToNext()){if(monitor)check();if(result.size()>=LonInputTransfer.MAX_FILES)throw new IOException("Too many documents in "+parent.name);result.add(entry(cursor));}
                 return result;
             }catch(RuntimeException e){throw new IOException("Cannot list "+parent.name,e);}
         }
         public InputStream open(LonInputTransfer.Entry entry)throws IOException {
-            check();try{return resolver.openInputStream(folder?DocumentsContract.buildDocumentUriUsingTree(uri,entry.id):uri);}
+            if(monitor)check();try{return resolver.openInputStream(folder?DocumentsContract.buildDocumentUriUsingTree(uri,entry.id):uri);}
             catch(RuntimeException e){throw new IOException("Cannot open "+entry.name,e);}
         }
     }

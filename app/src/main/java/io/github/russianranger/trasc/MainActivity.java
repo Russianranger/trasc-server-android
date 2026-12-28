@@ -34,6 +34,7 @@ public final class MainActivity extends Activity {
     private String controllerProfile,controllerActivation;
     private ClientRuntime clientRuntime;
     private final ExecutorService tasks=Executors.newFixedThreadPool(3);
+    private volatile InitialSource initialSource;
     private String pickerId,pickerKind,exportPath;
     private boolean pickerGuided;
     private JSONObject pickerLauncher;
@@ -341,6 +342,11 @@ public final class MainActivity extends Activity {
                     JSONObject args=new JSONObject(input);Object result;
                     if(!Arrays.asList("native_state","client_native_state","runtime_log","logs","session_cancel","lon_input_state","lon_input_cancel").contains(operation))runtime.requireRecovered();
                     final String profile=operation.equals("native_state")?runtime.profiles.current():args.optString("__profile",submittedProfile);
+                    if(operation.equals("initial_copy_state")||operation.equals("initial_copy_cancel")){
+                        InitialSource selection=initialSource;
+                        if(selection==null||!profile.equals(runtime.profiles.current()))throw new IOException("Select a client first");
+                        reply(id,selection.progress(operation.equals("initial_copy_cancel")),null);return;
+                    }
                     if(operation.equals("lon_input_state")||operation.equals("lon_input_cancel")) {
                         reply(id,operation.equals("lon_input_cancel")?SafLonImport.cancel():SafLonImport.state(),null);return;
                     }
@@ -463,7 +469,15 @@ public final class MainActivity extends Activity {
                                 result=response.get("result");
                             }
                             break;
-                        case "world_update": case "world_restore":
+                        case "initial_copy": {
+                            InitialSource selected=initialSource;
+                            if(selected==null)throw new IOException("Reselect the client ZIP or folder");
+                            service();
+                            result=selected.stage(runtime,clientRuntime,getContentResolver(),args);
+                            initialSource=null;
+                            break;
+                        }
+                        case "initial_world": case "world_update": case "world_restore":
                         case "setup_scan": case "setup_plan": case "setup_run":
                         case "client_settings_save":
                         case "client_host_save": case "client_host_restore": case "client_4gb_apply": case "client_4gb_restore": case "client_4gb_download": case "client_spellbook_apply": case "client_spellbook_restore":
@@ -522,9 +536,9 @@ public final class MainActivity extends Activity {
         pickerGuided=guided&&("client".equals(kind)||"database".equals(kind));
         boolean allExport=kind.equals("session-export-all"),singleExport=kind.equals("session-export"),templateSave=kind.equals("template-save"),runtimeExport=kind.equals("runtime-export");
         boolean create=allExport||singleExport||templateSave||runtimeExport;
-        Intent intent=lonFolder?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport||singleExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
+        Intent intent=(lonFolder||kind.equals("initial-folder"))?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport||singleExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
         if(templateSave)intent.putExtra(Intent.EXTRA_TITLE,"trasc-world.json");
-        if(lonFolder||lonZip)intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if(lonFolder||lonZip||kind.startsWith("initial-"))intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date());
         if(allExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-All-Profiles-"+stamp+".zip");
         if(singleExport)intent.putExtra(Intent.EXTRA_TITLE,"TRASC-Profile-"+singleBackupName(profile)+"-"+stamp+".zip");
@@ -576,6 +590,20 @@ public final class MainActivity extends Activity {
         if(code!=RESULT_OK||data==null||data.getData()==null){if(transferLease!=null)transferLease.close();reply(id,new JSONObjectSafeCancelled().value,null);return;}
         if(transferLease==null){reply(id,null,new IOException("Reopen the file picker in the selected profile"));return;}
         Uri uri=data.getData();
+        if("initial-zip".equals(kind)||"initial-folder".equals(kind)){
+            boolean accepted=submit(()->{
+                try {
+                    boolean folder="initial-folder".equals(kind);
+                    InitialSource source=new InitialSource(uri,runtime.profiles.current(),folder);
+                    JSONObject picked=source.select(getContentResolver(),documentName(uri,folder?"Game folder":"Client ZIP"));
+                    initialSource=source;
+                    reply(id,picked,null);
+                }catch(Exception failure){reply(id,null,failure);}
+                finally{transferLease.close();}
+            });
+            if(!accepted){transferLease.close();reply(id,null,new IOException("Busy. Reopen the picker."));}
+            return;
+        }
         if("template-open".equals(kind)||"template-save".equals(kind)||"template-fingerprint".equals(kind)){
             boolean accepted=submit(()->{
                 try {

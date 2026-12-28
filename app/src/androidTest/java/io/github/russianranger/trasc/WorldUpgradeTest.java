@@ -15,7 +15,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
-/** Runs against 0.13.4, then against the upgraded package in the same Android sandbox. */
+/** Runs against 0.14.0, then against the upgraded package in the same Android sandbox. */
 final class WorldUpgradeTest {
     private WorldUpgradeTest() {}
     private static final String NAME = "Frost Keep";
@@ -154,13 +154,36 @@ final class WorldUpgradeTest {
         } finally { SessionArchive.removeTree(tmp.toFile()); }
     }
 
+    private static void verifyInitialSource(Context context) throws Exception {
+        Path source=Files.createTempFile(context.getCacheDir().toPath(),"client",".zip");
+        try{
+            try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(Files.newOutputStream(source))){
+                for(String entry:new String[]{"game/eqgame.exe","game/maps/test.map"}){
+                    z.putNextEntry(new java.util.zip.ZipEntry(entry));
+                    z.write(new byte[]{1,2,3});z.closeEntry();
+                }
+            }
+            byte[] before=Files.readAllBytes(source);
+            android.net.Uri uri=android.net.Uri.fromFile(source.toFile());
+            InitialSource picker=new InitialSource(uri,"traditional",false);
+            JSONObject result=picker.select(context.getContentResolver(),"client.zip");
+            require(result.getLong("bytes")==6&&result.getInt("files")==2,"Invalid decompressed size");
+            require(!result.has("uri")&&result.getLong("needed")>10L*1024*1024*1024,"Unexpected picker result");
+            try {
+                new InitialSource(uri,"takp",false).select(context.getContentResolver(),"client.zip");
+                throw new AssertionError("Accepted the wrong game for TAKP");
+            } catch(java.io.IOException correct){}
+            require(Arrays.equals(before,Files.readAllBytes(source)),"Source ZIP changed");
+        }finally{Files.deleteIfExists(source);}
+    }
+
     static String run(Instrumentation runner,String phase) throws Exception {
         Context context = runner.getTargetContext();
         String version = context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName;
         RuntimeManager runtime = RuntimeManager.get(context);
         boolean seed = "seed".equals(phase);
         require(seed || "verify".equals(phase), "Supply upgrade test phase");
-        require(seed ? "0.13.4-beta".equals(version) : "0.14.0-beta".equals(version), "Unexpected installed version " + version);
+        require(seed ? "0.14.0-beta".equals(version) : "0.15.0-beta".equals(version), "Unexpected installed version " + version);
         Path customFile = runtime.profiles.home("custom").toPath().resolve("work/backups/original-world.sql");
         byte[] customBytes = "Triptych upgrade baseline\n".getBytes(StandardCharsets.UTF_8);
         if(seed) {
@@ -182,6 +205,7 @@ final class WorldUpgradeTest {
             runtime.switchProfile("custom", id);
         }
         if(!seed) {
+            verifyInitialSource(context);
             checkStorage(runtime);
             checkFullRestore(runtime,context,version);
             checkIndependentProfile(runtime,context,"traditional");
