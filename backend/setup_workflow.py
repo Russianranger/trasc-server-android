@@ -434,7 +434,12 @@ def _check(engine, key, allow_start, args):
         if matched:
             return matched
         info = _read(engine, 'server/bin/build-info.json', {})
-        source = {'tree_sha256': info.get('source_tree_sha256', info.get('input_sha256')), 'revision': (info.get('source') or {}).get('commit')}
+        # Verify the installed deployment, even if the source was subsequently
+        # archived. TAKP records both the qualified revision and the build input
+        # fingerprint. The former excludes executable bits and cannot be used
+        # in place of the latter.
+        field = 'source_tree_sha256' if engine.profile == 'custom' else 'input_sha256'
+        source = {'tree_sha256': info.get(field), 'revision': (info.get('source') or {}).get('commit')}
         result = checklist._build(engine, 'server/bin', source)
         return _row(key, 'verified' if result['state'] == 'current' else 'attention', result['detail'], release=result.get('revision'))
     if key == 'maps':

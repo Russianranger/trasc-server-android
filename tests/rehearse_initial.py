@@ -71,7 +71,12 @@ def exercise(e):
     def no_build(*args,**kwargs):
         raise AssertionError('A qualified staged server should not be compiled twice')
     e.build=no_build
-    result=e.dispatch('initial_world',args)
+    try:result=e.dispatch('initial_world',args)
+    except Exception:
+        for name,row in initial.setup.load(e)['rows'].items():
+            if row['state'] not in ('optional','verified'):
+                print('Review',name,row['state'],row['detail'][:260])
+        raise
     assert result['state']=='complete',result
     point=cp.read(e.work,cp.PREVIOUS)
     cp.verify(e.work,point)
