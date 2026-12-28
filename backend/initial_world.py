@@ -271,6 +271,42 @@ def _fetch_seed(e,archive):
         tmp.unlink(missing_ok=True)
 
 
+def _traditional_bots(e,r):
+    """Initialize only the new pinned PEQ database. Never seed a populated schema."""
+    if (e.profile!='traditional' or not r.get('database_started')
+            or e.config.get('initial_owner')!=r.get('token') or not r.get('database_epoch')
+            or r['database_epoch']!=e.config.get('bot_database_epoch')):
+        raise ValueError('Traditional offline bots require the new installation database')
+    if r.get('bots_prepared'):
+        return
+    versions=e.mysql('SELECT bots_version FROM db_version;').splitlines()[1:]
+    if versions!=['0']:
+        raise ValueError('Unexpected bot version in the fresh PEQ seed. No bot tables were replaced.')
+    # The native enable command fetches master when bot_data is missing.
+    # Use the exact same 18-table bootstrap from this qualified checkout
+    # instead. Its checksum and absence preconditions are checked before SQL.
+    if not r.get('bots_started'):
+        if 'bot_data' in e.mysql('SHOW TABLES;').splitlines()[1:]:
+            raise ValueError('Found existing Traditional bots. The roster was preserved.')
+        r['bots_started']=True
+        cp.write(e.work,JOURNAL,r)
+    sql=e.source_root()/'utils/sql/bot_tables_bootstrap.sql'
+    matched_release.bootstrap_bots(e,sql)
+    expected=set(re.findall(r'CREATE TABLE `([a-z_]+)`',sql.read_text()))
+    if not expected.issubset(e.mysql('SHOW TABLES;').splitlines()[1:]):
+        raise ValueError('Traditional bot bootstrap did not finish. Partial tables have been preserved.')
+    active=e.mysql("SELECT ruleset_id FROM rule_sets WHERE name=COALESCE("
+                   "(SELECT NULLIF(value,'') FROM variables WHERE LOWER(varname)='ruleset'),'default');").splitlines()[1:]
+    if len(active)!=1 or not active[0].isdigit():
+        raise ValueError('No unambiguous active ruleset in the fresh PEQ seed')
+    # Enable native bot migrations in this *fresh* ruleset before deploy()
+    # records the initial roster and rules and runs database:updates.
+    e.mysql("INSERT INTO rule_values(ruleset_id,rule_name,rule_value) VALUES ("
+            +active[0]+",'Bots:Enabled','true') ON DUPLICATE KEY UPDATE rule_value='true';")
+    r.update(bots_prepared=True,bot_ruleset=int(active[0]))
+    cp.write(e.work,JOURNAL,r)
+
+
 def _database(e,r,args):
     if not r.get('database_started'):
         if e.config.get('database_imported') or any(cp.confined(e.work,'database').iterdir()):
@@ -298,6 +334,8 @@ def _database(e,r,args):
         raise ValueError('The database was replaced. Resuming setup would be unsafe.')
     r['database_epoch']=e.config.get('bot_database_epoch')
     cp.write(e.work,JOURNAL,r)
+    if e.profile=='traditional':
+        _traditional_bots(e,r)
     if e.profile=='takp' and not e.config.get('takp_local_accounts'):
         mac.create_account(e,dict(username=args.get('username',''),password=args.get('password','')))
 
@@ -326,6 +364,8 @@ def _activate(e,r,point):
         if not live:
             raise ValueError('Unexpected deployment during setup. No installed server was replaced.')
     report=independent._activate(e,point,True,live,independent._quest_plan(e),initial=True)
+    if e.profile=='traditional' and report['schema']['bots_version']!=independent.peq.BOTS_VERSION:
+        raise ValueError('Traditional bot migrations did not reach the supported version')
     setup.scan(e,dict(allow_database_start=True),automatic=True)
     rows=setup.load(e)['rows']
     for key,row in rows.items():

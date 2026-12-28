@@ -156,6 +156,9 @@ def exercise(e):
                 if row['state'] not in ('verified','optional')]
     print('Setup before Play',ui['setup']['ready'],incomplete,flush=True)
     assert ui['initial']['state']=='complete'
+    if family=='traditional':
+        assert report['schema']['bots_version']==9055
+        print('PASS PEQ bot tables and native migrations',report['schema'],flush=True)
     if family=='custom':
         assert len(report['nms'])==44 and len(report['sql'])==21
     print('PASS initial installation',family,report['build'],report['startup'],report['exported'],flush=True)
