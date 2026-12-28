@@ -12,7 +12,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: ${{ fromJSON(contains(github.event.head_commit.message, '[cold-custom]') && '["custom","custom-cold"]' || contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' || contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' || contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' || '["custom","traditional","takp"]') }}
+        family: >-
+          ${{ fromJSON(
+            contains(github.event.head_commit.message, '[cold-custom]') && '["custom","custom-cold"]' ||
+            contains(github.event.head_commit.message, '[custom-takp]') && '["custom","takp"]' ||
+            contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' ||
+            contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' ||
+            contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' ||
+            '["custom","traditional","takp"]') }}
     env:
       FAMILY: ${{ matrix.family == 'custom-cold' && 'custom' || matrix.family }}
     steps:
@@ -47,6 +54,18 @@ jobs:
       - name: Verify database download and prepare the installation rehearsal
         if: contains(github.event.head_commit.message, '[install]')
         run: |
+          if [ "${{ contains(github.event.head_commit.message, '[full-maps]') }}" = true ]; then
+            archive=eqemu-maps/zip/c73d6452bac7397b892091a82eebcaa4a1675084
+            if [ "$FAMILY" = takp ]; then archive=Mapstakp/zip/95cb9322b853e7ec2f67158b87442286315042eb; fi
+            curl -fLsS --retry 4 --max-time 480 "https://codeload.github.com/Russianranger/$archive" -o offline-ci/fixtures/maps.zip
+            python3 - <<'PY'
+          import os, zipfile
+          with zipfile.ZipFile('offline-ci/fixtures/maps.zip') as maps:
+              count = sum(p.filename.endswith('.map') for p in maps.infolist())
+              assert count == (178 if os.environ['FAMILY']=='takp' else 517), count
+              print('Complete map archive',count,'zone maps')
+          PY
+          fi
           if [ "$FAMILY" = traditional ]; then
             curl -fLsS --retry 4 https://codeload.github.com/ProjectEQ/projecteqquests/zip/9ba36e4641b695b0120d08357808a683fb3e3995 -o offline-ci/fixtures/quests.zip
           fi

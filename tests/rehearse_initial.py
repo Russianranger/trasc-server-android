@@ -39,7 +39,13 @@ def client(e):
 def exercise(e):
     assert e.work==Path('/work') and initial.status(e)['state']=='empty'
     args=client(e)
+    downloads=set()
+    def once(component):
+        if component in downloads:
+            raise AssertionError('Repeated download: '+component)
+        downloads.add(component)
     def source(options):
+        once('server')
         assert options['ref']==initial.pins(e)['source']
         fixture.source(e)
         if cold_build:
@@ -73,16 +79,19 @@ def exercise(e):
     def fetch(repo,ref,path):
         is_map=ref==initial.pins(e)['maps']
         if not is_map:assert ref==initial.pins(e)['quests']
+        once('maps' if is_map else 'quests')
         shutil.copyfile(assets/('maps.zip' if is_map else 'quests.zip'),path)
         return dict(repo=repo,commit=ref,ref=ref)
     e.github_download=fetch
     def seed(engine,archive):
+        once('seed')
         shutil.copyfile(assets/'checked-seed.zip',archive)
     initial._fetch_seed=seed
     if family=='custom':
         import matched_release
         pin=matched_release.pin()
         def download(url,dest):
+            once('dll')
             assert url==pin['url'],url
             shutil.copyfile(assets/'matched.tar.gz',dest)
             return dest
@@ -97,6 +106,15 @@ def exercise(e):
         e.save()
     assert e.state()['initial']['state']=='staged'
     try:
+        if family=='custom' and not cold_build:
+            # Exercise both halves of the native handoff. A real local
+            # compiler needs Wine and licensed tools on the handheld.
+            work=e.enqueue('initial_world',dict(args,compile=True))
+            e.queue.join()
+            assert work.get('result',{}).get('state')=='compiler',work.get('error')
+            assert not e.config['database_imported']
+            assert e.state()['initial']['phase']=='compiler'
+            print('PASS compiler handoff, continue with approved package',flush=True)
         work=e.enqueue('initial_world',dict(args))
         e.queue.join()
         if work['status']!='done':
@@ -117,6 +135,11 @@ def exercise(e):
     assert report['initial'] and report['checkpoint']==point['id']
     assert report['exported']==(2 if family=='takp' else 8)
     assert e.config['database_imported']
+    ui=e.state()
+    incomplete=[(row['id'],row['state'],row['detail'][:160]) for row in ui['setup']['rows']
+                if row['state'] not in ('verified','optional')]
+    print('Setup before Play',ui['setup']['ready'],incomplete,flush=True)
+    assert ui['initial']['state']=='complete'
     if family=='custom':
         assert len(report['nms'])==44 and len(report['sql'])==21
     print('PASS initial installation',family,report['build'],report['startup'],report['exported'],flush=True)
@@ -132,6 +155,7 @@ def exercise(e):
     assert e.start({})['endpoint'].startswith('127.0.0.1:')
     assert e.stop({})['clean_shutdown']
     print('PASS reuse offline, launch, first recovery and restart',family)
+    assert ui['setup']['ready'],incomplete
 
 
 if __name__=='__main__':
