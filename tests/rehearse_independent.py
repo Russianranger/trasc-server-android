@@ -36,7 +36,7 @@ def rehearse(e):
         return dict(repo=repo,ref=ref,commit=ref)
     e.github_download=get
     result=e.dispatch('world_update',{})
-    print('PASS updated',result['status'],result['schema'],result['counts'],result['build'],flush=True)
+    print('PASS updated',result['status'],result['schema'],result['counts'],result['build'],'saved rules reinstated',result['rules_restored'],flush=True)
     assert result['build']=='reused deployment' and result['startup']=='started and stopped cleanly'
     assert result['exported']==(2 if e.profile=='takp' else 8)
     assert 'global/local-script.txt' in result['preserved'] and protected.read_text()=='retained'

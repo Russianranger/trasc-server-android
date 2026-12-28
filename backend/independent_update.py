@@ -154,12 +154,21 @@ def _roster(e):
             for t,fields in cols.items()}
 
 
-def _preserved(e, before, rules):
+def _preserved(e, before, rules, *, after_boot=False):
     after = _roster(e)
     if any(after.get(k) != digest for k,digest in before.items()):
         raise ValueError('Character, account or bot roster changed unexpectedly')
-    if rules.difference(map(tuple,gameplay_rules._rows(e))):
-        raise ValueError('Saved rule values changed unexpectedly')
+    missing = rules.difference(map(tuple,gameplay_rules._rows(e)))
+    if missing:
+        if not after_boot:
+            raise ValueError('Saved rule values changed unexpectedly')
+        # World removes orphan rules during boot, even on a fully versioned
+        # database. Keep the user's exact values after stopping the test
+        # server, leave newly introduced rules alone, and read everything back.
+        gameplay_rules.restore(e,dict(rules=[list(row) for row in sorted(missing)]))
+        if rules.difference(map(tuple,gameplay_rules._rows(e))):
+            raise ValueError('Saved gameplay rules could not be verified after startup')
+    return len(missing)
 
 
 def _quest_cache(e):
@@ -417,7 +426,7 @@ def _activate(e,point,have_source,live,plan):
     if not e.stop({}).get('clean_shutdown'):
         raise ValueError('The test server did not shut down cleanly')
     e.ensure_db(existing_only=True)
-    _preserved(e,roster,rules)
+    restored_rules = _preserved(e,roster,rules,after_boot=True)
     if not _current(e,record) or not _live(e):
         raise ValueError('Server or client verification changed during startup')
     cp.quiesce(e)
@@ -428,7 +437,9 @@ def _activate(e,point,have_source,live,plan):
                 startup='started and stopped cleanly',schema=schema,quest_commit=record['quest_commit'],
                 counts=plan['counts'],preserved=retained[:100],preserved_count=len(retained),
                 exported=exported,server_only=not client,opcodes=len(assets),
-                preservation='Accounts, characters, bot roster and saved rules verified',
+                rules_restored=restored_rules,
+                preservation='Accounts, characters, bot roster and saved rules verified'
+                    + (' · '+str(restored_rules)+' saved rules reinstated after the startup test' if restored_rules else ''),
                 message=('Updated and verified. Review '+str(len(retained))+' preserved local script differences.'
                          if retained else 'World updated and verified. Ready to play.' if client
                          else 'Server updated and verified. No local client was imported.'))
