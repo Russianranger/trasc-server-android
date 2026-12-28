@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: ${{ fromJSON(contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' || contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' || contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' || '["custom","traditional","takp"]') }}
+        family: ${{ fromJSON(contains(github.event.head_commit.message, '[custom-takp]') && '["custom","takp"]' || contains(github.event.head_commit.message, '[custom-only]') && '["custom"]' || contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' || contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' || '["custom","traditional","takp"]') }}
     env:
       FAMILY: ${{ matrix.family }}
     steps:

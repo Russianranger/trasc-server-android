@@ -5,7 +5,6 @@ import secrets
 import shutil
 import time
 import zipfile
-from pathlib import Path
 
 import client_connection as connection
 import client_dll
@@ -50,8 +49,11 @@ def pins(e):
 
 
 def incomplete(e):
-    return (e.instance == e.profile and (e.work/JOURNAL).exists()
-            and cp.read(e.work,JOURNAL).get('state') != 'complete')
+    if e.instance != e.profile:
+        return False
+    if (e.work/JOURNAL).exists():
+        return cp.read(e.work,JOURNAL).get('state') != 'complete'
+    return (e.work/INPUT/'input.json').is_file()
 
 
 def _empty(e):
@@ -81,6 +83,12 @@ def status(e):
                 return dict(state='complete',message=record.get('message'),finished=record.get('finished'))
             if record.get('pins')!=pins(e):
                 raise ValueError('Build target changed. Keep the unfinished installation for review.')
+            if record.get('database_started'):
+                if (e.config.get('initial_owner')!=record['token'] or
+                        (record.get('database_epoch') and record['database_epoch']!=e.config.get('bot_database_epoch'))):
+                    raise ValueError('This database changed during setup. Review this profile before continuing.')
+            elif e.config.get('database_imported') or any(cp.confined(e.work,'database').iterdir()):
+                raise ValueError('A database appeared during setup. It has been left untouched.')
             return dict(state='resume',phase=record.get('phase'),message=record.get('message'),
                         compile=record.get('compile',False),account=bool(e.config.get('takp_local_accounts')),
                         token=record['token'])
@@ -88,7 +96,9 @@ def status(e):
             return dict(state='existing')
         receipt=cp.read(e.work,INPUT+'/input.json')
         if receipt:
-            if receipt.get('profile')!=e.profile:
+            if (receipt.get('format')!=1 or receipt.get('profile')!=e.profile
+                    or not re.fullmatch('[0-9a-f-]{32,36}',str(receipt.get('token','')))
+                    or not cp.confined(e.work,INPUT+'/game').is_dir()):
                 raise ValueError('Wrong profile for the staged client')
             return dict(state='staged',token=receipt['token'],bytes=receipt['bytes'])
         return dict(state='empty')
@@ -169,6 +179,24 @@ def _client(e,r):
         e._apply_client_changes(current,{host:desired})
 
 
+def _reject_unusable_input(e,r):
+    # A wrong executable is not a resumable build. Only remove the app's own
+    # unactivated staging copy. Preserve cancellation and every ambiguous case.
+    if r.get('phase')!='client' or e.cancel.is_set() or not _empty(e):
+        return
+    root=cp.confined(e.work,INPUT)
+    receipt=cp.read(root,'input.json',{})
+    if (not cp.confined(root,'.owned').is_file() or receipt.get('token')!=r['token']
+            or receipt.get('profile')!=e.profile or not cp.confined(root,'game').is_dir()):
+        return
+    rejected=cp.confined(e.work,'incoming/.initial-client-part')
+    if rejected.exists():
+        return
+    cp.confined(e.work,JOURNAL).unlink()
+    os.replace(root,rejected)
+    shutil.rmtree(rejected)
+
+
 def _source(e):
     if not cp.confined(e.work,'sources/current').exists():
         if e.profile=='custom':
@@ -208,6 +236,10 @@ def _content(e):
                     traditional_content.install(e,dict(kind='assets',file=archive.name))
                 finally:
                     archive.unlink(missing_ok=True)
+    marker=mac.MARKER if e.profile=='takp' else baseline.MAPS_MARKER
+    maps=cp.read(e.work,'maps/'+marker,{})
+    if maps.get('commit')!=pins(e)['maps']:
+        raise ValueError('Map source differs from the selected world target')
     if e.profile!='custom':
         actual=files.identity(baseline.inventory(e,cp.confined(e.work,'server/quests')))
         if actual!=independent.QUESTS[e.profile][2]:
@@ -237,6 +269,15 @@ def _fetch_seed(e,archive):
 
 
 def _database(e,r,args):
+    if not r.get('database_started'):
+        if e.config.get('database_imported') or any(cp.confined(e.work,'database').iterdir()):
+            raise ValueError('A database appeared during setup. It has been left untouched.')
+        e.config['initial_owner']=r['token']
+        e.save()
+        r['database_started']=True
+        cp.write(e.work,JOURNAL,r)
+    if e.config.get('initial_owner')!=r['token']:
+        raise ValueError('Cannot resume a different database installation')
     if not e.config.get('database_imported'):
         if e.profile=='takp':
             mac.initialize_database(e,{})
@@ -299,6 +340,14 @@ def _finish(e,r):
         raise ValueError('The installed world changed before backup. Verify the profile before continuing.')
     cp.verify_files(e,active)
     cp.quiesce(e)
+    # The first Custom install copies a complete build from staging. Do not
+    # carry two identical sets of server programs into the recovery point.
+    if e.profile=='custom':
+        staged=cp.confined(e.work,'server/bin.staged')
+        if staged.is_dir() and all(p.is_file() and not p.is_symlink() and
+                active['installed'].get('server/bin/'+p.name)==su._digest(p,e.check_cancel)
+                for p in staged.iterdir()):
+            shutil.rmtree(staged)
     # A crash during the final copy must not force another compile or SQL import.
     ident=report['checkpoint']
     saved=cp.read(e.work,cp.ROOT+'/'+ident+'/manifest.json')
@@ -339,6 +388,10 @@ def run(e,args):
     s=status(e)
     if s['state'] not in ('staged','resume') or not s.get('token') or s['token']!=args.get('token'):
         raise ValueError('Build Initial World needs an empty profile and its selected client. Existing files are protected.')
+    if e.profile=='takp' and not e.config.get('takp_local_accounts'):
+        if (not re.fullmatch('[a-zA-Z0-9_]{1,19}',args.get('username',''))
+                or not re.fullmatch('[!-~]{1,19}',args.get('password',''))):
+            raise ValueError('Enter a local TAKP name and password, 1–19 characters each.')
     r=cp.read(e.work,JOURNAL)
     if not r:
         if not _empty(e):
@@ -378,4 +431,6 @@ def run(e,args):
     except Exception as exc:
         r.update(state='paused',message=str(exc)[:350])
         cp.write(e.work,JOURNAL,r)
+        if isinstance(exc,ValueError):
+            _reject_unusable_input(e,r)
         raise

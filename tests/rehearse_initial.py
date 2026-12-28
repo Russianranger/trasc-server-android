@@ -62,7 +62,6 @@ def exercise(e):
     if family=='custom':
         import matched_release
         pin=matched_release.pin()
-        real=e.download
         def download(url,dest):
             assert url==pin['url'],url
             shutil.copyfile(assets/'matched.tar.gz',dest)
@@ -71,7 +70,13 @@ def exercise(e):
     def no_build(*args,**kwargs):
         raise AssertionError('A qualified staged server should not be compiled twice')
     e.build=no_build
-    try:result=e.dispatch('initial_world',args)
+    assert e.state()['initial']['state']=='staged'
+    try:
+        work=e.enqueue('initial_world',dict(args))
+        e.queue.join()
+        if work['status']!='done':
+            raise AssertionError(work.get('error','Initial worker failed'))
+        result=work['result']
     except Exception:
         for name,row in initial.setup.load(e)['rows'].items():
             if row['state'] not in ('optional','verified'):
