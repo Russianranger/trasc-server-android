@@ -17,7 +17,7 @@ def rehearse(e):
     cold.import_zip(e,src/'server.zip','import_source')
     e.config['workers'] = 1
     e.save()
-    e.build({'jobs': 3})
+    e.build({'jobs': 2 if e.profile == 'traditional' else 3})
     cold.setup_world(e)
     e.deploy({})
     print('PASS installed the original qualified server, database and assets',flush=True)

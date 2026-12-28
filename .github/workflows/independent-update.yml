@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        family: [traditional, takp]
+        family: ${{ fromJSON(contains(github.event.head_commit.message, '[eq-only]') && '["traditional"]' || contains(github.event.head_commit.message, '[takp-only]') && '["takp"]' || '["traditional","takp"]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 135
     env:
