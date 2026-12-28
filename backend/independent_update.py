@@ -312,7 +312,7 @@ def _install_quests(e, plan):
     return files.identity(expected)
 
 
-def _client(e):
+def _client(e, *, initial=False):
     client = e._local_client(required=False)
     if not client:
         return {},None
@@ -320,7 +320,9 @@ def _client(e):
     # edits even on a first update with no previous export receipt.
     prior = cp.read(e.work,'logs/client-data-sync.json',{}).get('sha256',{})
     locked = set(client_addons.policy(e)['locked'])
-    exports = e._export_client_data()
+    if initial and locked:
+        raise ValueError('This fresh profile already contains client locks')
+    exports = e.prepare_client({}) if initial else e._export_client_data()
     if not exports.get('database_fingerprint'):
         raise ValueError('Could not verify the database used for the client export')
     changes = e._client_data_changes(client)
@@ -335,7 +337,7 @@ def _client(e):
         if old is not None and old not in (desired,prior.get(source.name)):
             raise ValueError('Local client data differs from the last export. Review '+relative)
         expected[relative] = desired
-    result = e.export_client({},prepared=exports)
+    result = exports if initial else e.export_client({},prepared=exports)
     if (not result.get('local_client_synced') or result['copied_files'] != len(expected)
             or len(expected) != (2 if e.profile=='takp' else 8)):
         raise ValueError('The client export was incomplete')
@@ -412,7 +414,7 @@ def validate_restored(e):
         cp.verify_files(e,active)
 
 
-def _activate(e,point,have_source,live,plan):
+def _activate(e,point,have_source,live,plan, *, initial=False):
     if not have_source:
         _progress(e,'source','Installing the qualified server source')
         server = SERVERS[e.profile]
@@ -455,7 +457,7 @@ def _activate(e,point,have_source,live,plan):
     _preserved(e,roster,rules)
     assets = _asset_digest(e)
     _progress(e,'client','Regenerating and verifying local client data')
-    installed,client = _client(e)
+    installed,client = _client(e,initial=True) if initial else _client(e)
     exported = len(installed)
     for name in ('build-info.json','deployment.json',*SERVERS[e.profile].BINARIES):
         path = 'server/bin/'+name

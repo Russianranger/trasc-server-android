@@ -76,8 +76,9 @@ from log_retention import rotate
 
 import world_checkpoint
 import world_update
+import initial_world
 
-VERSION = '0.14.0-beta'
+VERSION = '0.15.0-beta'
 DEFAULT_REPO = matched_release.TRIPTYCH_REPOSITORY
 BINARIES = ('world', 'zone', 'loginserver', 'shared_memory', 'ucs', 'eqlaunch', 'queryserv', 'export_client_files')
 CLIENT_FILES = ('spells_us.txt', 'dbstr_us.txt', 'SkillCaps.txt', 'BaseData.txt')
@@ -332,6 +333,8 @@ class Engine(ManagedContent):
         if args.get('__profile', self.profile) != self.profile:
             raise ValueError('World profile changed. Refresh before continuing.')
         client_identity.guard_operation(self, op)
+        if op not in ('initial_world','client_dll_download','client_dll_sdk','stop','setup_scan','export_logs') and initial_world.incomplete(self):
+            raise ValueError('Resume Build Initial World or clear this unfinished profile before changing it.')
         lease=self.work/'run/client-dll-building.json'
         if lease.is_file():
             try:
@@ -380,6 +383,8 @@ class Engine(ManagedContent):
                 try: setup_workflow.operation_finished(self, job['operation'], args, error=e)
                 except Exception as progress_error: self.log('Could not save setup failure: ' + str(progress_error))
             finally:
+                if job['operation']=='initial_world':
+                    args.pop('password',None)
                 job['finished'] = time.time()
                 self.current_job = None
                 self.command = None
@@ -1465,7 +1470,7 @@ class Engine(ManagedContent):
         else:
             client['ui'] = client_ui.status(self)
         return {'version':VERSION,'profile':self.profile,'instance':self.instance,'client_kind':self.client_kind,
-            'world_update':world_update.status(self),
+            'world_update':world_update.status(self),'initial':initial_world.status(self),
             'client_identity':client_identity.summary(self),'matched_install_available':matched_release.eligible(self),
             'setup':setup_workflow.status(self),'traditional':traditional,'takp':takp,'settings':config,'source':json.loads(source.read_text()) if source.exists() else None,
             'runtime_ready':True,'database_running':bool(self.db and self.db.poll() is None),'database_imported':self.config['database_imported'],
@@ -1483,6 +1488,10 @@ class Engine(ManagedContent):
         client_identity.guard_operation(self, op)
         if op not in ('state','logs','stop') and (self.work / world_checkpoint.PENDING).exists():
             raise ValueError('World update in progress or awaiting recovery. Restart the runtime if interrupted.')
+        if op == 'initial_world':
+            return initial_world.run(self,args)
+        if op == 'initial_pause':
+            return initial_world.pause(self,args)
         if op == 'world_update':
             return world_update.update(self, args)
         if op == 'world_restore':
@@ -1634,7 +1643,7 @@ def serve(work, port, token, profile='custom', **template):
                     threading.Thread(target=server.shutdown,daemon=True).start()
                     result={'message':'Stopping all processes and database'}
                 elif op=='cancel': engine.cancel.set(); result={'message':'Cancellation requested'}
-                elif op in ('state','template_inputs_status','offline_build_status','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
+                elif op in ('state','initial_pause','template_inputs_status','offline_build_status','client_identity_status','companion_status','companion_move','setup_status','setup_pause','setup_confirm','files','logs','databases','client_dll_status','client_dll_download_info','ferry_diagnostics','traditional_status','takp_status','era_status','bots_status','bots_characters','bots_roster','source_update_status','takp_skeleton_status','client_connection_status','client_spellbook_status','client_spellbook_preflight','quest_sync_status','quest_sync_files','quest_sync_diff','lon_data_status','lon_data_files'): result=engine.dispatch(op,args)
                 else: result=engine.enqueue(op,args)
                 payload=json.dumps({'ok':True,'result':result}).encode()
             except Exception as e:

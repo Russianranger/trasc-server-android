@@ -202,12 +202,12 @@ def verify(work, record, check=lambda: None, progress=None):
     return root
 
 
-def create(engine, *, preserve_progress=False):
+def create(engine, *, preserve_progress=False, initial_id=None):
     work = engine.work
     profile = engine.profile
     if profile not in PROFILES or getattr(engine, 'instance', profile) != profile:
         raise ValueError('Select a built-in world first')
-    record = dict(format=1, profile=profile, id=secrets.token_hex(16), created=time.time())
+    record = dict(format=1, profile=profile, id=initial_id or secrets.token_hex(16), created=time.time())
     if profile != 'custom':
         record['client'] = confined(work, 'client/current').exists()
     quiesce(engine)

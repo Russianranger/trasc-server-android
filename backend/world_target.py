@@ -179,7 +179,7 @@ def build(engine, candidate):
     return staged, 'built'
 
 
-def plan_files(engine, candidate):
+def plan_files(engine, candidate, *, initial=False):
     root = candidate.source_root()
     work = engine.work
     active = cp.read(work, cp.ACTIVE) or cp.read(work, 'logs/matched-release.json', {})
@@ -208,7 +208,7 @@ def plan_files(engine, candidate):
         current = su._digest(dest, engine.check_cancel) if dest.exists() else None
         state = 'verified'
         if current != expected:
-            if lock or (current is not None and current != base.get(name)):
+            if lock or (current is not None and current != base.get(name) and not (initial and group == 'nms')):
                 if group == 'opcodes' or current is None:
                     raise ValueError('Required file locked or locally modified: ' + name)
                 state = 'locked' if lock else 'local edit'
@@ -313,13 +313,16 @@ def package_dll(engine):
 def install(engine, candidate, binaries, actions, dll):
     work = engine.work
     current = work/'sources/current'
-    if current.exists():
-        shutil.rmtree(current)
-    shutil.copytree(candidate.source_root(), current)
+    # First install already has the verified tree and compiler output in this empty world.
+    if candidate.work != engine.work:
+        if current.exists():
+            shutil.rmtree(current)
+        shutil.copytree(candidate.source_root(), current)
     if su.remember(engine) != candidate._world_entries:
         raise ValueError('Activated source failed verification')
     world_sql.install_checks(engine)
     if binaries != work/'server/bin':
+        cp.confined(work,'server/bin').mkdir(exist_ok=True)
         from engine import BINARIES
         for name in (*BINARIES, 'build-info.json'):
             engine.check_cancel()

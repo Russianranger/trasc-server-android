@@ -1,0 +1,112 @@
+"""Disposable ARM64 initial build. Real compiler artifacts, seeds and servers, dummy x86 data."""
+import sys
+sys.path.insert(0,'/opt/trasc')
+from pathlib import Path
+import hashlib
+import secrets
+import shutil
+import compile_initial as fixture
+import initial_world as initial
+import client_spellbook
+import world_checkpoint as cp
+from test_client_spellbook import synthetic
+from test_takp_client import pe32
+
+assets=Path('/inputs')
+family=sys.argv[1]
+
+
+def client(e):
+    root=e.work/initial.INPUT/'game'
+    root.mkdir(parents=True)
+    raw=synthetic(True)
+    client_spellbook.BASE_SHA256=hashlib.sha256(raw).hexdigest()
+    (root/'eqgame.exe').write_bytes(raw)
+    (root/'eqhost.txt').write_text('[LoginServer]\nHost=old.example.org:5999\n')
+    if e.profile=='takp':
+        for name in ['eqmain.dll','eqgfx_dx8.dll']:
+            (root/name).write_bytes(pe32())
+        for name in ['eqmac.exe','eqstr_en.txt','spells_en.txt','global_chr.s3d']:
+            (root/name).write_bytes(b'fixture')
+    token=secrets.token_hex(16)
+    cp.write(e.work,initial.INPUT+'/input.json',dict(token=token,format=1,profile=e.profile,
+             files=len(list(root.iterdir())),bytes=sum(p.stat().st_size for p in root.iterdir())))
+    return dict(__profile=e.profile,token=token,confirmed=True,compile=False,
+                username='offlinefixture',password=secrets.token_hex(8))
+
+
+def exercise(e):
+    assert e.work==Path('/work') and initial.status(e)['state']=='empty'
+    args=client(e)
+    def source(options):
+        assert options['ref']==initial.pins(e)['source']
+        fixture.source(e)
+        shutil.copytree(Path('/fixtures/bin.staged'),e.work/'server/bin.staged')
+    # The prepared archive is reimported using the original method, with
+    # the same bytes and recipe as the independent cold build.
+    def import_fixture(options):
+        e.import_source=real_import
+        try:source(options)
+        finally:e.import_source=import_fixture
+    real_import=e.import_source
+    e.import_source=import_fixture
+    def fetch(repo,ref,path):
+        is_map=ref==initial.pins(e)['maps']
+        if not is_map:assert ref==initial.pins(e)['quests']
+        shutil.copyfile(assets/('maps.zip' if is_map else 'quests.zip'),path)
+        return dict(repo=repo,commit=ref,ref=ref)
+    e.github_download=fetch
+    def seed(engine,archive):
+        shutil.copyfile(assets/'checked-seed.zip',archive)
+    initial._fetch_seed=seed
+    if family=='custom':
+        import matched_release
+        pin=matched_release.pin()
+        real=e.download
+        def download(url,dest):
+            assert url==pin['url'],url
+            shutil.copyfile(assets/'matched.tar.gz',dest)
+            return dest
+        e.download=download
+    def no_build(*args,**kwargs):
+        raise AssertionError('A qualified staged server should not be compiled twice')
+    e.build=no_build
+    result=e.dispatch('initial_world',args)
+    assert result['state']=='complete',result
+    point=cp.read(e.work,cp.PREVIOUS)
+    cp.verify(e.work,point)
+    report=cp.read(e.work,cp.REPORT)
+    assert report['initial'] and report['checkpoint']==point['id']
+    assert report['exported']==(2 if family=='takp' else 8)
+    assert e.config['database_imported']
+    if family=='custom':
+        assert len(report['nms'])==44 and len(report['sql'])==21
+    print('PASS initial installation',family,report['build'],report['startup'],report['exported'],flush=True)
+    assert (e.work/'client/current/eqgame.exe').exists()
+    try:e.dispatch('initial_world',args)
+    except ValueError:pass
+    else:raise AssertionError('Second install over existing world')
+    again=e.dispatch('world_update',{})
+    assert again['checkpoint']==point['id'],again['status']
+    assert e.start({})['endpoint'].startswith('127.0.0.1:')
+    assert e.stop({})['clean_shutdown']
+    assert e.dispatch('world_restore',dict(confirmed=True,checkpoint=point['id']))['status']=='restored'
+    assert e.start({})['endpoint'].startswith('127.0.0.1:')
+    assert e.stop({})['clean_shutdown']
+    print('PASS reuse offline, launch, first recovery and restart',family)
+
+
+if __name__=='__main__':
+    if len(sys.argv)>2:
+        initial._fetch_seed(type('Seed',(),dict(profile=family,check_cancel=lambda self:None))(),assets/'checked-seed.zip')
+    else:
+        e=fixture.isolated(family)
+        try:
+            exercise(e)
+        except Exception:
+            for name in ('control.log','world.log','world-migration.log'):
+                p=e.work/'logs'/name
+                if p.is_file():
+                    print(name,p.read_text(errors='replace')[-1250:])
+            raise
+        finally:e.shutdown()

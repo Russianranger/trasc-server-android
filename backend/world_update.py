@@ -329,7 +329,7 @@ def _verify_live(engine, record):
             raise ValueError(row['detail'])
 
 
-def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
+def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point, *, initial=False):
     work = engine.work
     progress(engine, 'install', 'Installing server, scripts, opcodes and NMS files')
     target.validate_settings(engine)
@@ -349,7 +349,7 @@ def _activate(engine, candidate, folder, build_kind, plan, actions, dll, point):
         bot_checks['setup'] = 'created offline and verified'
     merchants = world_sql.ensure_merchant_cache(engine)
     progress(engine, 'client', 'Regenerating client data and checking the DLL')
-    exported = engine.export_client({})
+    exported = engine.prepare_client({}) if initial else engine.export_client({})
     if exported.get('copied_files') != 8 or not exported.get('local_client_synced'):
         raise ValueError('Incomplete generated client data export')
     for f in (work/'server/bin').iterdir():
