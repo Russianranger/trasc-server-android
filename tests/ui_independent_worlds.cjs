@@ -26,7 +26,8 @@ const server = http.createServer((req,res)=>{
         const name=profile==='traditional'?'Traditional EQEmu':'TAKP';
         window.Trasc={call(id,op,input){setTimeout(()=>{
           const args=JSON.parse(input);f.calls.push({op,args});let result={};
-          if(op==='native_state')result={profile,app_version:'0.14.0-beta',profile_label:name,installed:true,alive:f.alive,free_bytes:50e9};
+          if(op==='native_state')result={profile,app_version:'0.14.0-beta',profile_label:name,installed:true,alive:f.alive,free_bytes:50e9,
+            client_storage:{supported:true,access:true,installed:true,linked:!!f.linked,available:true,retained:!!f.retained}};
           if(op==='runtime_start')f.alive=true;
           if(op==='runtime_stop')f.alive=false;
           if(op==='native_files'||op==='files')result={path:'.',items:[],total:0,offset:0,limit:200,next_offset:null};
@@ -42,6 +43,10 @@ const server = http.createServer((req,res)=>{
             data.installed=data.target;data.previous='point';data.created=1710101010;
             data.report={message:'World verified.',active:data.target,quest_commit:'acaa0203',schema:{tables:'verified'}};
           }
+          if(op==='pick'&&args.kind==='sd-export')result={profile,token:'fixture',message:'Verified export'};
+          if(op==='sd_use_export'){f.linked=f.retained=true;result={profile,message:'Linked'};}
+          if(op==='sd_release'){f.retained=false;result={profile,message:'Reclaimed'};}
+          if(op==='sd_internal'){f.linked=false;result={profile,message:'Internal'};}
           if(op==='world_storage_scan')result={profile,app_bytes:50e9,token:'backups',
             items:[{kind:'checkpoint',path:'old',bytes:1e9,created:1,suggested:true},{kind:'restore',path:'current',bytes:2e9,created:2}]};
           if(op==='world_storage_delete')result={removed:1e9,free_bytes:20e9};
@@ -70,6 +75,13 @@ const server = http.createServer((req,res)=>{
       assert(del.__profile===family&&del.token==='backups'&&del.confirmed);
       assert.deepStrictEqual(del.paths,['old']);
       assert((await page.textContent('#launcher-version')).includes('0.14.0-beta'));
+      await page.click('#sd-export');await idle();
+      assert((await requests('sd_use_export'))[0].token==='fixture');
+      assert(await page.isVisible('#sd-relink'));
+      await page.click('#sd-release');await idle();
+      assert(!await page.isVisible('#sd-release'));
+      await page.click('#sd-internal');await idle();
+      assert(await page.isVisible('#sd-link'));
       await page.click('#profile-clear-panel > summary');
       await page.click('#profile-clear-panel [data-guide-topic=clear-profile]');
       assert((await page.textContent('#user-guide-body')).includes('Single Profile Backup'));

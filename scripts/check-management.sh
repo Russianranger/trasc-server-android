@@ -31,6 +31,8 @@ if ! command -v javac >/dev/null; then compiler=(java -m jdk.compiler/com.sun.to
     app/src/main/java/io/github/russianranger/trasc/SessionTransfer.java \
     app/src/main/java/io/github/russianranger/trasc/LonInputTransfer.java \
     app/src/main/java/io/github/russianranger/trasc/InitialClient.java \
+    app/src/main/java/io/github/russianranger/trasc/SdClient.java \
+    tests/java/io/github/russianranger/trasc/SdClientHostTest.java \
     tests/java/io/github/russianranger/trasc/InitialClientHostTest.java \
     tests/java/io/github/russianranger/trasc/LonInputTransferHostTest.java \
     app/src/main/java/io/github/russianranger/trasc/SessionPreferences.java \
@@ -89,6 +91,7 @@ java -Xmx48m -cp "$classes" io.github.russianranger.trasc.StreamSessionHostTest
 java -Xmx48m -cp "$classes" io.github.russianranger.trasc.SingleStreamSessionHostTest
 java -Xmx32m -cp "$classes" io.github.russianranger.trasc.LonInputTransferHostTest
 java -Xmx32m -cp "$classes" io.github.russianranger.trasc.InitialClientHostTest
+java -Xmx32m -cp "$classes" io.github.russianranger.trasc.SdClientHostTest
 if [[ ${TRASC_STREAM_HEAVY_TESTS:-0} == 1 ]]; then
     java -Xmx48m -cp "$classes" io.github.russianranger.trasc.StreamSessionHostTest --large
     java -Xmx48m -cp "$classes" io.github.russianranger.trasc.StreamSessionHostTest --zip64

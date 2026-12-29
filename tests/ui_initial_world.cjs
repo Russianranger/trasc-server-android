@@ -24,7 +24,7 @@ const server = http.createServer((req,res)=>{
       window.Trasc={call(id,op,input){setTimeout(()=>{
         const a=JSON.parse(input); f.calls.push(op);
         let result={};
-        if(op==='native_state')result={profile,installed:f.installed,alive:f.alive,initial:f.initial,free_bytes:50e9};
+        if(op==='native_state')result={profile,installed:f.installed,alive:f.alive,initial:f.initial,free_bytes:50e9,client_storage:{supported:true,access:true}};
         if(op==='runtime_install')f.installed=true;
         if(op==='runtime_start')f.alive=true;
         if(op==='client_native_state')result={profile,installed:f.client,directx_installed:f.direct,alive:false,busy:false};
@@ -34,7 +34,7 @@ const server = http.createServer((req,res)=>{
         if(op==='state')result={profile,initial:f.initial,version:'0.15',running:false,
           settings:{ip:'127.0.0.1',login_port:5999,repo:'x',ref:'main',workers:3,jobs:1},
           processes:{},jobs:f.jobs,source:{},client:{},free_bytes:50e9};
-        if(op==='pick')result={profile,token:'selected',name:'SD card game',bytes:7e9,needed:a.kind==='initial-zip'?55e9:29e9,files:5100};
+        if(op==='pick')result={linked:a.kind==='initial-link',external:6e9,profile,token:'selected',name:'SD card game',bytes:7e9,needed:a.kind==='initial-zip'?55e9:29e9,files:5100};
         if(op==='initial_copy'){
           if(!a.confirmed||a.token!=='selected'||a.__profile!==profile)throw Error('stale selection');
           result=f.initial={state:'staged',token:a.token};
@@ -72,6 +72,10 @@ const server = http.createServer((req,res)=>{
       await page.click('#initial-zip');await idle();
       assert(await page.isDisabled('#initial-build'));
       await page.click('#initial-folder');await idle();
+      if(!compile){
+        await page.click('#initial-link');await idle();
+        assert((await page.textContent('#initial-selection')).includes('on card'));
+      }
       if(profile==='takp'){await page.fill('#initial-user','thor');await page.fill('#initial-password','fixture-only');}
       if(profile==='custom'&&!compile)await page.uncheck('#initial-compile');
       await page.click('#initial-build');

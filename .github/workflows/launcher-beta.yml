@@ -188,6 +188,10 @@ jobs:
           adb shell wm dismiss-keyguard
           adb shell settings put secure show_ime_with_hard_keyboard 0
           bash scripts/check-android-upgrade.sh
+          adb shell appops set --uid io.github.russianranger.trasc.release MANAGE_EXTERNAL_STORAGE allow
+          timeout 90 adb shell am instrument -w -e upgradePhase sd-storage io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee sd.log
+          grep -F 'PASS SD folder access, export, link and restore' sd.log
+          adb shell appops set --uid io.github.russianranger.trasc.release MANAGE_EXTERNAL_STORAGE default
           timeout 155 adb shell am instrument -w io.github.russianranger.trasc.release.test/io.github.russianranger.trasc.FocusInstrumentation | tee focus.log
           grep -F 'PASS launcher stick and WebView focus, secondary display and companion controls' focus.log
           mkdir -p "$RUNNER_TEMP/companion-preview"

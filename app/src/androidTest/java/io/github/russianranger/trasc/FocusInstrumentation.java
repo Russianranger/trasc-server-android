@@ -65,6 +65,11 @@ public final class FocusInstrumentation extends Instrumentation {
     @Override public void onStart(){
         Bundle result=new Bundle();
         try {
+            if("sd-storage".equals(upgradePhase)){
+                SdFolderTest.verify(getTargetContext());
+                result.putString("stream","PASS SD folder access, export, link and restore");
+                finish(Activity.RESULT_OK,result);return;
+            }
             if(upgradePhase!=null) {
                 result.putString("stream",WorldUpgradeTest.run(this,upgradePhase));
                 finish(Activity.RESULT_OK,result);
