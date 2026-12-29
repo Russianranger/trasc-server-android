@@ -21,10 +21,11 @@ PY
 export TRASC_SD_TABLE="$base/table" PROOT_LOADER="$base/pr/src/loader/loader"
 for compat in auto compat; do
   if [[ $compat == compat ]]; then export PROOT_NO_SECCOMP=1; fi
-  "$base/pr/src/proot" -b "$base/work:/client" -w /client /usr/bin/python3 - <<'PY'
+  "$base/pr/src/proot" -0 --sysvipc -b "$base/work:/client" -w /client /usr/bin/python3 - <<'PY'
 import os, pathlib, mmap, errno
 p=pathlib.Path("zone 2411.s3d")
 assert len(list(pathlib.Path('.').glob('*.s3d'))) == 3000
+assert not os.access(p,os.W_OK)
 assert p.read_bytes()==b'2411 contents' and p.stat().st_size==13
 assert (pathlib.Path('/client')/p).read_bytes()==b'2411 contents'
 fd=os.open('.',os.O_DIRECTORY)

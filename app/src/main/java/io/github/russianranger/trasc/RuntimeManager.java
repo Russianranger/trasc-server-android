@@ -250,7 +250,7 @@ public final class RuntimeManager {
             .put("session_phase",sessionPhase).put("session_bytes",sessionBytes).put("session_total",sessionTotal)
             .put("restored_activation",restoration.getString("activation",null)).put("launcher_preferences",launcher)
             .put("last_restore",lastRestore(restoration))
-            .put("initial",initialHint()).put("setup_profiles",setupSnapshots()).put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
+            .put("client_storage",SdStorage.status(this)).put("initial",initialHint()).put("setup_profiles",setupSnapshots()).put("status",status).put("free_bytes",home.getUsableSpace()).put("abi",android.os.Build.SUPPORTED_ABIS[0])
             .put("app_version",BuildConfig.VERSION_NAME)
             .put("profile",profiles.current()).put("profile_label",profiles.displayName(profiles.current()))
             .put("profile_family",profiles.activeFamily()).put("profile_client",profiles.clientKind(profiles.current()))

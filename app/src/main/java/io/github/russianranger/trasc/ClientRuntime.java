@@ -281,7 +281,21 @@ final class ClientRuntime {
             RuntimeManager.write(new File(root,"etc/resolv.conf"),"nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
             directx.mkdirs();new File(root,"directx").mkdirs();
             File nativeDir=new File(context.getApplicationInfo().nativeLibraryDir);
-            List<String> command=new ArrayList<>(Arrays.asList(new File(nativeDir,"libproot.so").getPath(),"--kill-on-exit","--sysvipc","-0","-r",root.getPath(),
+            final SdClient linked;
+            Path mountTable=run.toPath().resolve("sd-table");
+            if(!mode.equals("compiler")&&Files.exists(client.toPath().resolve(SdClient.INDEX),LinkOption.NOFOLLOW_LINKS)){
+                if(!SdStorage.enabled())throw new IOException("Grant All files access and relink the game in World storage.");
+                status="Checking the linked game folder…";
+                SdClient sd=new SdClient(server.work.toPath(),server.profiles.current(),n->{});
+                if(!sd.read(sd.game))throw new IOException("Recheck the linked game folder.");
+                SdClient.View view=sd.validate(sd.game,false,mountTable);
+                linked=view.count==0?null:sd;
+                if(linked!=null){
+                    request.getJSONObject("storage").put("kind","linked_assets").put("assets",view.count)
+                        .put("bytes",view.size).put("sample",view.sample).put("sha256",view.sha).put("size",view.sampleSize);
+                }
+            }else linked=null;
+            List<String> command=new ArrayList<>(Arrays.asList(new File(nativeDir,linked==null?"libproot.so":"libproot-sd.so").getPath(),"--kill-on-exit","--sysvipc","-0","-r",root.getPath(),
                 "-b",new File(backend,"wineserver").getPath()+":/opt/wine/bin/wineserver",
                 "-b",new File(backend,"wined3d.dll").getPath()+":/opt/wine/lib/wine/i386-windows/wined3d.dll","-b","/dev","-b","/proc","-b","/sys","-b",directx.getPath()+":/directx","-b",client.getPath()+":/client","-b",sessionPrefix.getPath()+":/prefix","-b",run.getPath()+":/session",
                 "-b",new File(server.work,"logs").getPath()+":/logs","-b",backend.getPath()+":/opt/trasc-client","-b",tmp.getPath()+":/tmp",
@@ -295,7 +309,9 @@ final class ClientRuntime {
                 command.addAll(1,Arrays.asList("-b",assets.getPath()+":/hailstone-assets"));
             }
             if(mode.equals("compiler"))command.addAll(1,Arrays.asList("-b",server.work.getPath()+":/work","-b",new File(server.home,"backend").getPath()+":/opt/trasc"));
-            ProcessBuilder builder=new ProcessBuilder(command);builder.environment().put("PROOT_LOADER",new File(nativeDir,"libproot-loader.so").getPath());
+            ProcessBuilder builder=new ProcessBuilder(command);
+            if(linked!=null)builder.environment().put("TRASC_SD_TABLE",mountTable.toString());
+            builder.environment().put("PROOT_LOADER",new File(nativeDir,linked==null?"libproot-loader.so":"libproot-sd-loader.so").getPath());
             builder.environment().put("PROOT_TMP_DIR",tmp.getPath());
             boolean accelerated=false;
             File probeLog=new File(server.work,"logs/client-runtime-probe.log");
@@ -322,7 +338,11 @@ final class ClientRuntime {
             final File activeWork=server.work,activeRun=run;
             Thread monitor=new Thread(()->{
                 try {
+                    boolean tested=false;
                     while(active.isAlive()) {
+                        if(!tested&&linked!=null&&new File(activeRun,"sd-game-running").isFile()){
+                            try{linked.tested();tested=true;}catch(IOException ignored){}
+                        }
                         if(bridge!=null&&!bridge.alive()) {
                             synchronized(ClientRuntime.this) {
                                 if(process==active&&active.isAlive()) {

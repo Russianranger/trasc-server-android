@@ -249,6 +249,24 @@ def validate_hailstone(request, client, separate):
         raise ValueError('Prepare the Hailstone game assets again for the current local login endpoint')
 
 
+def check_linked_sample(storage):
+    """Prove that this guest sees actual SD bytes before starting Wine."""
+    relative = Path(storage['sample'])
+    if relative.is_absolute() or '..' in relative.parts:
+        raise ValueError('Unsafe linked storage probe')
+    sample = CLIENT / relative
+    if sample.stat().st_size != storage['size']:
+        raise ValueError('Linked assets unavailable. Reinsert the card or relink the client.')
+    digest = hashlib.sha256()
+    with sample.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024*1024), b''):
+            digest.update(chunk)
+    if digest.hexdigest() != storage['sha256']:
+        raise ValueError('Linked asset changed. Relink the matching game folder.')
+    if os.access(sample, os.W_OK):
+        raise ValueError('SD asset protection unavailable. Launch stopped.')
+
+
 def validate_request(request):
     if request.get('boat_mode', 'off') not in ('off', 'profile'): raise ValueError('Invalid boat option')
     if request.get('particle_mode', 'off') not in ('off', 'profile', 'repair'): raise ValueError('Invalid particle option')
@@ -712,6 +730,9 @@ class Supervisor:
             self.status['traditional_camera'] = self.camera_adapter_report
         if self.request.get('profile') == 'takp' and self.request['mode'] == 'client':
             self.status['takp_camera_helper'] = takp_client.upgrade_camera_helper(CLIENT, PREFIX)
+        storage = self.request.get('storage', {})
+        if storage.get('kind') == 'linked_assets':
+            check_linked_sample(storage)
         self.status['spell_test'] = validate_request(self.request)
         print(f"Client session started at {self.status['started_at']}: {self.request['mode']}", flush=True)
         for p in (SESSION, PREFIX, LOGS): p.mkdir(parents=True, exist_ok=True)
@@ -852,6 +873,8 @@ class Supervisor:
                 if not self.hailstone and self.request.get('cpu_affinity', 'available') == 'available' and self.request['mode'] == 'client':
                     sample['affinity_update'] = allow_game_cpus(sample, self.launch_token)
                     self.status['affinity_update'] = sample['affinity_update']
+                if storage.get('kind') == 'linked_assets' and sample.get('game_running'):
+                    (SESSION/'sd-game-running').touch()
                 sample['collection_seconds'] = round(time.monotonic()-before, 4)
                 self.status['mesa_glthread_observed'] = bool(sample['mesa_gl_workers'])
                 # Keep the once-per-second status file small. Full thread

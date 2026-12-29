@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private ClientRuntime clientRuntime;
     private final ExecutorService tasks=Executors.newFixedThreadPool(3);
     private volatile InitialSource initialSource;
+    private final SdStorage sdStorage=new SdStorage();
+    private static final int SD_ACCESS=12;
     private String pickerId,pickerKind,exportPath;
     private boolean pickerGuided;
     private JSONObject pickerLauncher;
@@ -342,6 +344,9 @@ public final class MainActivity extends Activity {
                     JSONObject args=new JSONObject(input);Object result;
                     if(!Arrays.asList("native_state","client_native_state","runtime_log","logs","session_cancel","lon_input_state","lon_input_cancel").contains(operation))runtime.requireRecovered();
                     final String profile=operation.equals("native_state")?runtime.profiles.current():args.optString("__profile",submittedProfile);
+                    if(operation.equals("sd_progress")||operation.equals("sd_cancel")){
+                        reply(id,sdStorage.progress(operation.equals("sd_cancel")),null);return;
+                    }
                     if(operation.equals("initial_copy_state")||operation.equals("initial_copy_cancel")){
                         InitialSource selection=initialSource;
                         if(selection==null||!profile.equals(runtime.profiles.current()))throw new IOException("Select a client first");
@@ -380,6 +385,11 @@ public final class MainActivity extends Activity {
                             runOnUiThread(()->pick(id,"template-save",profile,template,false));return;
                         }
                         case "native_files": result=runtime.browseFiles(args);break;
+                        case "sd_internal": case "sd_release": case "sd_use_export":
+                            service();
+                            try{result=sdStorage.manage(runtime,clientRuntime,operation,null,args);}
+                            finally{stopIdleService();}
+                            break;
                         case "profile_clear_review": case "profile_clear":
                         case "world_storage_scan": case "world_storage_delete": case "world_storage_retention":
                             // Drain outstanding requests without holding lifecycle monitors.
@@ -495,6 +505,8 @@ public final class MainActivity extends Activity {
                             // Serialize submission with native launch; start also checks queued/running jobs.
                             synchronized(clientRuntime) {
                                 if(clientRuntime.alive()||clientRuntime.busy)throw new IOException("Stop the embedded client before changing its files");
+                                if(Arrays.asList("world_update","world_restore","initial_world").contains(operation))
+                                    SdStorage.preflight(runtime,operation,args);
                                 clientRuntime.prepareFileChanges();
                                 JSONObject response=runtime.request(operation,args);
                                 if(!response.getBoolean("ok"))throw new IOException(response.optString("error"));
@@ -526,6 +538,10 @@ public final class MainActivity extends Activity {
             throw new IOException("Expected an HTTPS Microsoft license link");
         startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
     }
+    private void stopIdleService(){
+        if(!runtime.alive()&&!clientRuntime.alive()&&!runtime.installing&&!runtime.archiveBusy&&!clientRuntime.busy)
+            stopService(new Intent(MainActivity.this,ServerService.class));
+    }
     private void pick(String id,String kind,String profile,JSONObject launcher,boolean guided){
         if(pickerId!=null){reply(id,null,new IOException("Finish the open file picker first"));return;}
         if(SafLonImport.busy()){reply(id,null,new IOException("Finish or cancel the Legends of Norrath input transfer first"));return;}
@@ -536,7 +552,12 @@ public final class MainActivity extends Activity {
         pickerGuided=guided&&("client".equals(kind)||"database".equals(kind));
         boolean allExport=kind.equals("session-export-all"),singleExport=kind.equals("session-export"),templateSave=kind.equals("template-save"),runtimeExport=kind.equals("runtime-export");
         boolean create=allExport||singleExport||templateSave||runtimeExport;
-        Intent intent=(lonFolder||kind.equals("initial-folder"))?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport||singleExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
+        if(SdStorage.picker(kind)&&!SdStorage.enabled()){
+            try{startActivityForResult(SdStorage.permission(this),SD_ACCESS);}
+            catch(Exception e){pickerLease.close();pickerLease=null;pickerId=null;reply(id,null,e);}
+            return;
+        }
+        Intent intent=(lonFolder||kind.equals("initial-folder")||SdStorage.picker(kind))?new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE):new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(allExport||singleExport?"application/zip":templateSave?"application/json":runtimeExport?"application/gzip":"*/*");
         if(templateSave)intent.putExtra(Intent.EXTRA_TITLE,"trasc-world.json");
         if(lonFolder||lonZip||kind.startsWith("initial-"))intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(new java.util.Date());
@@ -582,6 +603,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int code,Intent data){
         super.onActivityResult(request,code,data);
+        if(request==SD_ACCESS){
+            if(pickerId==null)return;
+            try{
+                if(!SdStorage.enabled())throw new IOException("All files access was declined. You can still import a private copy.");
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),IMPORT);
+            }catch(Exception e){if(pickerLease!=null)pickerLease.close();pickerLease=null;reply(pickerId,null,e);pickerId=null;}
+            return;
+        }
         if(request!=IMPORT&&request!=EXPORT)return;
         String id=pickerId,kind=pickerKind,path=exportPath;JSONObject launcher=pickerLauncher;pickerId=null;pickerKind=null;pickerLauncher=null;
         boolean guided=pickerGuided;pickerGuided=false;
@@ -590,6 +619,21 @@ public final class MainActivity extends Activity {
         if(code!=RESULT_OK||data==null||data.getData()==null){if(transferLease!=null)transferLease.close();reply(id,new JSONObjectSafeCancelled().value,null);return;}
         if(transferLease==null){reply(id,null,new IOException("Reopen the file picker in the selected profile"));return;}
         Uri uri=data.getData();
+        if(SdStorage.picker(kind)){
+            boolean accepted=submit(()->{
+                try{
+                    service();
+                    java.nio.file.Path folder=SdStorage.folder(this,uri);
+                    if("initial-link".equals(kind)){
+                        InitialSource source=new InitialSource(uri,runtime.profiles.current(),true);
+                        JSONObject picked=source.link(folder);initialSource=source;reply(id,picked,null);
+                    }else reply(id,sdStorage.manage(runtime,clientRuntime,kind,folder,new JSONObject()),null);
+                }catch(Exception failure){reply(id,null,failure);}
+                finally{transferLease.close();stopIdleService();}
+            });
+            if(!accepted){transferLease.close();reply(id,null,new IOException("Busy. Reopen the picker."));}
+            return;
+        }
         if("initial-zip".equals(kind)||"initial-folder".equals(kind)){
             boolean accepted=submit(()->{
                 try {

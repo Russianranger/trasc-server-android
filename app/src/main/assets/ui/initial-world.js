@@ -9,9 +9,10 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   <div id="initial-primary">
    <div id="initial-input">
     <strong id="initial-client-type"></strong>
-    <p id="initial-origin">Choose from your SD card or device. TRASC keeps a private copy in internal storage.</p>
-    <div class="buttons"><button class="secondary" id="initial-folder">Choose game folder</button>
-     <button class="secondary" id="initial-zip">Choose client ZIP</button></div>
+    <p id="initial-origin">Link an extracted folder to play from the card. Keep it inserted. Folder and ZIP imports make private copies.</p>
+    <div class="buttons"><button id="initial-link">Link client folder · SD card</button>
+     <button class="secondary" id="initial-folder">Import game folder</button>
+     <button class="secondary" id="initial-zip">Import client ZIP</button></div>
    </div>
    <p id="initial-selection"></p>
    <div id="initial-login">
@@ -74,9 +75,10 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   $('initial-login').hidden=profile!=='takp'||s.account===true||blocked;
   if(s.state==='resume'&&typeof s.compile==='boolean'&&s.phase!=='compiler')$('initial-compile').checked=s.compile;
   $('initial-compile').disabled=disabled||(s.state==='resume'&&s.phase!=='compiler');
-  for(const id of ['folder','zip','user','password'])$('initial-'+id).disabled=disabled;
-  $('initial-selection').textContent=resume?'Client copied. Continue from the last saved step.':selection?
-    selection.name+' · '+selection.files.toLocaleString()+' files · '+bytes(selection.bytes)+'. Internal space including backup · '+bytes(selection.needed)+' needed, '+bytes(lastNative.free_bytes)+' free.':
+  $('initial-link').hidden=lastNative.client_storage?.supported===false;
+  for(const id of ['link','folder','zip','user','password'])$('initial-'+id).disabled=disabled;
+  $('initial-selection').textContent=resume?'Client staged. Continue from the last saved step.':selection?
+    (selection.linked?'Linked folder · '+bytes(selection.external)+' on card · ':'Private copy · ')+selection.name+' · '+selection.files.toLocaleString()+' files · '+bytes(selection.bytes)+'. Internal space including backup · '+bytes(selection.needed)+' needed, '+bytes(lastNative.free_bytes)+' free.':
     blocked?'Setup needs review.':'Internal storage available · '+bytes(lastNative.free_bytes);
   $('initial-selection').classList.toggle('error',!!short);
   $('initial-status').classList.toggle('error',error||blocked);
@@ -94,14 +96,15 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
    const original=profile;
    const check=()=>{if(original!==activeProfile)throw Error('The selected world changed. Reopen Setup.');};
    try{await action(check);}catch(e){
-    if(info()?.state==='empty'&&local.startsWith('Copying'))selection=null;
+    if(info()?.state==='empty'&&copying)selection=null;
     tell(e.message,true);throw e;
    }
    finally{waiting=false;stop=false;}
   });
  }
  $('initial-manual').onclick=()=>{manual=!manual;render();};
- for(const kind of ['folder','zip'])$('initial-'+kind).onclick=()=>task(async check=>{
+ for(const kind of ['link','folder','zip'])$('initial-'+kind).onclick=()=>task(async check=>{
+  if(kind==='link'&&!lastNative.client_storage?.access&&!confirm('Linking uses Android’s All files access. TRASC reads assets from your chosen game folder and keeps changes private. Allow access in Settings, then select the folder containing eqgame.exe. You can also import a private copy without this permission.'))return;
   tell('Checking client files and required space…');
   const picked=await api('pick',{kind:'initial-'+kind});
   check();
@@ -116,11 +119,11 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
  $('initial-cancel').onclick=()=>api('initial_copy_cancel').catch(e=>tell(e.message,true));
  async function copy(){
   copying=true;window.worldStorageBusy=true;
-  tell('Copying the game to internal storage…');
+  tell(selection.linked?'Checking card files and copying private settings…':'Copying the game to internal storage…');
   const meter=$('initial-progress');meter.max=selection.bytes;meter.value=0;
   const timer=setInterval(async()=>{
    try{const p=await api('initial_copy_state',{},3000);
-    if(copying&&p.profile===profile){meter.value=p.copied;tell('Copying game files · '+bytes(p.copied)+' of '+bytes(p.bytes));}
+    if(copying&&p.profile===profile){meter.value=p.copied;tell((selection?.linked?'Verifying game folder · ':'Copying game files · ')+bytes(p.copied)+' of '+bytes(p.bytes));}
    }catch{/* The final copy response is authoritative. */}
   },1100);
   try{return await api('initial_copy',{token:selection.token,confirmed:true});}

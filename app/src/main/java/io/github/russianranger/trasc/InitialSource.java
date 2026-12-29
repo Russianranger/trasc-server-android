@@ -14,12 +14,22 @@ final class InitialSource {
     private final Uri uri;
     private final String profile,token=UUID.randomUUID().toString();
     private final boolean folder;
+    private Path linked;
     private String stamp;
     private volatile long copied,total;
     private volatile boolean cancelled;
 
     InitialSource(Uri uri,String profile,boolean folder) {
         this.uri=uri;this.profile=profile;this.folder=folder;
+    }
+    JSONObject link(Path card)throws Exception {
+        linked=card;
+        InitialClient plan=InitialClient.disk(profile,card,false);
+        if(SdClient.bulk(plan)==0)throw new IOException("No compatible assets to link");
+        stamp=plan.stamp();total=plan.bytes;
+        return progress(false).put("token",token).put("name",card.getFileName().toString())
+            .put("files",plan.count()).put("needed",SdClient.required(plan)).put("linked",true)
+            .put("external",SdClient.bulk(plan)).put("folder",true);
     }
     JSONObject select(ContentResolver resolver,String label)throws Exception {
         InitialClient plan=open(resolver,null);
@@ -92,10 +102,27 @@ final class InitialSource {
             try{
                 Files.createFile(tmp.resolve(".owned"));
                 copied=0;cancelled=false;
-                InitialClient plan=open(resolver,tmp.resolve("game"));
+                InitialClient plan;
+                int files;long bytes;
+                if(linked==null){
+                    plan=open(resolver,tmp.resolve("game"));files=plan.count();bytes=plan.bytes;
+                }else{
+                    plan=InitialClient.disk(profile,linked,false);
+                    if(!SdStorage.enabled()||!stamp.equals(plan.stamp())||root.toFile().getUsableSpace()<SdClient.required(plan))
+                        throw new IOException("Recheck the card, permission and internal free space before linking.");
+                    SdClient sd=new SdClient(runtime.work.toPath(),profile,n->{
+                        copied=n;if(cancelled)throw new InterruptedIOException("Link cancelled");
+                    });
+                    Path output=tmp.resolve("game");
+                    sd.stage(plan,linked,output);
+                    if(!stamp.equals(InitialClient.disk(profile,linked,false).stamp()))
+                        throw new IOException("Source changed. Reselect your client.");
+                    InitialClient staged=InitialClient.disk(profile,output,true);
+                    files=staged.count()+1;bytes=staged.bytes+Files.size(output.resolve(SdClient.INDEX));
+                }
                 if(cancelled)throw new InterruptedIOException("Client copy cancelled");
                 JSONObject receipt=new JSONObject().put("format",1).put("profile",profile).put("token",token)
-                    .put("files",plan.count()).put("bytes",plan.bytes).put("stamp",stamp);
+                    .put("files",files).put("bytes",bytes).put("linked",linked!=null).put("stamp",stamp);
                 Files.write(tmp.resolve("input.json"),receipt.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE,StandardOpenOption.SYNC);
                 AllProfileSwap.syncDirectory(tmp.toFile());

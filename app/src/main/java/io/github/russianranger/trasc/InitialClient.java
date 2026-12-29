@@ -21,7 +21,7 @@ final class InitialClient {
         if(!Arrays.asList("custom","traditional","takp").contains(profile))throw new IOException("Select a built-in world");
         this.profile=profile;
     }
-    private static void segment(String name)throws IOException {
+    static void segment(String name)throws IOException {
         validName(name);
         if(name.contains(":")||name.endsWith(".")||name.endsWith(" "))throw new IOException("Unsupported client filename");
     }
@@ -41,6 +41,28 @@ final class InitialClient {
             prefix+="/";
         }
         files.put(path,e);bytes+=e.size;
+    }
+    Map<String,Entry> entries(){return Collections.unmodifiableMap(files);}
+    static InitialClient disk(String profile,Path root,boolean installed)throws IOException {
+        InitialClient plan=new InitialClient(profile);
+        if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS))throw new IOException("Choose a local client directory");
+        Files.walkFileTree(root,new SimpleFileVisitor<Path>(){
+            public FileVisitResult preVisitDirectory(Path p,java.nio.file.attribute.BasicFileAttributes a)throws IOException {
+                if(plan.seen.size()>=MAX_DIRECTORIES||root.relativize(p).getNameCount()>MAX_DEPTH)
+                    throw new IOException("Too many client directories");
+                plan.seen.add(p.toString());return FileVisitResult.CONTINUE;
+            }
+            public FileVisitResult visitFile(Path p,java.nio.file.attribute.BasicFileAttributes a)throws IOException {
+                if(!a.isRegularFile()||a.isSymbolicLink())throw new IOException("Linked or special file in game folder");
+                String relative=root.relativize(p).toString();
+                if(relative.equalsIgnoreCase(".trasc-sd-index")||relative.equalsIgnoreCase("trasc-client.json")){
+                    if(!installed)throw new IOException("Select a complete exported game folder or a clean client.");
+                } else plan.add(relative,new Entry(relative,p.getFileName().toString(),false,a.size(),a.lastModifiedTime().toMillis()));
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        plan.validate();
+        return plan;
     }
     static InitialClient folder(String profile,Documents docs,Entry root)throws IOException {
         InitialClient plan=new InitialClient(profile);
@@ -103,7 +125,7 @@ final class InitialClient {
         if(mac&&(!root.containsAll(Arrays.asList("eqmain.dll","eqgfx_dx8.dll","eqstr_en.txt"))
                 ||!root.contains("spells_en.txt")&&!root.contains("spells_us.txt")))
             throw new IOException("Select the complete Windows TAKP 2.1 or 2.2 game folder with its DLLs and spell data.");
-        if(names.containsKey("trasc-client.json"))throw new IOException("Choose the original game files. For a saved world use Restore a backup.");
+        if(names.containsKey("trasc-client.json")||names.containsKey(".trasc-sd-index"))throw new IOException("Choose the original game files. For a saved world use Restore a backup.");
     }
     long required(){return 2*bytes+(profile.equals("custom")?14:10)*GIB;}
     int count(){return files.size();}

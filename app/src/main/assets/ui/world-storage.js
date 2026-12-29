@@ -3,6 +3,19 @@
  const card=document.createElement('article');card.className='card';card.id='world-storage';card.hidden=true;
  card.innerHTML=`<div class="section-title"><h3>World storage</h3><button id="storage-scan">Scan storage</button></div>
  <p id="storage-note" class="hint" role="status" aria-live="polite"></p>
+ <div id="sd-client-panel" hidden>
+  <strong id="sd-label">Game client</strong>
+  <p class="hint" id="sd-info"></p>
+  <div class="buttons">
+   <button id="sd-export">Export internal client</button>
+   <button id="sd-link" class="secondary">Link existing folder</button>
+   <button id="sd-relink" class="secondary">Relink client folder</button>
+   <button id="sd-internal" class="secondary">Return to internal storage</button>
+   <button id="sd-release" class="secondary">Reclaim internal copies</button>
+   <button id="sd-cancel" class="secondary" hidden>Cancel transfer</button>
+  </div>
+  <p id="sd-result" aria-live="polite" role="status"></p>
+ </div>
  <div id="storage-review" hidden>
   <div class="storage-sizes">
    <div>App now<strong id="storage-now"></strong></div>
@@ -70,6 +83,21 @@
   const blocked=working||!!busy;
   $('storage-scan').textContent=working?'Working…':n?.alive?'Stop runtime & scan':'Scan storage';
   $('storage-scan').disabled=blocked||!n||!c||n.installing||n.session_busy||c.alive||c.busy||lastState?.jobs?.some(j=>['queued','running'].includes(j.status));
+  const sd=n?.client_storage||{},linked=sd.linked||sd.staged;
+  $('sd-client-panel').hidden=!builtIn()||!sd.supported||!(sd.installed||sd.staged);
+  if($('sd-result').dataset.profile!==activeProfile)$('sd-result').textContent='';
+  $('sd-label').textContent=linked?'Linked game client':'Internal game client';
+  $('sd-info').textContent=linked?
+   (sd.available?'Keep the card inserted to play. ':'Insert the card or relink the matching folder. ')+
+   'Backups include private changes and a file list. Keep the external game folder separately. Clearing this profile leaves it untouched.':
+   'Export the modified game to a new folder on your card, or link an existing folder with identical assets. Your world stays here.';
+  $('sd-link').hidden=!!linked;
+  $('sd-relink').hidden=!linked;
+  $('sd-export').hidden=!sd.installed;
+  $('sd-export').textContent=linked?'Export complete client':'Export internal client';
+  $('sd-release').hidden=!sd.linked||!sd.retained;
+  $('sd-internal').hidden=!sd.linked;
+  for(const b of $('sd-client-panel').querySelectorAll('button:not(#sd-cancel)'))b.disabled=$('storage-scan').disabled;
   const label=n?.profile_label||worldRecord()?.name||'this profile';
   $('profile-clear-description').textContent='Clear all app data for '+label+', including characters, accounts, bots, settings, server, client, imports and internal backups. The profile stays available for a fresh setup. Other worlds and backups saved outside this profile are kept.';
   if(clearReview&&(clearReview.profile!==activeProfile||!cleanupStopped()))forgetClear();
@@ -128,6 +156,46 @@
   catch(e){reset();$('storage-note').textContent=e.message+' Scan again to check remaining files.';notice(e.message,true);}
   finally{working=window.worldStorageBusy=false;busy--;renderSessionControls();controls();poll().catch(()=>{});}
  }
+ const sdPrompts={
+  export:'Select a destination folder. TRASC will create and verify a new game folder with your current files, including modified settings, logs and screenshots. Keep it private. Your characters and server data stay in the app.',
+  link:'Select the game folder containing eqgame.exe. TRASC checks that its bulk assets match this world and keeps internal copies until you reclaim them.',
+  relink:'Select the matching game folder. All linked files will be verified before the location changes.',
+  internal:'Restore private copies of linked assets? Retained files are used first. The SD folder stays untouched.',
+  release:'Have you played and zoned from the card? This removes the retained internal copies only after checking the card again. Keep your external folder safe.'
+ };
+ $('sd-cancel').onclick=()=>api('sd_cancel').catch(e=>notice(e.message,true));
+ for(const op of Object.keys(sdPrompts))$('sd-'+op).onclick=async()=>{
+  const profile=activeProfile,pick=['link','relink','export'].includes(op);
+  const access=(pick&&!lastNative.client_storage.access)?' This needs Android’s broad All files access. Enable it for TRASC, then return to the picker.':'';
+  const stop=lastNative.alive?' Save and stop this server and runtime first.':'';
+  if(!confirm(sdPrompts[op]+access+stop))return;
+  reset();forgetClear();
+  const result=$('sd-result');result.dataset.profile=profile;
+  await task('Preparing client storage…',async()=>{
+   if(lastNative.alive){await api('runtime_stop');lastNative=await api('native_state');}
+   if(!cleanupStopped()||profile!==activeProfile)throw Error('Wait for this world and the game to stop.');
+   result.textContent=pick?'Select a folder…':'Checking files…';
+   const timer=setInterval(async()=>{
+    try{
+     const p=await api('sd_progress',{},3500);
+     if(!p.active||!working||activeProfile!==profile)return;
+     $('sd-cancel').hidden=false; result.textContent='Checking and transferring files · '+size(p.done)+' processed';
+    }catch{}
+   },1000);
+   try{
+    let r=pick?await api('pick',{kind:'sd-'+op}):await api('sd_'+op,{confirmed:true});
+    if(r.cancelled){result.textContent='Cancelled. Your active client is unchanged.';return;}
+    if(profile!==activeProfile||r.profile!==profile)throw Error('World changed. Review client storage again.');
+    result.textContent=r.message;
+    if(op==='export'&&!lastNative.client_storage.linked&&confirm(r.message+' Use the verified folder for this world now? Your private copies will be kept until you reclaim them.')){
+     r=await api('sd_use_export',{token:r.token,confirmed:true});result.textContent=r.message;
+    }
+    $('storage-note').textContent='Client storage checked.';
+    notice(r.message);
+   }catch(e){result.textContent=e.message;throw e;}
+   finally{clearInterval(timer);$('sd-cancel').hidden=true;lastNative=await api('native_state');}
+  });
+ };
  $('profile-clear-word').oninput=controls;
  $('profile-clear-cancel').onclick=()=>{forgetClear();controls();$('storage-note').textContent='Cancelled. Your profile is unchanged.';};
  $('profile-clear-panel').ontoggle=()=>{if(!$('profile-clear-panel').open){forgetClear();controls();}};
