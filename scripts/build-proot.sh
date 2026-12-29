@@ -4,6 +4,8 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 ndk_path="${ANDROID_NDK_HOME:-${ANDROID_HOME:?Set ANDROID_HOME}/ndk/27.2.12479018}"
 llvm_bin="$ndk_path/toolchains/llvm/prebuilt/linux-x86_64/bin"
 build_dir="$repo_root/runtime-work/native"
+suffix=""
+if [[ ${TRASC_SD_BUILD:-0} == 1 ]]; then suffix="-sd"; build_dir="$build_dir-sd"; fi
 mkdir -p "$build_dir" "$repo_root/app/src/main/jniLibs/arm64-v8a"
 cd "$build_dir"
 if [ ! -f talloc.tar.gz ]; then
@@ -93,14 +95,15 @@ cp talloc.h "$build_dir/prefix/include/"
 "$AR" rcs "$build_dir/prefix/lib/libtalloc.a" bin/default/talloc*.o
 fi
 cd "$build_dir/proot"
+if [[ ${TRASC_SD_BUILD:-0} == 1 ]]; then python3 "$repo_root/scripts/enable-sd-view.py" "$build_dir/proot"; fi
 make -C src -j2 CC="$CC" LD="$CC" STRIP="$llvm_bin/llvm-strip" OBJCOPY="$llvm_bin/llvm-objcopy" OBJDUMP="$llvm_bin/llvm-objdump" \
     CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -I$build_dir/proot/src -I$build_dir/prefix/include" \
     LDFLAGS="-L$build_dir/prefix/lib -ltalloc -Wl,-z,noexecstack,-z,max-page-size=16384" \
     PROOT_UNBUNDLE_LOADER=/unused
-cp src/proot "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot.so"
-cp src/loader/loader "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot-loader.so"
-"$llvm_bin/llvm-strip" "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot.so"
-"$llvm_bin/llvm-readelf" -h "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot.so"
-if "$llvm_bin/llvm-readelf" -d "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot.so" | grep -q 'libtalloc.so'; then
+cp src/proot "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot${suffix}.so"
+cp src/loader/loader "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot${suffix}-loader.so"
+"$llvm_bin/llvm-strip" "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot${suffix}.so"
+"$llvm_bin/llvm-readelf" -h "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot${suffix}.so"
+if "$llvm_bin/llvm-readelf" -d "$repo_root/app/src/main/jniLibs/arm64-v8a/libproot${suffix}.so" | grep -q 'libtalloc.so'; then
     echo 'Unexpected dynamic talloc dependency' >&2; exit 1
 fi

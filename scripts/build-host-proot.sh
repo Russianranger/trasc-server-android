@@ -25,4 +25,5 @@ text = path.read_text()
 if '#include <string.h>' not in text:
     path.write_text('#include <string.h>\n' + text)
 PY
+if [[ ${TRASC_SD_BUILD:-0} == 1 ]]; then python3 "$repo_root/scripts/enable-sd-view.py" "$proot_dir"; fi
 make -C "$proot_dir/src" -j2 PROOT_UNBUNDLE_LOADER=/unused HAS_LOADER_32BIT=

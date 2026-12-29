@@ -40,13 +40,19 @@ def extract(apk, root, expected_sha=BASE_APK_SHA256, baseline_version='0.6.11', 
     return {'baseline_version': baseline_version, 'baseline_apk_sha256': expected_sha,
             'files': records}
 
-def verify(apk, receipt):
+def verify(apk, receipt, sd=False):
     with zipfile.ZipFile(apk) as archive:
         for record in receipt['files']:
             if digest(archive.read(record['apk_entry'])) != record['sha256']:
                 raise ValueError('Native payload changed: '+record['apk_entry'])
         actual = {n for n in archive.namelist() if n.startswith('lib/') and not n.endswith('/')}
         expected = {'lib/arm64-v8a/'+n for n in LIBRARIES}
+        if sd:
+            for name in ['libproot-sd.so', 'libproot-sd-loader.so']:
+                entry = 'lib/arm64-v8a/'+name
+                expected.add(entry)
+                if digest(archive.read(entry)) != digest((Path('app/src/main/jniLibs/arm64-v8a')/name).read_bytes()):
+                    raise ValueError('Linked client payload changed: '+entry)
         if actual != expected:
             raise ValueError('Unexpected native library set in new APK')
 
@@ -59,11 +65,12 @@ if __name__ == '__main__':
     parser.add_argument('--baseline-version',default='0.6.11')
     parser.add_argument('--include-camera',action='store_true')
     parser.add_argument('--receipt',type=Path,required=True)
+    parser.add_argument('--sd',action='store_true')
     args = parser.parse_args()
     if args.action == 'extract':
         receipt = extract(args.apk,args.root,args.expected_sha,args.baseline_version,args.include_camera)
         args.receipt.parent.mkdir(parents=True,exist_ok=True)
         args.receipt.write_text(json.dumps(receipt,indent=2)+'\n')
     else:
-        verify(args.apk,json.loads(args.receipt.read_text()))
+        verify(args.apk,json.loads(args.receipt.read_text()),args.sd)
     print('PASS: verified unchanged native launcher payload')
