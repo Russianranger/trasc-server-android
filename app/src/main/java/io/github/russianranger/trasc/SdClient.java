@@ -179,12 +179,27 @@ final class SdClient {
     private void remember(Path root)throws IOException {
         checkRoot(root);
         byte[] path=root.toString().getBytes(StandardCharsets.UTF_8);
-        replace(record(".folder"),path);
-        replace(record(".folder").resolveSibling("active-"+profile),path);
+        if(path.length>4096)throw new IOException("Selected folder path is too long.");
         Files.deleteIfExists(record(".stamp"));
+        replace(record(".folder"),path);
+    }
+    private void checkedTimes(InitialClient plan)throws IOException {
+        // The picker's scan and streamed checks must see the same source.
+        MessageDigest stats=StorageFiles.digest();
+        for(Asset a:assets.values()){
+            Entry e=plan.entries().get(a.name);
+            StorageFiles.hash(stats,a.name);
+            StorageFiles.hash(stats,Long.toString(e.modified));
+        }
+        replace(record(".stamp"),stats.digest());
+    }
+    static String indexId(Path path)throws IOException {
+        return hex(StorageFiles.digest().digest(small(path,LIMIT)));
     }
     private boolean marker(Path path,Asset a)throws IOException {
-        if(info(path).size()!=a.marker().length)return false;
+        long size=info(path).size();
+        if(size==0)throw new IOException("Empty client asset. Check the installed files.");
+        if(size!=a.marker().length)return false;
         byte[] data=small(path,128);
         if(Arrays.equals(data,a.marker()))return true;
         if(Arrays.equals(Arrays.copyOf(data,MAGIC.length),MAGIC))throw new IOException("Invalid linked asset reference");
@@ -205,12 +220,13 @@ final class SdClient {
         }
         byte[] data=catalog();
         remember(card);
+        checkedTimes(plan);
         Files.write(output.resolve(INDEX),data,CREATE_NEW,SYNC);
     }
     /** Exact match is required before we replace a single live file.
-     * Hold originals by hard link on app-private storage, never on the card.
-     * Commit the catalog first. At every boundary a file is either an
-     * intact private override or an atomic reference with a retained copy. */
+     * Move originals on the private volume. Android may prohibit hard links.
+     * Journal first so an interrupted rename can always roll back to an
+     * intact internal client, even if the card was removed. */
     void migrate(Path card)throws IOException {
         checkRoot(card);
         if(Files.exists(game.resolve(INDEX),NOFOLLOW_LINKS))throw new IOException("Use Relink client folder");
@@ -227,12 +243,29 @@ final class SdClient {
         }
         byte[] data=catalog();
         remember(card);
+        checkedTimes(external);
         Files.deleteIfExists(record(".tested"));
         if(work.toFile().getUsableSpace()<FREE_RESERVE+data.length+assets.size()*8192L)
             throw new IOException("Free some internal space for the asset references first.");
         tick.progress(done);
-        replace(game.resolve(INDEX),data);
-        finishMigration();
+        Path dir=retained();
+        ensure(dir.getParent());ensure(dir);
+        try(DirectoryStream<Path> contents=Files.newDirectoryStream(dir)){
+            if(contents.iterator().hasNext())throw new IOException("Earlier retained assets still exist. Keep them until recovery is resolved.");
+        }
+        Path pending=work.resolve(".sd-links/migrating");
+        if(Files.exists(pending,NOFOLLOW_LINKS))throw new IOException("Restart TRASC to finish client recovery.");
+        replace(pending,id.getBytes(StandardCharsets.US_ASCII));
+        try{
+            replace(game.resolve(INDEX),data);
+            finishMigration();
+            Files.delete(pending);sync(pending.getParent());
+        }catch(IOException|RuntimeException error){
+            try{recover(work,profile);}catch(IOException recovery){
+                throw new IOException("Keep this profile and restart TRASC for client recovery. "+recovery.getMessage(),error);
+            }
+            throw error;
+        }
     }
     private Path retained()throws IOException {
         Path base=work.resolve(".sd-retained");
@@ -245,18 +278,47 @@ final class SdClient {
         return retained().resolve(hex(StorageFiles.digest().digest(a.name.getBytes(StandardCharsets.UTF_8))));
     }
     private void finishMigration()throws IOException {
-        Path dir=retained();
-        ensure(dir.getParent());ensure(dir);
+        Path dir=retained(),next=dir.resolve(".next");
+        sync(dir.getParent());sync(work);
         for(Asset a:assets.values()){
-            Path local=safe(game,a.name);
-            if(marker(local,a))continue;
-            Path backup=original(a);
-            if(Files.exists(backup,NOFOLLOW_LINKS)){
-                if(!Files.isSameFile(local,backup))verify(backup,a);
-            }else Files.createLink(backup,local);
+            tick.progress(done);
+            Path local=safe(game,a.name),backup=original(a);
+            if(info(local).size()!=a.size||Files.exists(backup,NOFOLLOW_LINKS))
+                throw new IOException("Private client changed during migration");
+            Files.write(next,a.marker(),CREATE_NEW,WRITE,SYNC);
+            Files.move(local,backup,StandardCopyOption.ATOMIC_MOVE);
             sync(dir);
-            replace(local,a.marker());
+            Files.move(next,local,StandardCopyOption.ATOMIC_MOVE);
+            sync(local.getParent());
         }
+        sync(dir);
+    }
+    static void recover(Path work,String profile)throws IOException {
+        Path pending=work.resolve(".sd-links/migrating");
+        if(!Files.exists(pending,NOFOLLOW_LINKS))return;
+        SdClient sd=new SdClient(work,profile,n->{});
+        if(Files.isSymbolicLink(pending.getParent()))throw new IOException("Invalid migration record");
+        if(sd.read(sd.game)){
+            if(!sd.id.equals(new String(small(pending,64),StandardCharsets.US_ASCII)))
+                throw new IOException("Pending SD migration belongs to a different client.");
+            Path dir=sd.retained();
+            for(Asset a:sd.assets.values()){
+                Path backup=sd.original(a),local=safe(sd.game,a.name);
+                if(Files.exists(backup,NOFOLLOW_LINKS)){
+                    if(info(backup).size()!=a.size||(Files.exists(local,NOFOLLOW_LINKS)&&!sd.marker(local,a)))
+                        throw new IOException("Client recovery conflict. Both files have been kept.");
+                    Files.move(backup,local,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+                    sync(local.getParent());
+                }else if(!Files.isRegularFile(local,NOFOLLOW_LINKS)||sd.marker(local,a)){
+                    throw new IOException("Incomplete client recovery. Keep retained files.");
+                }
+            }
+            Files.deleteIfExists(dir.resolve(".next"));
+            if(Files.isDirectory(dir,NOFOLLOW_LINKS))sync(dir);
+            Files.delete(sd.game.resolve(INDEX));sync(sd.game);
+            Files.deleteIfExists(dir);
+        }
+        Files.delete(pending);sync(pending.getParent());
     }
     void relink(Path card)throws IOException {
         checkRoot(card);
@@ -308,10 +370,6 @@ final class SdClient {
         Files.delete(game.resolve(INDEX));sync(game);
         // Older checkpoints may still require this grant. Never delete the card folder.
         if(retainedExists()){
-            for(Asset a:assets.values()){
-                Path held=original(a);
-                if(Files.exists(held,NOFOLLOW_LINKS)&&Files.isSameFile(held,safe(game,a.name)))Files.delete(held);
-            }
             try{Files.delete(retained());}catch(DirectoryNotEmptyException keep){}
         }
     }
@@ -357,7 +415,6 @@ final class SdClient {
         return view;
     }
     void tested()throws IOException {replace(record(".tested"),new byte[]{1});}
-    boolean wasTested()throws IOException {return Files.isRegularFile(record(".tested"),NOFOLLOW_LINKS);}
 
     // A Custom install retains the unmodified program outside the client.
     // A fresh install needs it to verify the exact 1,440-slot variant. Never

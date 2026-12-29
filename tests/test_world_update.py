@@ -44,6 +44,36 @@ class World(unittest.TestCase):
         self.addCleanup(p.stop)
         return p.start()
 
+    def test_linked_checkpoint_keeps_private_state_without_traversing_sd(self):
+        import hashlib
+        card=self.w/'disposable-sd'
+        card.mkdir()
+        zone=card/'zone.s3d'
+        zone.write_bytes(b'a'*1048576)
+        checksum=hashlib.sha256(zone.read_bytes()).hexdigest()
+        index=self.w/'client/current/.trasc-sd-index'
+        index.write_text(f'TRASC1 custom\n1048576\t{checksum}\tzone.s3d\n')
+        marker=self.w/'client/current/zone.s3d'
+        marker.write_text(f'TRASC-SD1 {checksum}\n')
+        directory=self.w/'.sd-links'
+        directory.mkdir()
+        (directory/'location').write_text(str(card))
+        point=cp.create(self.e)
+        saved=cp.verify(self.w,point)
+        self.assertFalse((saved/'.sd-links').exists())
+        self.assertLess(point['inventory']['bytes'],zone.stat().st_size)
+        cp.begin(self.w,point,'update')
+        self.lock.write_text('new local UI')
+        marker.write_bytes(b'an internal replacement')
+        # Removing the card cannot prevent restoration of world progress.
+        card.rename(self.w/'disconnected')
+        cp.recover(self.w)
+        self.assertEqual(marker.read_text(),f'TRASC-SD1 {checksum}\n')
+        self.assertEqual(self.lock.read_text(),'custom')
+        self.assertTrue(index.is_file())
+        self.assertEqual((self.w/'disconnected/zone.s3d').read_bytes(),b'a'*1048576)
+        self.assertFalse((self.w/cp.PENDING).exists())
+
     def test_power_loss_mid_commit_and_again_mid_rollback(self):
         point = cp.create(self.e)
         cp.begin(self.w, point, 'update')

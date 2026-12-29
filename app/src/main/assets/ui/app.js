@@ -323,7 +323,9 @@ action('revert-nektulos',()=>job('revert_nektulos'));
 // Like All Profile Backup: choose the destination first, then the backup streams straight into it (no copy in exports/).
 async function exportSingleProfile(){
  const panel=$('session-result');
- panel.textContent='Choose where to save this backup. Restore requires TRASC 0.13 or later.';
+ panel.textContent=lastNative?.client_storage?.linked?
+  'Keep the linked SD game folder with this backup. Restore a linked world with TRASC 0.16 or later.':
+  'Choose where to save this backup. Restore requires TRASC 0.13 or later.';
  notice(panel.textContent);
  let r;
  try{r=await api('pick',{kind:'session-export'});}
@@ -357,7 +359,7 @@ async function restoreBackup(all){
 action('session-import',()=>restoreBackup(false));
 async function exportAllProfiles(){
  const launcher_preferences=typeof window.launcherAppearanceSnapshot==='function'?window.launcherAppearanceSnapshot():{};
- notice('Choose where to save the backup of all profiles.');
+ notice('Choose where to save the backup of all profiles. Keep any linked SD folders separately.');
  const r=await api('pick',{kind:'session-export-all',launcher_preferences});
  if(r.cancelled){notice('All-profile backup cancelled.');return;}
  for(const id of ['session-result','files-session-result'])$(id).textContent=r.message||'All profiles exported to the selected destination.';

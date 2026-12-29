@@ -41,6 +41,19 @@ final class SdStorage {
         }
         throw new IOException("Insert the card and select its game folder again.");
     }
+    // Cache the small catalog identity for status polling. Launch and
+    // maintenance always reload and validate the complete catalog.
+    private static Path cachedIndex;
+    private static String cachedId;
+    private static java.nio.file.attribute.BasicFileAttributes cachedInfo;
+    private static synchronized String indexId(Path index)throws IOException {
+        java.nio.file.attribute.BasicFileAttributes now=SdClient.info(index);
+        if(!index.equals(cachedIndex)||!now.lastModifiedTime().equals(cachedInfo.lastModifiedTime())
+                ||!Objects.equals(now.fileKey(),cachedInfo.fileKey())||now.size()!=cachedInfo.size()){
+            cachedId=SdClient.indexId(index);cachedIndex=index;cachedInfo=now;
+        }
+        return cachedId;
+    }
     static JSONObject status(RuntimeManager runtime)throws Exception {
         String profile=runtime.profiles.current();
         Path work=runtime.work.toPath(),live=work.resolve("client/current");
@@ -49,13 +62,16 @@ final class SdStorage {
             .put("linked",Files.exists(live.resolve(SdClient.INDEX),LinkOption.NOFOLLOW_LINKS))
             .put("staged",Files.exists(work.resolve("incoming/initial-client/game/"+SdClient.INDEX),LinkOption.NOFOLLOW_LINKS));
         if(s.getBoolean("linked")||s.getBoolean("staged")){
-            boolean available=false;
+            boolean available=false,retained=false;
             try{
-                Path location=work.resolve(".sd-links/active-"+profile);
+                Path index=s.getBoolean("linked")?live:work.resolve("incoming/initial-client/game");
+                String id=indexId(index.resolve(SdClient.INDEX));
+                Path location=work.resolve(".sd-links/"+profile+"-"+id+".folder");
+                retained=Files.isDirectory(work.resolve(".sd-retained/"+id),LinkOption.NOFOLLOW_LINKS);
                 if(enabled()&&Files.isRegularFile(location,LinkOption.NOFOLLOW_LINKS)&&Files.size(location)<=4096)
                     available=Files.isDirectory(Paths.get(new String(Files.readAllBytes(location),java.nio.charset.StandardCharsets.UTF_8)),LinkOption.NOFOLLOW_LINKS);
             }catch(Exception ignored){}
-            s.put("available",available).put("retained",Files.isDirectory(work.resolve(".sd-retained")));
+            s.put("available",available).put("retained",retained);
         }
         return s;
     }
@@ -70,7 +86,7 @@ final class SdStorage {
         if(!Files.exists(live.resolve(SdClient.INDEX),LinkOption.NOFOLLOW_LINKS))return;
         if(!enabled())throw new IOException("Restore All files access and relink the client from World storage.");
         SdClient data=new SdClient(work,runtime.profiles.current(),n->{});
-        if(data.read(live))data.validate(live,true,null);
+        if(data.read(live))data.validate(live,!"initial_world".equals(operation),null);
     }
     private volatile long done;
     private volatile boolean active,cancelled;

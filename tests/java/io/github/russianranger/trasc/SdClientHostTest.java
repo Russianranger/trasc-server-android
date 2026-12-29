@@ -48,6 +48,23 @@ public final class SdClientHostTest {
         Files.delete(export.resolve("external"));
         if(!family.equals("takp"))reject(()->InitialClient.disk("takp",export,false));
         reject(()->aborted.migrate(export));
+        // Simulate process death after the original moved but before the
+        // reference was published. Recovery must work with no SD access.
+        SdClient crash=new SdClient(work,family,n->{
+            Path asset=game.resolve("fu.s3d");
+            if(Files.size(asset)==75){
+                Files.delete(asset);
+                throw new Error("power loss");
+            }
+        });
+        try{crash.migrate(export);throw new AssertionError("no interruption");}
+        catch(Error signal){if(!"power loss".equals(signal.getMessage()))throw signal;}
+        Path away=dir.resolve("ejected");
+        Files.move(export,away);
+        SdClient.recover(work,family);
+        check(Files.readString(game.resolve("fu.s3d")).equals("original fu.s3d"));
+        check(!Files.exists(game.resolve(SdClient.INDEX)));
+        Files.move(away,export);
         first.migrate(export);
         SdClient sd=open(work,family);
         check(sd.retainedExists());

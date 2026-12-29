@@ -54,6 +54,7 @@ public final class RuntimeManager {
         clearReview=null;boundProfile=id;home=profiles.home(id);work=new File(home,"work");rootfs=new File(home,"rootfs");
         if(sessionRecoveryError==null)recoveryError=null;token=null;process=null;
         recoverSessionSwap();
+        SdClient.recover(work.toPath(),id);
         File previous=new File(home,"rootfs-previous");
         if(!rootfs.exists() && previous.isDirectory())
             Files.move(previous.toPath(),rootfs.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);

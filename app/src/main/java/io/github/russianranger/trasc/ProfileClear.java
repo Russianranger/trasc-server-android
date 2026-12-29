@@ -74,7 +74,7 @@ final class ProfileClear {
         if(!profiles.current().equals(id)||!profiles.ids().contains(id)||AllProfileSwap.pending(profiles.base)
                 ||exists(stage))throw new IOException("World changed or recovery is pending. Reopen the launcher.");
         Path home=profiles.home(id).toPath();
-        for(String marker:new String[]{"session-swap.properties","work/backups/world-update/pending.json",
+        for(String marker:new String[]{"session-swap.properties","work/.sd-links/migrating","work/backups/world-update/pending.json",
                 "work/backups/world-update/pending.json.new","work/run/traditional-deploy.json",
                 "work/run/traditional-stage.json","work/run/source-update.json","work/run/takp-binaries-swap.json",
                 "work/run/takp-assets-swap.json","work/run/takp-maps-swap.json","work/run/takp-quests-swap.json",

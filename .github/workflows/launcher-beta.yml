@@ -9,14 +9,12 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sd-view:
-    if: github.ref_name == 'feature/sd-client-0160'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - run: CHECK_SD_WINE=1 bash scripts/check-sd-view.sh
   regression:
-    if: "!contains(github.event.head_commit.message, '[native-only]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -37,7 +35,6 @@ jobs:
           python3 -m unittest discover -s tests -p 'test_*.py' -v
           bash scripts/check-management.sh
   browser:
-    if: "!contains(github.event.head_commit.message, '[native-only]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -106,7 +103,6 @@ jobs:
           python3 scripts/reuse-launcher-native.py extract --apk runtime-work/baseline/0130.apk --receipt dist/native-reuse.json --expected-sha 9f52565cb3dd396cbde5480a6372a54d09fa472e8e8ad1dfd6a3b6f71be6b31d --baseline-version 0.13.0-beta --include-camera
           echo 'cc1c2af77b75f25e2644988d7c4ea11f3159ece6fc4cf43a14ea7bd6259574de  backend/matched-release.json' | sha256sum -c -
       - name: Add the isolated linked-client reader
-        if: github.ref_name == 'feature/sd-client-0160'
         run: |
           sdkmanager 'ndk;27.2.12479018'
           TRASC_SD_BUILD=1 ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash scripts/build-proot.sh
@@ -127,7 +123,6 @@ jobs:
           name: launcher-beta-unsigned
           path: dist/
   android-focus:
-    if: "!contains(github.event.head_commit.message, '[native-only]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
@@ -205,7 +200,6 @@ jobs:
           path: ${{ runner.temp }}/companion-preview/
           retention-days: 4
   zone-custom:
-    if: github.ref_name != 'feature/sd-client-0160'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
@@ -233,7 +227,6 @@ jobs:
             ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o zone/CMakeFiles/zone.dir/bot.cpp.o zone/CMakeFiles/zone.dir/main.cpp.o common/CMakeFiles/common.dir/dbcore.cpp.o
           '
   zone-traditional:
-    if: github.ref_name != 'feature/sd-client-0160'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
@@ -253,7 +246,6 @@ jobs:
             ninja -C /build -j2 zone/CMakeFiles/zone.dir/client_process.cpp.o
           '
   hailstone-smoke:
-    if: github.ref_name != 'feature/sd-client-0160'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -271,7 +263,6 @@ jobs:
           path: ${{ runner.temp }}/hailstone-startup/*.log
           if-no-files-found: ignore
   proot-offline:
-    if: github.ref_name != 'feature/sd-client-0160'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 16
     steps:
