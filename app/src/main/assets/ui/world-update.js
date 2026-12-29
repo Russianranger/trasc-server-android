@@ -106,6 +106,7 @@
    Object.assign(args,{checkpoint:id,confirmed:true});
   }
   if(!restore&&selected==='custom')args.native_dinput8=$('client-native-dll')?.checked!==false;
+  if(lastNative?.client_storage?.linked)notice('Checking the SD assets against the saved file list. Keep the card inserted…');
   await job(restore?'world_restore':'world_update',args);
  }
  Object.assign(operationLabels,{world_update:'Updating world',world_restore:'Restoring previous world'});

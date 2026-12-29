@@ -65,6 +65,25 @@ class InitialWorld(unittest.TestCase):
         with self.assertRaises(ValueError):self.run_setup()
         self.assertTrue((self.w/initial.INPUT/'game/eqgame.exe').is_file())
 
+    def test_exported_spellbook_recreates_protected_original(self):
+        base=synthetic()
+        with patch.object(initial.client_spellbook,'BASE_SHA256',initial.connection.sha(base)):
+            raw=initial.client_spellbook.build(base)
+            self.make("custom",raw)
+            root=self.w/initial.INPUT
+            receipt=cp.read(self.w,initial.INPUT+"/input.json")
+            (root/"game/TRASC-RoF2-original.bin").write_bytes(base)
+            with self.assertRaises(ValueError):
+                initial._exported_original(root/"game",raw[:-1]+bytes([raw[-1]^1]))
+            receipt.update(files=2,bytes=len(base)+len(raw))
+            cp.write(self.w,initial.INPUT+"/input.json",receipt)
+            initial._client(self.e,receipt)
+            check=initial.client_spellbook.status(self.e)
+            self.assertTrue(check["patched"] and check["backup_exists"],check)
+            self.assertEqual(base,(self.w/check["backup_path"]).read_bytes())
+            initial._client(self.e,receipt)
+            self.assertEqual(raw,(self.w/initial.CLIENT/"eqgame.exe").read_bytes())
+
     def test_wrong_takp_credentials_never_start_install(self):
         self.make('takp')
         with self.assertRaisesRegex(ValueError,'local TAKP'):self.run_setup(username='invalid name',password='fake')

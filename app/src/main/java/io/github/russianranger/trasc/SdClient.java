@@ -18,6 +18,8 @@ import static io.github.russianranger.trasc.LonInputTransfer.*;
 final class SdClient {
     static final String INDEX=".trasc-sd-index";
     static final int LIMIT=32*1024*1024;
+    static final String BASE="TRASC-RoF2-original.bin";
+    private static final String ROF2_SHA="4a456734af62b465660610794780e48ac3b0161f7b96e13aee86267c45ea49a3";
     private static final byte[] MAGIC="TRASC-SD1 ".getBytes(StandardCharsets.US_ASCII);
     static final class Asset {
         final String name,hash;
@@ -326,6 +328,7 @@ final class SdClient {
         Path card=location();
         MessageDigest stats=StorageFiles.digest();
         View view=new View();
+        Path canonical=privateRoot.toRealPath();
         for(Asset a:assets.values()){
             Path local=safe(privateRoot,a.name);
             if(!marker(local,a))continue;
@@ -338,7 +341,7 @@ final class SdClient {
                 view.sample=a.name;view.sha=a.hash;view.sampleSize=a.size;
             }
             if(launchTable!=null){
-                view.rows.append(local).append('\t').append(ext).append('\n');
+                view.rows.append(canonical.resolve(a.name)).append('\t').append(ext).append('\n');
                 if(view.rows.length()>64*1024*1024)throw new IOException("Too many client paths to mount");
             }
             view.count++;view.size+=a.size;
@@ -356,6 +359,27 @@ final class SdClient {
     void tested()throws IOException {replace(record(".tested"),new byte[]{1});}
     boolean wasTested()throws IOException {return Files.isRegularFile(record(".tested"),NOFOLLOW_LINKS);}
 
+    // A Custom install retains the unmodified program outside the client.
+    // A fresh install needs it to verify the exact 1,440-slot variant. Never
+    // follow a path from an imported receipt or export a directory of backups.
+    private Path rof2Original()throws IOException {
+        Path archive=safe(work,"backups/client-connection");
+        if(!Files.isDirectory(archive,NOFOLLOW_LINKS))return null;
+        try(DirectoryStream<Path> entries=Files.newDirectoryStream(archive)){
+            for(Path dir:entries){
+                if(!dir.getFileName().toString().matches("[0-9]{8}-[0-9]{6}-[0-9a-f]{12}")||!Files.isDirectory(dir,NOFOLLOW_LINKS))continue;
+                Path saved=dir.resolve("original");
+                if(!Files.isRegularFile(saved,NOFOLLOW_LINKS)||Files.size(saved)!=8774656L)continue;
+                byte[] original=small(saved,8774656);
+                if(ROF2_SHA.equals(hex(StorageFiles.digest().digest(original))))return saved;
+                int pe=java.nio.ByteBuffer.wrap(original).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt(0x3c);
+                if(pe<64||pe>original.length-24)continue;
+                original[pe+22]^=0x20;
+                if(ROF2_SHA.equals(hex(StorageFiles.digest().digest(original))))return saved;
+            }
+        }
+        return null;
+    }
     // Publish only after a second, independent read of every destination file.
     Path export(Path parent)throws IOException {
         checkRoot(parent);
@@ -373,6 +397,11 @@ final class SdClient {
                 needed+=a.size-info(src).size();src=safe(card,name);
             }
             sources.put(name,src);
+        }
+        if(profile.equals("custom")&&sources.keySet().stream().noneMatch(BASE::equalsIgnoreCase)
+                &&plan.entries().entrySet().stream().anyMatch(e->e.getKey().equalsIgnoreCase("eqgame.exe")&&e.getValue().size==8775168)){
+            Path original=rof2Original();
+            if(original!=null){sources.put(BASE,original);needed+=Files.size(original);}
         }
         if(parent.toFile().getUsableSpace()<needed+FREE_RESERVE)throw new IOException("Not enough space for the exported game folder.");
         String key="TRASC-"+profile+"-"+UUID.randomUUID().toString().substring(0,8);
@@ -392,7 +421,7 @@ final class SdClient {
             if(!InitialClient.disk(profile,game,true).stamp().equals(plan.stamp()))
                 throw new IOException("Client changed during export. Retry after closing the game.");
             InitialClient check=InitialClient.disk(profile,part,false);
-            if(check.bytes!=needed||!check.entries().keySet().equals(plan.entries().keySet()))
+            if(check.bytes!=needed||!check.entries().keySet().equals(sources.keySet()))
                 throw new IOException("Incomplete client export");
             Files.move(part,dest);
             return dest;

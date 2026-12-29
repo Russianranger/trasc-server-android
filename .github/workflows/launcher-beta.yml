@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: bash scripts/check-sd-view.sh
+      - run: CHECK_SD_WINE=1 bash scripts/check-sd-view.sh
   regression:
     if: "!contains(github.event.head_commit.message, '[native-only]')"
     runs-on: ubuntu-24.04
@@ -167,7 +167,7 @@ jobs:
       - name: Build the selected signed debug upgrade baseline
         timeout-minutes: 6
         run: |
-          baseline=90c3f9f9a40de209da63b3afcd967cf65f6eb49c
+          baseline=c37fa48d7513b7b8c2d0e344e1051bc3e5e5a144
           git fetch --depth=1 origin "$baseline"
           git worktree add --detach "$RUNNER_TEMP/upgrade-previous" "$baseline"
           gradle -I "$GITHUB_WORKSPACE/scripts/ci-maven-central.gradle" --offline --no-daemon --max-workers=2 -p "$RUNNER_TEMP/upgrade-previous" assembleDebug

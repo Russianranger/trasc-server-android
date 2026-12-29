@@ -1,6 +1,6 @@
 # Build Initial World
 
-On the 0.15.0 beta, choose an empty built-in world and open **Manage → Setup → New setup**. This installs one independent world at a time. Use **Restore a backup** for a complete TRASC backup. For a populated profile use **Use existing files** or **Update World**. Named worlds retain their template workflows.
+On the 0.16.0 beta, choose an empty built-in world and open **Manage → Setup → New setup**. This installs one independent world at a time. Use **Restore a backup** for a complete TRASC backup. For a populated profile use **Use existing files** or **Update World**. Named worlds retain their template workflows.
 
 | World | Your input | TRASC prepares |
 | --- | --- | --- |
@@ -10,14 +10,22 @@ On the 0.15.0 beta, choose an empty built-in world and open **Manage → Setup �
 
 ## Start a world
 
-1. Choose **Choose game folder** for the directory containing `eqgame.exe`, or **Choose client ZIP** for an archive containing one complete client. Include the zone and model files. TAKP also needs `eqmac.exe`, the Windows DLLs and string and spell files.
-2. To use a microSD card, open the side menu in Android’s file picker, select the card, then choose the game folder or local ZIP. Grant read access to the selected source. TRASC copies the game directly into private internal storage and leaves the original unchanged. The card can be removed once copying finishes. A cloud provider that streams a non-seekable ZIP cannot supply this type of input.
-3. Check the internal space estimate. It reserves two uncompressed client copies for the playable installation and first recovery point, plus 14 GiB for Custom or 10 GiB for the other worlds. These are starting estimates. The installer checks available space again as the world grows.
+1. Select **Link client folder · SD card**, **Import game folder** or **Import client ZIP**. Choose the extracted folder containing `eqgame.exe` for linking. TAKP also needs its matching `eqmac.exe`, DLLs, spell data and string files.
+2. Linking on Android 11 and above requires the broad **All files access** permission. Choose a local game folder using the system picker. TRASC inventories the asset files and keeps working files in private storage. The other two options copy the client and work without this permission. You can remove the source after a private import.
+3. Check the internal space estimate. It includes the working set and a recovery point plus 14 GiB for Custom or 10 GiB for the other worlds. Linked files need small local references. Available space is checked again as the world grows.
 4. For Custom, leave **Compile dinput8.dll on this device** selected to use Microsoft build tools in the dedicated Wine compiler environment. The first toolchain download needs explicit acceptance of Microsoft’s license. Clear the checkbox for the verified compatible package. TRASC checks the NMS files separately in both cases.
 5. For TAKP, choose a local name and password of 1–19 characters each. Names accept ASCII letters, numbers and underscores. Passwords accept printable ASCII without spaces. If interrupted before account creation, enter them again.
 6. Tap **Build Initial World**. Keep the launcher open, online and connected to power. TRASC prepares the runtimes and DirectX helpers, compiles the server or reuses matching output, imports the database, integrates the client and tests a clean start and shutdown. It reads back the first recovery point before enabling Play.
 
 Open **Play** for the first game login. After setup the client and world run locally. In **Manage → Updates & builds**, expand the report for component results and use **Restore previous world** for a verified checkpoint. The first checkpoint covers the new local world and its client. The shared runtime, maps and the original external source are outside this checkpoint. Keep a separate exported profile backup for migration or device loss.
+
+## Move an existing client
+
+Open **Manage → Updates & builds → Manage storage** with the game closed. **Export internal client** writes the current playable client into a new `TRASC-<world>-<id>` subfolder on the selected volume. The folder includes patched programs, installed DLLs, generated data, UI, settings and any private logs or screenshots. Keep it private. It excludes launcher receipts, Wine, characters and the server. Back up the world separately. A verified original RoF2 program is included alongside the patched Custom executable when available, to validate the patch on a fresh install. Keep modified exports specific to the world they came from.
+
+After read-back, choose to use this folder immediately or select **Link existing folder** later. Run the game, log in and zone. Close it and choose **Reclaim internal copies**. This verifies the retained files and external assets before freeing space. Earlier checkpoints keep their original sizes. Before reclaiming, **Return to internal storage** works even without the card. Afterward it needs the matching SD assets and sufficient space. If a switch stops midway, return to internal storage and retry. After a cancelled or interrupted export remove only its named `.partial` folder.
+
+Linked worlds require the card for offline play. Setup, restore and updates check external asset hashes. Play checks size, modification times and an in-guest read before launching Wine. Retain the external assets independently of world backups. **Relink client folder** verifies a moved or restored folder before switching. The original folder is never a profile cleanup target. **Export complete client** assembles a new snapshot of a linked world with its private edits.
 
 ## If setup stops
 

@@ -6,11 +6,21 @@
    title:'Choose a setup path',group:'World setup',keywords:'first visit new setup existing files verify interrupted restore Build Initial World SD card folder ZIP dinput8',
    steps:['Choose your world on Play. For another copy of a world, open Worlds → Add world, enter a name, and choose its server template and client.',
     'In Manage → Setup, choose New setup for a fresh installation. Choose Use existing files for a world already on this device, or Restore a backup for a complete TRASC session ZIP.',
-    'For an empty built-in world, choose your client ZIP or the folder containing eqgame.exe. In the Android picker, open the side menu to find your SD card. TRASC copies the client into internal storage and leaves the original untouched.',
+    'Choose Link client folder to play from an extracted SD card folder containing eqgame.exe. Import game folder and Import client ZIP make independent internal copies.',
     'For TAKP, enter a local name and password. For Triptych, choose whether to compile dinput8.dll or use the matching package. Review Microsoft’s terms if you download the compiler.',
     'Tap Build Initial World. Keep the device online, charging and the launcher open until startup and the first backup are verified. For manual imports and named worlds, review the proposed setup tasks. For installed worlds, use Verify this world.'],
    success:'Play shows the verified world or points to a specific unfinished check.',
    trouble:'If interrupted, tap Resume build. Reselect the source if copying was interrupted. For manual setup, open Use existing files and Review & resume.'
+  },
+  'sd-client':{
+   title:'Move a modified client to the SD card',group:'World setup',keywords:'external storage client assets export transfer link relink SD backup',
+   steps:['Close the game. In Updates & builds → Manage storage, select Export internal client. Allow All files access and choose a destination on your card.',
+    'TRASC creates a new verified game folder. Accept Use this folder to switch this world. Your characters and server remain internal. You can also link an existing folder with matching assets.',
+    'Play offline, log in and change zones. Exit the game before choosing Reclaim internal copies. Before that step you can switch back even without the card.',
+    'Keep the card inserted while playing and updating. Each world keeps its own settings, patches and generated data. A clean RoF2 folder can serve both RoF2 worlds. Use a separate folder for TAKP.',
+    'Keep a separate copy of the external folder with your profile backup. For a self-contained client snapshot, export the complete client. Exports can contain account names, logs and screenshots.'],
+   success:'Game assets are read from the card. Updates and Clear profile leave the external game folder untouched.',
+   trouble:'Insert the original card or choose Relink client folder. After a failed export delete only the matching .partial folder. After an interrupted switch, choose Return to internal storage and retry.'
   },
   'world-template':{
    title:'Prepare a world from a template',group:'World setup',keywords:'requirements template named world checksum SHA-256 client build database maps quests dependency ZIP maintainer',

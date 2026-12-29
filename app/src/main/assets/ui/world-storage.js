@@ -6,6 +6,7 @@
  <div id="sd-client-panel" hidden>
   <strong id="sd-label">Game client</strong>
   <p class="hint" id="sd-info"></p>
+  <button type="button" class="guide-link" data-guide-topic="sd-client">Moving or restoring a client</button>
   <div class="buttons">
    <button id="sd-export">Export internal client</button>
    <button id="sd-link" class="secondary">Link existing folder</button>

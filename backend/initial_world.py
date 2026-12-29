@@ -128,6 +128,16 @@ def phase(e,r,key,message):
         e.current_job['progress']=dict(phase=key,message=message)
 
 
+def _exported_original(folder,raw):
+    """Trust only the pinned RoF2 base and this launcher's exact derivation."""
+    base=connection.lookup(folder,'TRASC-RoF2-original.bin')
+    if len(raw)==client_spellbook.PATCHED_SIZE and base.is_file() and not base.is_symlink():
+        original=connection.read(base,client_spellbook.BASE_SIZE)
+        if client_spellbook._base_supported(original) and client_spellbook.build(original)==raw:
+            return original
+    raise ValueError('This Custom client needs the original supported RoF2 program or a verified TRASC export.')
+
+
 def _client(e,r):
     current=cp.confined(e.work,CLIENT)
     stage=cp.confined(e.work,INPUT+'/game')
@@ -151,7 +161,7 @@ def _client(e,r):
         raw=connection.read(exe,connection.MAX_EXE)
         connection.pe_info(raw)
         if e.profile=='custom' and not client_spellbook._base_supported(raw):
-            raise ValueError('This Custom client does not match a supported RoF2 executable. Use the original RoF2 game folder.')
+            _exported_original(stage,raw)
         if e.profile=='takp':
             extra=takp_client.validate_client(stage)
         else:
@@ -168,6 +178,15 @@ def _client(e,r):
     if cp.read(current,'trasc-client.json',{}).get('initial')!=r['token']:
         raise ValueError('Another client occupies this profile. Its files have been preserved.')
     if e.profile=='custom':
+        # Recreate only this installation's recovery receipt, even on retry
+        # after a crash between private activation and receipt publication.
+        exe=connection.lookup(current,'eqgame.exe')
+        if exe.stat().st_size==client_spellbook.PATCHED_SIZE:
+            _,_,identity=connection.local(e)
+            if not connection.recovery(e,client_spellbook.KIND,exe,identity):
+                patched=connection.read(exe,client_spellbook.PATCHED_SIZE)
+                original=_exported_original(current,patched)
+                connection.checked_backup(e,client_spellbook.KIND,exe,identity,original,patched)
         check=client_spellbook.status(e)
         if not check.get('patched'):
             if not check.get('can_apply'):

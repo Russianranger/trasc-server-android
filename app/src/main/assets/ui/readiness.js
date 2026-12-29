@@ -72,6 +72,8 @@
   if(c.alive)return c.display_ready
    ?result('return',c.launch?.mode==='desktop'?'Return to desktop':'Return to game','The client is already open. Return without restarting it.')
    :result('working','Opening display…','The client is running. Waiting for its display.',{disabled:true});
+  if((n.client_storage?.linked||n.client_storage?.staged)&&!n.client_storage.available)
+   return result('sd','Review linked client','Insert the card, relink its game folder, or return to the retained internal copy.');
   const initial=s?.initial||n.initial;
   if(['staged','resume','blocked'].includes(initial?.state)){
    const task=s?.jobs?.find(j=>j.operation==='initial_world'&&['queued','running'].includes(j.status));
@@ -122,6 +124,7 @@
   failure=null;
   // Setup launches use the same progress, retry and log controls as Play.
   if(action.kind==='play'&&currentTab==='setup'){tab('play');window.scrollTo(0,0);}
+  if(action.kind==='sd'){$('world-storage-link').click();return;}
   if(action.kind==='inspect'){await go('client-import');return;}
   if(action.kind==='setup'){
    await setup(action.mode);
@@ -276,7 +279,7 @@
   text('play-primary',a.label);
   primary.disabled=!!(a.disabled||locked()||(a.kind==='return'&&$('client-view')?.disabled));
   const verified=g.ready&&a.kind==='play',saved=!!g.historical;
-  const header={working:'Please wait',return:'Session open',refresh:'Checking your world',recheck:'Welcome back',verify:'Check your installation',setup:g.resumable?'Pick up where you left off':'Finish setup',logs:'Server needs attention',play:'Ready to play'};
+  const header={sd:'Game folder unavailable',working:'Please wait',return:'Session open',refresh:'Checking your world',recheck:'Welcome back',verify:'Check your installation',setup:g.resumable?'Pick up where you left off':'Finish setup',logs:'Server needs attention',play:'Ready to play'};
   text('play-title',failure?(a.kind==='return'?'Couldn’t open the display':'Couldn’t start the game'):header[a.kind]);
   text('play-world',worldRecord()?.name||names[activeProfile]||'Selected world');
   text('play-readiness-summary',a.detail);

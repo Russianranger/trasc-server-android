@@ -190,7 +190,7 @@ window.createInitialWorld=({root,work,openRuntime,installHelpers,locked,state,re
   }
   tell('Installing the client runtime and DirectX helpers…');
   await installHelpers();check();
-  tell('Preparing the client and server source…');
+  tell(lastNative?.client_storage?.linked||lastNative?.client_storage?.staged?'Verifying the selected SD assets…':'Preparing the client and server source…');
   let result=await job('initial_world',args);
   if(result.state==='compiler'){
    if(!await approveTools(check))return;

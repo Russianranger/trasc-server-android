@@ -41,3 +41,13 @@ PY
   test "$(cat "$base/work/zone 2411.s3d")" = stub
   test "$(cat "$base/work/local.ini")" = private
 done
+if [[ ${CHECK_SD_WINE:-0} == 1 ]]; then
+  sudo apt-get install -y --no-install-recommends wine64 gcc-mingw-w64-x86-64-posix
+  x86_64-w64-mingw32-gcc -O2 -Wall -Werror tests/sd_wine.c -o "$base/work/fixture.exe"
+  export WINEPREFIX="$base/prefix" WINEDEBUG=-all WINEDLLOVERRIDES='mscoree,mshtml='
+  /usr/lib/wine/wine64 wineboot -u
+  server=/usr/lib/wine/wineserver; if [[ ! -x "$server" ]]; then server=/usr/lib/wine/wineserver64; fi; "$server" -w
+  timeout 110 "$base/pr/src/proot" -0 --sysvipc -b "$base/work:/client" -w /client /usr/lib/wine/wine64 /client/fixture.exe
+  test "$(cat "$base/work/win-settings.ini")" = new
+  test "$(cat "$base/card/zone 2411.s3d")" = '2411 contents'
+fi
